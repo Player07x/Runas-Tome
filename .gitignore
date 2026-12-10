@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.vite/
+# Texto dos livros do cofre: privado, nunca vai para o git (o repositório é público)
+provas/dados/
+provas/saida/
+# Build e pacote da Release (o CI gera de novo)
+packages/*/dist/
+pacote/

@@ -1,0 +1,38 @@
+{
+  "name": "@runas/tome-provas",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Fase 0 do Runas-Tome: provas técnicas (medir, editar nas páginas, auxiliar, PDF)",
+  "scripts": {
+    "dados": "node scripts/dados.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5310 --strictPort",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@chenglou/pretext": "1.0.0",
+    "@fontsource/alegreya": "5.3.0",
+    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+    "@fontsource/cinzel": "5.3.0",
+    "@fontsource/crimson-pro": "5.3.0",
+    "@fontsource/eb-garamond": "5.3.0",
+    "@fontsource/geist": "5.3.0",
+    "@fontsource/libre-baskerville": "5.3.0",
+    "@fontsource/playfair-display": "5.3.0",
+    "@fontsource/source-serif-4": "5.3.0",
+    "hyphen": "1.14.1",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.2",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.7",
+    "prosemirror-view": "1.44.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "5.0.4"
+  }
+}

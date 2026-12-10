@@ -1,0 +1,77 @@
+/* Cores e fontes de quem abre o Tome (no Codex, as variáveis do visual Órbita), com um padrão para o app sozinho.
+   Tudo fica dentro de .runas-tome, para não mexer no resto do app. */
+.runas-tome {
+  --tome-fundo: var(--panel, #fbfaf6);
+  --tome-texto: var(--text, #2b2723);
+  --tome-apagado: var(--muted, #6d655c);
+  --tome-linha: var(--line, #d9d2c5);
+  --tome-papel: #fbfaf6;
+  --tome-tinta: #cfc8bb;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  max-width: 720px;
+  padding: 24px;
+  border: 1px solid var(--tome-linha);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--tome-fundo);
+  color: var(--tome-texto);
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+
+.runas-tome-folha {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 84px;
+  aspect-ratio: 1 / 1.414;
+  padding: 14px 12px;
+  border-radius: 3px;
+  background: var(--tome-papel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+
+.runas-tome-folha span {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--tome-tinta);
+}
+
+.runas-tome-folha span.curta {
+  width: 55%;
+}
+
+.runas-tome-texto {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.runas-tome h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display, var(--font-book, Georgia, serif));
+  font-size: 1.35rem;
+}
+
+.runas-tome p {
+  margin: 0 0 14px;
+}
+
+.runas-tome dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.runas-tome dt {
+  color: var(--tome-apagado);
+  font-size: 0.875rem;
+}
+
+.runas-tome dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

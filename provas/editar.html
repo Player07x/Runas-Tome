@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prova 2: editar nas páginas</title>
+<style>
+body{margin:0;background:#e6e2da;font:14px/1.4 system-ui,sans-serif;color:#222}
+#barra{position:sticky;top:0;z-index:5;background:#fff;padding:8px 16px;border-bottom:1px solid #ccc}
+#barra h1{font-size:16px;margin:0 0 4px}
+#status{font-size:13px}
+#mesa{position:relative;width:559px;margin:24px auto 200px}
+#paginas{position:absolute;left:0;top:0;width:100%;pointer-events:none}
+.pagina{position:absolute;left:0;width:559px;height:794px;background:#fffdf8;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.pagina::after{content:attr(data-n);position:absolute;bottom:32px;width:100%;text-align:center;font:400 12px "EB Garamond";color:#776}
+#editor{position:relative}
+/* cada bloco é posto direto no seu lugar (top e height vêm do paginador); só os da janela (.vis) entram no leiaute */
+.ProseMirror{position:relative;outline:none;white-space:pre-wrap;font:400 15px/21px "EB Garamond";color:#1d1a16;caret-color:#b4472c;font-kerning:normal}
+.ProseMirror>p,.ProseMirror>h1,.ProseMirror>h2,.ProseMirror>h3{position:absolute;left:60px;margin:0;padding:0;width:439px;display:none}
+.ProseMirror>.vis,#editor.tudo .ProseMirror>*{display:block}
+.ProseMirror>h1{font:700 26px/32px "EB Garamond"}
+.ProseMirror>h2{font:700 20px/26px "EB Garamond"}
+.ProseMirror>h3{font:700 17px/22px "EB Garamond"}
+.ProseMirror .pc{position:absolute;white-space:pre}
+.ProseMirror .pc.h::after{content:"-"}
+</style>
+</head>
+<body>
+<div id="barra"><h1>Prova 2: editar direto nas páginas</h1><div id="status">Começando…</div></div>
+<div id="mesa"><div id="paginas"></div><div id="editor"></div></div>
+<script type="module" src="/src/editar.ts"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{
+  "name": "@runas/tome",
+  "version": "0.1.0",
+  "description": "Runas-Tome: editor de documentos e livros direto nas páginas. Pacote que o Runas-Codex e o app Runas-Tome usam.",
+  "license": "MIT",
+  "author": "João Antonio",
+  "homepage": "https://github.com/Player07x/Runas-Tome",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Player07x/Runas-Tome.git",
+    "directory": "packages/tome"
+  },
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/tipos/index.d.ts",
+      "import": "./dist/tome.js"
+    },
+    "./estilo.css": "./dist/tome.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "5.0.4"
+  }
+}

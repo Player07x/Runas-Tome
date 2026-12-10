@@ -1,0 +1,40 @@
+name: Release
+
+# Uma tag vX.Y.Z na main publica a Release com o pacote do Tome (docs/lancamentos.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: A tag tem de ser a versão do pacote e estar na main
+        run: |
+          versao="v$(node -p "require('./packages/tome/package.json').version")"
+          test "$versao" = "$GITHUB_REF_NAME" || { echo "A tag $GITHUB_REF_NAME não é a versão do pacote ($versao)"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "A tag não está na main"; exit 1; }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run pacote
+      - name: Publicar a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao="${GITHUB_REF_NAME#v}"
+          arquivo="pacote/runas-tome-$versao.tgz"
+          previa=""
+          case "$versao" in 0.*|*-*) previa="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" "$arquivo" "$arquivo.sha256" \
+            --title "Runas-Tome $versao" --notes-file pacote/notas.md --verify-tag $previa

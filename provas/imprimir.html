@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Prova 4: imprimir</title>
+<style>
+@page{size:559px 794px;margin:0}
+html,body{margin:0;padding:0;background:#fff}
+.folha{position:relative;width:559px;height:794px;overflow:hidden;break-after:page;font-kerning:normal;color:#1d1a16}
+.folha:last-child{break-after:auto}
+.bloco{margin:0;padding:0;height:0}
+.linha{position:absolute;width:439px}
+.pc{position:absolute;top:0;white-space:pre}
+.pc.h::after{content:"-"}
+.numero{position:absolute;bottom:32px;width:100%;text-align:center;font:400 12px "EB Garamond";color:#776}
+@media screen{body{background:#ddd}.folha{background:#fff;margin:0 auto 16px}}
+</style>
+</head>
+<body>
+<div id="folhas"></div>
+<script type="module" src="/src/imprimir.ts"></script>
+</body>
+</html>

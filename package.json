@@ -1,0 +1,22 @@
+{
+  "name": "runas-tome",
+  "private": true,
+  "description": "Runas-Tome: editor de documentos e livros direto nas páginas, integrado ao Runas-Codex",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/tome",
+    "provas"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "build": "npm run build -w @runas/tome",
+    "pacote": "npm run build -w @runas/tome && node scripts/pacote.mjs"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}
