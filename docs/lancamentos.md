@@ -15,7 +15,7 @@ registro de pacotes no meio: o `package-lock.json` de quem instala guarda o ende
 1. Num branch, mude a versão em `packages/tome/package.json` e em `packages/tome/src/versao.ts` (o teste confere que
    são iguais) e escreva as notas em `docs/versoes/X.Y.Z.md`, com as seções **Pronto para testar**, **Em
    construção** e **Problemas conhecidos**.
-2. `npm run pacote` precisa passar. Abra o PR; o dono mescla.
+2. `npm run pacote` precisa passar. Abra o PR; com o CI verde, ele é mesclado como diz o `AGENTS.md`.
 3. Na `main` atualizada: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. O workflow **Release** confere que a tag é a versão do pacote e está na `main`, roda os testes, monta o pacote e
    publica a Release com o `.tgz`, o `.sha256` e as notas, já com o endereço e o hash para o Codex.

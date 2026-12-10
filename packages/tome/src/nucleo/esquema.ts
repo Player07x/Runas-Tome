@@ -1,0 +1,141 @@
+/**
+ * O esquema do documento do Tome (ProseMirror). Cada nó e cada marca diz onde mora: no `.md` (o que o Markdown do
+ * Obsidian sabe escrever) ou no auxiliar (o resto). `aux` lista os atributos que vão para o auxiliar; os outros saem
+ * no `.md`. Marcas com `aux: true` vão inteiras para o auxiliar.
+ *
+ * O esquema cobre o que os livros do Codex usam hoje e o dialeto aprovado do Codex (docs/02 do Codex, seção 5).
+ * Recursos novos das próximas fases entram aqui com atributos de valor padrão, para um auxiliar antigo continuar
+ * abrindo.
+ */
+import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model"
+
+/** Atributos de bloco que só o auxiliar guarda, comuns a parágrafos e títulos. */
+const ATTRS_BLOCO_AUX = { estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null } }
+const AUX_BLOCO = ["estilo", "alinhamento", "quebraAntes"]
+
+/** `id` liga o bloco ao auxiliar; `ancora` é o `^id` do Obsidian no fim do bloco, que fica no `.md`. */
+const ID = { id: { default: null }, ancora: { default: null } }
+
+export type AlinhamentoColuna = "esquerda" | "centro" | "direita" | null
+
+const nos: Record<string, NodeSpec> = {
+  doc: { content: "bloco+" },
+
+  paragrafo: {
+    group: "bloco",
+    content: "inline*",
+    attrs: { ...ID, ...ATTRS_BLOCO_AUX, capitular: { default: false } },
+    aux: [...AUX_BLOCO, "capitular"],
+  },
+  titulo: {
+    group: "bloco",
+    content: "inline*",
+    defining: true,
+    attrs: { ...ID, nivel: { default: 1 }, ...ATTRS_BLOCO_AUX },
+    aux: AUX_BLOCO,
+  },
+  citacao: { group: "bloco", content: "bloco+", defining: true },
+  /** Callout do Obsidian (`> [!magia] Título`): fichas, caixas temáticas, colunas e bloco largo do Codex. */
+  caixa: {
+    group: "bloco",
+    content: "caixa_titulo bloco*",
+    defining: true,
+    attrs: { tipo: { default: "nota" }, dobra: { default: null } },
+  },
+  /** O título da caixa, na primeira linha (`[!tipo] título`). Vazio quando o `.md` não tem título. */
+  caixa_titulo: { content: "inline*", attrs: { ...ID }, defining: true },
+  lista: { group: "bloco", content: "item+", attrs: { apertada: { default: true }, marcador: { default: "-" } } },
+  lista_numerada: {
+    group: "bloco",
+    content: "item+",
+    attrs: { apertada: { default: true }, inicio: { default: 1 }, separador: { default: "." } },
+  },
+  item: { content: "paragrafo bloco*", defining: true, attrs: { tarefa: { default: null } } },
+  bloco_codigo: {
+    group: "bloco",
+    content: "text*",
+    marks: "",
+    code: true,
+    defining: true,
+    attrs: { ...ID, linguagem: { default: "" } },
+  },
+  regua: { group: "bloco" },
+  tabela: { group: "bloco", content: "linha+", isolating: true, attrs: { alinhamentos: { default: [] } } },
+  linha: { content: "(celula | cabecalho)+" },
+  celula: {
+    content: "paragrafo",
+    isolating: true,
+    attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null } },
+    aux: ["colspan", "rowspan", "largura"],
+  },
+  cabecalho: {
+    content: "paragrafo",
+    isolating: true,
+    attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null } },
+    aux: ["colspan", "rowspan", "largura"],
+  },
+  matematica_bloco: { group: "bloco", atom: true, attrs: { tex: { default: "" } } },
+  /** Definição de nota de rodapé (`[^1]: texto`). */
+  nota: { group: "bloco", content: "bloco+", attrs: { rotulo: { default: "1" } } },
+  /**
+   * Markdown que o Tome guarda sem mexer: HTML que ele não entende, definições de link, comentários de várias linhas
+   * e blocos de outros plugins. Volta para o `.md` igual.
+   */
+  bruto: { group: "bloco", atom: true, attrs: { md: { default: "" } } },
+
+  text: { group: "inline" },
+  /** Quebra de linha dentro do parágrafo. `suave`: uma quebra simples no `.md`, que o Obsidian mostra como quebra. */
+  quebra: { group: "inline", inline: true, attrs: { suave: { default: false }, forma: { default: "\\" } } },
+  /** Imagem (`![[x.png|direita|300]]` ou `![alt|300](x.png)`). */
+  imagem: {
+    group: "inline",
+    inline: true,
+    atom: true,
+    attrs: {
+      src: { default: "" },
+      alt: { default: "" },
+      posicao: { default: null },
+      largura: { default: null },
+      altura: { default: null },
+      wiki: { default: true },
+      volta: { default: null },
+    },
+    aux: ["volta"],
+  },
+  /** Nota ou trecho de nota embutido (`![[Nota#Seção]]`). */
+  inclusao: { group: "inline", inline: true, atom: true, attrs: { alvo: { default: "" } } },
+  matematica: { group: "inline", inline: true, atom: true, attrs: { tex: { default: "" } } },
+  /** Chamada de nota de rodapé (`[^1]`) ou nota no próprio texto (`^[texto]`). */
+  nota_ref: { group: "inline", inline: true, atom: true, attrs: { rotulo: { default: "1" }, texto: { default: null } } },
+  /** Comentário do Obsidian (`%%texto%%`): não aparece no livro. */
+  comentario: { group: "inline", inline: true, atom: true, attrs: { texto: { default: "" } } },
+  /** HTML na linha que o Tome não entende. Volta para o `.md` igual. */
+  html: { group: "inline", inline: true, atom: true, attrs: { md: { default: "" } } },
+}
+
+const marcas: Record<string, MarkSpec> = {
+  link: { attrs: { href: { default: "" }, titulo: { default: null }, auto: { default: false } }, inclusive: false },
+  /** Link do cofre (`[[alvo]]` ou `[[alvo|texto]]`). O texto do link é o que aparece. */
+  link_cofre: { attrs: { alvo: { default: "" } }, inclusive: false },
+  negrito: {},
+  italico: {},
+  tachado: {},
+  destaque: {},
+  codigo: {},
+  sublinhado: { aux: true },
+  sobrescrito: { aux: true, excludes: "subscrito" },
+  subscrito: { aux: true, excludes: "sobrescrito" },
+  /** Cor, tamanho, fonte e versalete do trecho (no Codex de hoje, `<span style>`). */
+  estilo_texto: {
+    aux: true,
+    attrs: { cor: { default: null }, tamanho: { default: null }, fonte: { default: null }, versalete: { default: false } },
+  },
+}
+
+export const esquema = new Schema({ nodes: nos, marks: marcas })
+
+/** Os atributos de um tipo de nó que vão para o auxiliar. */
+export const atributosAux = (tipo: string): string[] => (esquema.nodes[tipo]?.spec.aux as string[] | undefined) ?? []
+
+/** Marca que vai inteira para o auxiliar. */
+export const marcaAux = (tipo: string): boolean => esquema.marks[tipo]?.spec.aux === true
