@@ -4,7 +4,7 @@ import { lerMarkdown } from "../../packages/tome/src/nucleo/markdown/ler"
 import { ConversorDocumento, modeloManual } from "../../packages/tome/src/paginas/documento"
 import { medidorCanvas } from "../../packages/tome/src/paginas/medir"
 import type { ModeloPagina } from "../../packages/tome/src/paginas/modelo"
-import { Paginador } from "../../packages/tome/src/paginas/paginar"
+import { Paginador, type Composicao } from "../../packages/tome/src/paginas/paginar"
 import { TEXTO_TESTE } from "./texto-teste"
 
 export function montarLivroSintetico(modelo: ModeloPagina = modeloManual) {
@@ -19,11 +19,14 @@ export function montarLivroSintetico(modelo: ModeloPagina = modeloManual) {
   const total = Math.ceil(amostra.length * paginasAlvo / Math.max(1, s.paginas.length))
   const blocos = Array.from({ length: Math.ceil(total * 1.2) }, (_, i) => Node.fromJSON(esquema, tamanhos[i % tamanhos.length]))
   let de = 1, ate = blocos.length
+  let anterior: Composicao | undefined
   while (de < ate) {
     const meio = (de + ate) >>> 1
     const teste = unico.copy(Fragment.fromArray(blocos.slice(0, meio)))
-    const resultado = ensaio.compor({ secoes: [conversorDeEnsaio.secao(teste, { modelo })] })
-    if (resultado.paginas.length >= paginasAlvo) ate = meio
+    const livro = { secoes: [conversorDeEnsaio.secao(teste, { modelo })] }
+    // Reaproveita o prefixo durante a procura pelo tamanho do livro sintético.
+    anterior = anterior ? ensaio.recompor(livro, anterior) : ensaio.compor(livro)
+    if (anterior.paginas.length >= paginasAlvo) ate = meio
     else de = meio + 1
   }
   return unico.copy(Fragment.fromArray(blocos.slice(0, de)))

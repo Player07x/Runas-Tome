@@ -109,12 +109,12 @@ export const esquemaDoEditor = new Schema({ nodes: nos, marks: marcas })
 
 type Local = { no: Node; offset: number }
 type LocalProjetado = Local & { grupo: Node }
-export type GrupoProjetado = { no: Node; posicao: number; originais: ReadonlyMap<Node, Local> }
+export type GrupoProjetado = { no: Node; conteudo: Node; originais: ReadonlyMap<Node, Local> }
 export type IndiceDoDocumento = { doc: Node; localizar: (no: Node) => LocalProjetado | undefined; grupos: GrupoProjetado[] }
 
 export class DocumentoDaVista {
   private origens = new WeakMap<Node, Node>()
-  private grupos = new WeakMap<Node, { blocos: Node[]; locais: Map<Node, Local> }>()
+  private grupos = new WeakMap<Node, { conteudo: Node; locais: Map<Node, Local> }>()
   private grupoDe = new WeakMap<Node, Node>()
   private indices = new WeakMap<Node, IndiceDoDocumento>()
 
@@ -152,7 +152,7 @@ export class DocumentoDaVista {
       locais.set(original, { no, offset })
       this.grupoDe.set(original, grupo)
     })
-    estado = { blocos, locais }
+    estado = { conteudo: esquema.topNodeType.create(null, blocos), locais }
     this.grupos.set(grupo, estado)
     return estado
   }
@@ -160,12 +160,11 @@ export class DocumentoDaVista {
   projetar(doc: Node): IndiceDoDocumento {
     const cache = this.indices.get(doc)
     if (cache) return cache
-    const blocos: Node[] = [], offsets = new Map<Node, number>(), grupos: GrupoProjetado[] = []
+    const offsets = new Map<Node, number>(), grupos: GrupoProjetado[] = []
     doc.forEach((grupo, offset) => {
       const dados = this.indexarGrupo(grupo)
-      blocos.push(...dados.blocos)
       offsets.set(grupo, offset + 1)
-      grupos.push({ no: grupo, posicao: offset, originais: dados.locais })
+      grupos.push({ no: grupo, conteudo: dados.conteudo, originais: dados.locais })
     })
     const localizar = (no: Node): LocalProjetado | undefined => {
       const grupo = this.grupoDe.get(no)
@@ -180,7 +179,18 @@ export class DocumentoDaVista {
         if (local) return { no: local.no, offset: topo + local.offset, grupo: g }
       }
     }
-    const indice = { doc: esquema.topNodeType.create(null, blocos), localizar, grupos }
+    let plano: Node | undefined
+    const indice: IndiceDoDocumento = {
+      get doc() {
+        if (!plano) {
+          const blocos: Node[] = []
+          for (const { conteudo } of grupos) conteudo.forEach(no => blocos.push(no))
+          plano = esquema.topNodeType.create(null, blocos)
+        }
+        return plano
+      },
+      localizar, grupos,
+    }
     this.indices.set(doc, indice)
     return indice
   }

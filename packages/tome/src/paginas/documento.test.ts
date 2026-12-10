@@ -49,3 +49,20 @@ it("reassocia uma nota modificada mesmo quando o nó da chamada não mudou", () 
   expect(depois[1]).not.toBe(antes[1])
   expect([...((depois[1] as BlocoTexto).notas?.values() ?? [])][0].blocos[0].texto).toBe("Explicação revista.")
 })
+
+it("reaproveita grupos intactos e atualiza uma nota definida em outro grupo", () => {
+  const doc = lerMarkdown(fonte).doc
+  const nota = doc.lastChild!
+  const corpo = doc.copy(doc.content.cut(0, doc.content.size - nota.nodeSize))
+  const notas = doc.type.create(null, nota)
+  const c = new ConversorDocumento(medidor)
+  const antes = c.secaoDeGrupos([corpo, notas]).blocos
+  expect(antes).toEqual(c.secao(doc).blocos)
+  expect(c.secaoDeGrupos([corpo, notas]).blocos[1]).toBe(antes[1])
+
+  const notasRevistas = lerMarkdown("[^1]: Nota revisada em outro grupo.").doc
+  const depois = c.secaoDeGrupos([corpo, notasRevistas]).blocos
+  expect(depois[0]).toBe(antes[0])
+  expect(depois[1]).not.toBe(antes[1])
+  expect([...((depois[1] as BlocoTexto).notas?.values() ?? [])][0].blocos[0].texto).toBe("Nota revisada em outro grupo.")
+})

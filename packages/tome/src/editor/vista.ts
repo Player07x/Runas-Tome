@@ -12,7 +12,7 @@ import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
-import { decorar, desenharFolha, geometria, mesmoDesenho, type Caixa } from "./geometria"
+import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
@@ -47,11 +47,10 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
   }
   const mapeadas = tr?.docChanged ? anterior.decoracoes.map(tr.mapping, doc) : anterior.decoracoes
   const remover = new Set<Decoration>(), adicionar: Decoration[] = []
-  for (const no of geo.mudaram) {
+  for (const no of geo.redesenhar) {
+    const caixa = geo.caixas.get(no)
     const p = indice.localizar(no)
     if (!p) continue
-    const caixa = geo.caixas.get(no), antiga = anterior.geometria.caixas.get(no)
-    if (!caixa && !antiga || caixa && antiga && mesmoDesenho(caixa, antiga)) continue
     const de = p.offset + 1, ate = de + p.no.content.size
     for (const d of mapeadas.find(de, ate, spec => spec.tome)) if (d.from < ate && d.to > de) remover.add(d)
     if (caixa) adicionar.push(...decorar(caixa, p.no, p.offset))
@@ -117,27 +116,35 @@ class GrupoVista implements NodeView {
 class Janela {
   private fundos: HTMLElement[] = []
   private colocadas = new WeakMap<HTMLElement, Caixa>()
+  private gruposColocados = new WeakMap<HTMLElement, { topo: number; altura: number; reserva: number }>()
   private vistos = new WeakSet<Node>()
   private gruposComNotas = new WeakSet<Node>()
   private gruposPendentes = new Set<Node>()
   private pendentes = new Set<Node>()
   private geoAnterior?: Leiaute["geometria"]
+  private fundosGeo?: Leiaute["geometria"]
   private frame = 0
   private lote = 0
   private razaoBusca?: { doc: Node; pos: number; y: number; alinhar?: boolean }
   private janela: Window
   private evento: Element | null = null
   private topoDaVista = 0
+  private alturaDaVista: number
+  private larguraDoPalco?: number
+  private alturaDoLivro?: number
 
   constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>) {
     this.janela = view.dom.ownerDocument.defaultView!
     this.topoDaVista = view.dom.getBoundingClientRect().top
+    this.alturaDaVista = this.janela.innerHeight
+    this.janela.addEventListener("resize", this.agendar)
     this.janela.addEventListener("scroll", this.agendar, { capture: true, passive: true })
     view.dom.ownerDocument.addEventListener("selectionchange", this.observarSelecao, true)
     this.atualizar()
   }
 
   fechar() {
+    this.janela.removeEventListener("resize", this.agendar)
     this.janela.removeEventListener("scroll", this.agendar, true)
     this.view.dom.ownerDocument.removeEventListener("selectionchange", this.observarSelecao, true)
     this.janela.cancelAnimationFrame(this.frame)
@@ -149,7 +156,9 @@ class Janela {
       this.frame = 0
       this.ajustarBusca()
       this.topoDaVista = this.view.dom.getBoundingClientRect().top
+      this.alturaDaVista = this.janela.innerHeight
       this.visiveis()
+      this.atualizarFundos(chave.getState(this.view.state)!.geometria)
     })
   }
 
@@ -198,16 +207,16 @@ class Janela {
     const el = pos === undefined ? null : this.view.nodeDOM(pos)
     if (!(el instanceof HTMLElement)) return
     const caixa = l.geometria.caixas.get(no)
-    if (caixa === this.colocadas.get(el)) return
+    const colocada = this.colocadas.get(el)
+    if (caixa === colocada) return
     if (caixa) {
-      el.dataset.tomePosto = ""
-      const topo = `${caixa.topo}px`, altura = `${caixa.altura}px`
-      if (el.style.getPropertyValue("--tome-y") !== topo) el.style.setProperty("--tome-y", topo)
-      if (el.style.height !== altura) el.style.height = altura
+      if (!colocada) el.dataset.tomePosto = ""
+      if (colocada?.topo !== caixa.topo) el.style.top = `calc(${caixa.topo}px - var(--tome-topo-grupo, 0px))`
+      if (colocada?.altura !== caixa.altura) el.style.height = `${caixa.altura}px`
       this.colocadas.set(el, caixa)
     } else {
       delete el.dataset.tomePosto
-      el.style.removeProperty("--tome-y")
+      el.style.top = ""
       el.style.height = ""
       this.colocadas.delete(el)
     }
@@ -227,10 +236,14 @@ class Janela {
     if (!Number.isFinite(topo)) topo = rodape
     // Uma definição de nota sem chamada continua disponível depois do papel, no mesmo campo editável.
     const reserva = extras ? Math.max(0, rodape - topo) : 0
-    const t = `${topo}px`, h = `${Math.max(1, base - topo, reserva)}px`, p = `${reserva}px`
-    if (el.style.getPropertyValue("--tome-topo-grupo") !== t) el.style.setProperty("--tome-topo-grupo", t)
-    if (el.style.height !== h) el.style.height = h
-    if (el.style.paddingTop !== p) el.style.paddingTop = p
+    const altura = Math.max(1, base - topo, reserva)
+    const anterior = this.gruposColocados.get(el)
+    if (anterior?.topo !== topo || anterior.altura !== altura || anterior.reserva !== reserva) {
+      if (anterior?.topo !== topo) el.style.setProperty("--tome-topo-grupo", `${topo}px`)
+      if (anterior?.altura !== altura) el.style.height = `${altura}px`
+      if (anterior?.reserva !== reserva) el.style.paddingTop = `${reserva}px`
+      this.gruposColocados.set(el, { topo, altura, reserva })
+    }
     el.toggleAttribute("data-tome-grupo-extras", !!extras)
     this.vistos.add(grupo.no)
     this.gruposPendentes.delete(grupo.no)
@@ -266,9 +279,13 @@ class Janela {
     if (this.geoAnterior === g) return
     const inicial = !this.geoAnterior
     for (const no of g.mudaram) {
-      this.pendentes.add(no)
       const local = l.indice.localizar(no)
       if (local) this.gruposPendentes.add(local.grupo)
+      if (local && g.caixas.get(no)) this.pendentes.add(no)
+      else {
+        this.pendentes.delete(no)
+        if (local) this.por(no, l)
+      }
     }
     let rodape = g.altura
     for (const grupo of l.indice.grupos) {
@@ -277,37 +294,51 @@ class Janela {
       }
     }
     this.gruposPendentes.clear()
-    const doc = this.view.dom.ownerDocument
-    while (this.fundos.length > g.folhas.length) this.fundos.pop()!.remove()
-    g.folhas.forEach((folha, i) => {
-      if (folha.fundo === this.geoAnterior?.folhas[i]?.fundo) return
-      const el = desenharFolha(doc, folha)
-      if (this.fundos[i]) this.fundos[i].replaceWith(el)
-      else this.fundo.append(el)
-      this.fundos[i] = el
-    })
     this.geoAnterior = g
-    const largura = `${g.folhas[0]?.pagina.modelo.largura ?? 0}px`, altura = `${rodape}px`
-    if (this.palco.style.width !== largura) this.palco.style.width = largura
-    if (this.view.dom.style.getPropertyValue("--tome-altura-livro") !== altura) this.view.dom.style.setProperty("--tome-altura-livro", altura)
+    const largura = g.folhas[0]?.pagina.modelo.largura ?? 0
+    if (this.larguraDoPalco !== largura) {
+      this.palco.style.width = `${largura}px`
+      this.larguraDoPalco = largura
+    }
+    if (this.alturaDoLivro !== rodape) {
+      this.view.dom.style.minHeight = `${rodape}px`
+      this.alturaDoLivro = rodape
+    }
     if (inicial) {
+      this.atualizarFundos(g)
       for (const no of this.pendentes) this.por(no, l)
       this.pendentes.clear()
     } else {
       this.posicionarSelecao()
       this.visiveis()
+      this.agendar()
     }
+  }
+
+  private atualizarFundos(g: Leiaute["geometria"]) {
+    if (this.fundosGeo === g) return
+    const doc = this.view.dom.ownerDocument
+    while (this.fundos.length > g.folhas.length) this.fundos.pop()!.remove()
+    g.folhas.forEach((folha, i) => {
+      if (folha.fundo === this.fundosGeo?.folhas[i]?.fundo) return
+      const el = desenharFolha(doc, folha)
+      if (this.fundos[i]) this.fundos[i].replaceWith(el)
+      else this.fundo.append(el)
+      this.fundos[i] = el
+    })
+    this.fundosGeo = g
   }
 
   private visiveis() {
     if (!this.pendentes.size) return
     const l = chave.getState(this.view.state)!
-    const inicio = -this.topoDaVista - 96, fim = -this.topoDaVista + this.janela.innerHeight + 96
-    for (const no of this.pendentes) {
-      const caixa = l.geometria.caixas.get(no)
-      if (!caixa || (caixa.topo <= fim && caixa.topo + caixa.altura >= inicio)) {
-        this.por(no, l)
-        this.pendentes.delete(no)
+    // Ler innerHeight depois de mudar as posições força o Chrome a calcular o layout no meio da transação.
+    const inicio = -this.topoDaVista - 96, fim = -this.topoDaVista + this.alturaDaVista + 96
+    for (const folha of l.geometria.folhas) {
+      if (folha.topo > fim) break
+      if (folha.base < inicio) continue
+      for (const no of folha.partes.keys()) {
+        if (this.pendentes.delete(no)) this.por(no, l)
       }
     }
     this.agendarLote()
@@ -357,7 +388,7 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
-      const livro = { secoes: [this.conversor.secao(indice.doc, { modelo: this.modelo })] }
+      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo })] }
       const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       const geo = geometria(composto, anterior?.geometria)
       return { indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }

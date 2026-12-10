@@ -8,10 +8,10 @@ import type { Composicao } from "../paginas/paginar"
 
 export const VAO = 16
 type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta }
-type Folha = { pagina: Pagina; topo: number; partes: Map<Node, Parte>; fundo: string }
+type Folha = { pagina: Pagina; topo: number; base: number; partes: Map<Node, Parte>; fundo: string }
 type PartePosta = Parte & { folha: Folha }
 export type Caixa = { topo: number; altura: number; partes: PartePosta[] }
-type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; altura: number }
+type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; redesenhar: Set<Node>; altura: number }
 const PARTES_DO_INDICE = 64
 
 /** Compartilha os mapas intactos entre transações, sem copiar o índice inteiro a cada tecla. */
@@ -52,6 +52,11 @@ class Caixas {
 const px = (n: number) => `${n}px`
 const arredondar = (n: number) => Math.round(n * 1000) / 1000
 
+function alturaPosta(linha: LinhaPosta): number {
+  const capitular = linha.linha.k === 0 && linha.bloco.capitular
+  return capitular ? Math.max(linha.altura, tamanhoDaFonte(capitular.fonte) * 0.9) : linha.altura
+}
+
 function montarFolha(pagina: Pagina, topo: number): Folha {
   const partes = new Map<Node, Parte>()
   const obter = (chave: object) => {
@@ -60,15 +65,23 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     if (!parte) { parte = { linhas: [] }; partes.set(no, parte) }
     return parte
   }
+  let base = pagina.modelo.altura
   for (const linha of linhasDaPagina(pagina)) {
-    if (!linha.repetida) obter(linha.bloco.chave).linhas.push(linha)
+    if (!linha.repetida) {
+      obter(linha.bloco.chave).linhas.push(linha)
+      base = Math.max(base, linha.y + alturaPosta(linha))
+    }
   }
   for (const banda of pagina.bandas) for (const coluna of banda.colunas) {
     for (const imagem of coluna.imagens) {
       const p = obter(imagem.bloco.chave)
       p.objeto = p.imagem = imagem
+      base = Math.max(base, imagem.y + imagem.altura)
     }
-    for (const regua of coluna.reguas) obter(regua.bloco.chave).objeto = regua
+    for (const regua of coluna.reguas) {
+      obter(regua.bloco.chave).objeto = regua
+      base = Math.max(base, regua.y + regua.altura)
+    }
   }
   // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
   const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.cabecalho, pagina.rodape]
@@ -82,7 +95,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
     if (c.fioNotas) detalhes.push(c.fioNotas)
   }
-  return { pagina, topo, partes, fundo: JSON.stringify(detalhes) }
+  return { pagina, topo, base: topo + base, partes, fundo: JSON.stringify(detalhes) }
 }
 
 function caixaDe(partes: PartePosta[]): Caixa {
@@ -90,10 +103,8 @@ function caixaDe(partes: PartePosta[]): Caixa {
   for (const parte of partes) {
     const base = parte.folha.topo
     for (const linha of parte.linhas) {
-      const capitular = linha.linha.k === 0 && linha.bloco.capitular
-      const altura = capitular ? Math.max(linha.altura, tamanhoDaFonte(capitular.fonte) * 0.9) : linha.altura
       topo = Math.min(topo, base + linha.y)
-      fim = Math.max(fim, base + linha.y + altura)
+      fim = Math.max(fim, base + linha.y + alturaPosta(linha))
     }
     if (parte.objeto) {
       topo = Math.min(topo, base + parte.objeto.y)
@@ -106,7 +117,7 @@ function caixaDe(partes: PartePosta[]): Caixa {
 export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   const antigas = anterior?.folhas ?? []
   const folhas: Folha[] = []
-  const mudaram = new Set<Node>(), novos = new Map<Node, PartePosta[]>()
+  const candidatas = new Set<Node>(), novos = new Map<Node, PartePosta[]>()
   let topo = 0
   composto.paginas.forEach((pagina, i) => {
     const a = antigas[i]
@@ -120,22 +131,27 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
         let postas = novos.get(no)
         if (!postas) { postas = []; novos.set(no, postas) }
         postas.push({ ...parte, folha })
-        mudaram.add(no)
+        candidatas.add(no)
       }
     }
     topo += pagina.modelo.altura + VAO
   })
-  antigas.forEach((f, i) => { if (f !== folhas[i]) for (const no of f.partes.keys()) mudaram.add(no) })
+  antigas.forEach((f, i) => { if (f !== folhas[i]) for (const no of f.partes.keys()) candidatas.add(no) })
   const caixas = new Caixas(anterior?.caixas)
-  caixas.atualizar(mudaram, (no, antiga) => {
+  const mudaram = new Set<Node>(), redesenhar = new Set<Node>()
+  caixas.atualizar(candidatas, (no, antiga) => {
     const intactas = antiga?.partes.filter(p => p.folha === folhas[p.folha.pagina.numero - 1]) ?? []
     const partes = intactas.concat(novos.get(no) ?? [])
-    return partes.length ? caixaDe(partes) : undefined
+    const caixa = partes.length ? caixaDe(partes) : undefined
+    const mudouDesenho = caixa && antiga ? !mesmoDesenho(caixa, antiga) : caixa !== antiga
+    if (mudouDesenho) redesenhar.add(no)
+    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.altura !== antiga?.altura) mudaram.add(no)
+    return caixa
   })
-  return { folhas, caixas, mudaram, altura: topo }
+  return { folhas, caixas, mudaram, redesenhar, altura: topo }
 }
 
-export function mesmoDesenho(a: Caixa, b: Caixa): boolean {
+function mesmoDesenho(a: Caixa, b: Caixa): boolean {
   if (a.partes.length !== b.partes.length) return false
   return a.partes.every((p, i) => {
     const q = b.partes[i]
@@ -147,10 +163,10 @@ export function mesmoDesenho(a: Caixa, b: Caixa): boolean {
     return p.linhas.length === q.linhas.length && p.linhas.every((l, k) => {
       const m = q.linhas[k], x = l.linha, y = m.linha
       return l.bloco === m.bloco && l.y + y1 === m.y + y2 && l.altura === m.altura &&
-        x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
+        (x === y || x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
           const q = y.pecas[j]
           return p.de === q.de && p.ate === q.ate && p.x === q.x && p.largura === q.largura && p.hifen === q.hifen
-        })
+        }))
     })
   })
 }

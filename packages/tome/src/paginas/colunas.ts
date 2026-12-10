@@ -101,12 +101,14 @@ export function encherColuna(o: Opcoes): ColunaComposta {
     let topo = y + espaco, proximo = inicioDe(i + 1)
     let f: Fatia
     let fimPermitido = true
-    const novas: NotaComposta[] = []
-    const candidatas = new Set<NotaRodape>()
+    let novas: NotaComposta[] | undefined
+    let candidatas: Set<NotaRodape> | undefined
     const acrescentarNotas = ({ bloco, linha }: LinhaPosta) => {
       if (!bloco.notas) return
       for (const [de, nota] of bloco.notas) {
-        if (de < linha.de || de >= linha.ate || notasVistas.has(nota) || candidatas.has(nota)) continue
+        if (de < linha.de || de >= linha.ate || notasVistas.has(nota) || candidatas?.has(nota)) continue
+        candidatas ??= new Set()
+        novas ??= []
         candidatas.add(nota)
         novas.push({ nota, ...texto.empilhar(nota.blocos, caixa.x, caixa.largura) })
       }
@@ -122,7 +124,7 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       if (linha.ate < b.texto.length) {
         proximo = { i, de: linha.ate, k: cursor.k + 1 }
         fimPermitido = !b.estilo.manterJunto && proximo.k >= b.estilo.orfas &&
-          texto.linhas(b, larguraPadrao, proximo.de, proximo.k).length >= b.estilo.viuvas
+          texto.temLinhasRestantes(b, larguraPadrao, proximo.de, proximo.k, b.estilo.viuvas)
       } else if (b.estilo.manterComProximo && i + 1 < o.ate) fimPermitido = false
       acrescentarNotas(fato)
     } else if (b.tipo === "tabela") {
@@ -154,14 +156,14 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       const regua = { bloco: b, x: caixa.x, y: topo, largura: caixa.largura, altura: 1 }
       f = { bloco: b, topo, fim: topo + regua.altura, regua }
     }
-    const reservaNova = novas.reduce((total, nota) => total + nota.altura, reserva) +
-      (novas.length && !notas.length ? modelo.notas.antes + modelo.notas.fio : 0)
+    const reservaNova = novas ? novas.reduce((total, nota) => total + nota.altura, reserva) +
+      (!notas.length ? modelo.notas.antes + modelo.notas.fio : 0) : reserva
     const fimNovo = f.flutua ? fimFlutuante(f.flutua) : fimFlutuantes
     if (fatias.length && altura(reservaNova, Math.max(f.fim, fimNovo)) > caixa.altura + EPS) {
       return sair("cheia", corte)
     }
     fatias.push(f)
-    for (const nota of novas) { notasVistas.add(nota.nota); notas.push(nota) }
+    if (novas) for (const nota of novas) { notasVistas.add(nota.nota); notas.push(nota) }
     reserva = reservaNova
     if (f.flutua) { flutuantes.push(f.flutua); fimFlutuantes = fimNovo }
     y = f.fim

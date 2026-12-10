@@ -64,6 +64,7 @@ function mesmoContexto(a: Contexto, b: Contexto): boolean {
 export class ConversorDocumento {
   private cache = new WeakMap<Node, EntradaCache[]>()
   private topo = new WeakMap<Node, { inicial: boolean; notas: Notas; blocos: Bloco[] }>()
+  private grupos = new WeakMap<Node, { inicial: boolean; restaInicial: boolean; notas: Notas; blocos: Bloco[] }>()
   private notasAtivas: Notas = new Map()
   private chaveDaSecao = {}
   private molduras = new WeakMap<Node, Moldura>()
@@ -88,15 +89,21 @@ export class ConversorDocumento {
   }
 
   secao(doc: Node, opcoes: Partial<Omit<Secao, "blocos">> = {}): Secao {
+    return this.secaoDeGrupos([doc], opcoes)
+  }
+
+  secaoDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {}): Secao {
     return {
       chave: opcoes.chave ?? this.chaveDaSecao, modelo: modeloManual, comeca: "continua",
-      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes, blocos: this.blocos(doc),
+      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes, blocos: this.blocosDosGrupos(grupos),
     }
   }
 
-  blocos(doc: Node): Bloco[] {
+  blocos(doc: Node): Bloco[] { return this.blocosDosGrupos([doc]) }
+
+  private blocosDosGrupos(grupos: readonly Node[]): Bloco[] {
     const referencias = new Map<string, NotaRodape>()
-    for (const no of this.nosDeNota(doc)) {
+    for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) {
       const nota = this.nota(no, cadeia(atributo(no, "rotulo")))
       referencias.set(nota.rotulo, nota)
     }
@@ -105,6 +112,19 @@ export class ConversorDocumento {
     const notas = this.notasAtivas
     const resultado: Bloco[] = []
     let inicial = true
+    for (const grupo of grupos) {
+      const pronto = this.blocosDoGrupo(grupo, inicial, notas)
+      for (const bloco of pronto.blocos) resultado.push(bloco)
+      inicial = pronto.restaInicial
+    }
+    return resultado
+  }
+
+  private blocosDoGrupo(doc: Node, inicial: boolean, notas: Notas) {
+    const guardado = this.grupos.get(doc)
+    if (guardado?.inicial === inicial && guardado.notas === notas) return guardado
+    const entradaInicial = inicial
+    const resultado: Bloco[] = []
     doc.forEach(no => {
       let pronto = this.topo.get(no)
       if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas) {
@@ -116,7 +136,9 @@ export class ConversorDocumento {
       for (const bloco of pronto.blocos) resultado.push(bloco)
       if (inicial && no.type === nos.paragrafo && no.textContent.trim()) inicial = false
     })
-    return resultado
+    const grupo = { inicial: entradaInicial, restaInicial: inicial, notas, blocos: resultado }
+    this.grupos.set(doc, grupo)
+    return grupo
   }
 
   private nosDeNota(no: Node): readonly Node[] {
@@ -273,14 +295,20 @@ export class ConversorDocumento {
     const alinhamento = c.alinhamento ?? alinhar(atributo(no, "alinhamento")) ??
       (nivel || codigo || literal !== null || c.subtipo ? "esquerda" : this.estilo.alinhamento)
     const fonte = `${nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400} ${tamanho}px ${familia}`
-    const trechos: Trecho[] = [], posicoes = [0], referencias = new Map<number, NotaRodape>()
+    const trechos: Trecho[] = []
+    let posicoes: number[] | undefined, referencias: Map<number, NotaRodape> | undefined
     let texto = ""
     const incluir = (s: string, de: number, ate: number, aparencia: Omit<Trecho, "de" | "ate">) => {
       if (!s) return
       const inicio = texto.length
-      posicoes[inicio] = de
+      if (!posicoes && (inicio !== de || s.length !== ate - de)) {
+        posicoes = Array.from({ length: inicio + 1 }, (_, i) => i)
+      }
+      if (posicoes) {
+        posicoes[inicio] = de
+        for (let i = 1; i <= s.length; i++) posicoes.push(de + (i === s.length ? ate - de : Math.min(i, Math.max(0, ate - de - 1))))
+      }
       texto += s
-      for (let i = 1; i <= s.length; i++) posicoes.push(de + (i === s.length ? ate - de : Math.min(i, Math.max(0, ate - de - 1))))
       trechos.push({ ...aparencia, de: inicio, ate: texto.length })
     }
     if (literal !== null) incluir(literal, 0, no.nodeSize, { fonte })
@@ -302,7 +330,10 @@ export class ConversorDocumento {
       else if (filho.type === nos.quebra) incluir("\n", posicao, ate, aparencia)
       else if (filho.type === nos.nota_ref) {
         const nota = chamadas.get(filho)
-        if (nota) referencias.set(texto.length, nota)
+        if (nota) {
+          referencias ??= new Map()
+          referencias.set(texto.length, nota)
+        }
         incluir(ATOMO, posicao, ate, { ...aparencia, fonte: `400 ${tamanho * 0.72}px ${familia}`,
           rotulo: nota?.rotulo ?? (cadeia(atributo(filho, "rotulo")) || "*"), colado: true, deslocamento: -tamanho * 0.35 })
       } else if (filho.type === nos.imagem) {

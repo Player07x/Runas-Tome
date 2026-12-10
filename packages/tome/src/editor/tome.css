@@ -50,6 +50,7 @@
 .runas-tome .tome-papelaria { position: absolute; inset: 0; pointer-events: none; }
 .runas-tome .tome-papel {
   position: absolute;
+  content-visibility: auto;
   background: var(--tome-papel);
   outline: 1px solid var(--tome-linha);
 }
@@ -59,7 +60,6 @@
 .runas-tome .tome-superficie {
   position: relative;
   box-sizing: border-box;
-  min-height: var(--tome-altura-livro, 0px);
   padding: 0;
   font: 400 14px/1.4 "EB Garamond", Georgia, serif;
   outline: none;
@@ -83,15 +83,15 @@
   box-sizing: border-box;
   pointer-events: none;
   content-visibility: auto;
+  contain: size layout paint style;
   contain-intrinsic-size: auto 1px;
 }
-.runas-tome .tome-superficie .tome-grupo[data-tome-grupo-extras] { content-visibility: visible; }
+.runas-tome .tome-superficie .tome-grupo[data-tome-grupo-extras] { content-visibility: visible; contain: none; }
 .runas-tome .tome-bloco:not([data-tome-posto]) { pointer-events: auto; }
 .runas-tome .tome-bloco { margin: 0; padding: 0; border: 0; font: inherit; }
 .runas-tome .tome-bloco[data-tome-posto] {
   position: absolute;
   inset-inline: 0;
-  top: calc(var(--tome-y, 0px) - var(--tome-topo-grupo, 0px));
   box-sizing: border-box;
   pointer-events: none;
 }
