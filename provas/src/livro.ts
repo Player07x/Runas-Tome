@@ -16,7 +16,12 @@ export const absY = (pagina: number, y: number) => pagina * (PAG.altura + PAG.va
 // ---------- esquema ----------
 export const schema = new Schema({
   nodes: {
-    doc: { content: "block+" },
+    doc: { content: "block+ | grupo+" },
+    grupo: {
+      content: "block+",
+      toDOM: () => ["div", { class: "grupo-pm" }, 0],
+      parseDOM: [{ tag: "div.grupo-pm" }],
+    },
     paragraph: {
       group: "block", content: "inline*", attrs: { tipo: { default: "paragrafo" } },
       toDOM: n => ["p", { "data-tipo": n.attrs.tipo }, 0], parseDOM: [{ tag: "p" }],
@@ -86,11 +91,19 @@ export function colocar(node: PMNode, entra: Lugar): Posto {
   return { node, linhas, e, entra, sai: { pagina, y: y + e.depois, vazia: false }, pags, ys, topo, altura: fim - topo, dys: pags.map((p, k) => absY(p, ys[k]) - topo).join(",") }
 }
 
+/** As divisões da vista agrupam nós para o ProseMirror. A paginação continua bloco por bloco. */
+export function percorrerBlocos(doc: PMNode, f: (no: PMNode, pos: number) => void): void {
+  doc.forEach((no, pos) => {
+    if (no.type === schema.nodes.grupo) no.forEach((filho, deslocamento) => f(filho, pos + 1 + deslocamento))
+    else f(no, pos)
+  })
+}
+
 /** Pagina o documento inteiro de uma vez (a impressão e a contagem de páginas). */
 export function paginar(doc: PMNode): { postos: Posto[]; paginas: number } {
   const postos: Posto[] = []
   let lugar = INICIO
-  doc.forEach(n => { const b = colocar(n, lugar); postos.push(b); lugar = b.sai })
+  percorrerBlocos(doc, n => { const b = colocar(n, lugar); postos.push(b); lugar = b.sai })
   return { postos, paginas: lugar.pagina + 1 }
 }
 
@@ -104,9 +117,11 @@ export function noDe(b: Bloco): PMNode | null {
     : schema.nodes.paragraph.create({ tipo: b.tipo === "paragrafo" ? "paragrafo" : "outro" }, textos)
 }
 
-export async function livroDeTeste(paginasAlvo: number): Promise<{ doc: PMNode; origem: string; copias: number }> {
+export async function livroDeTeste(paginasAlvo: number, usarDadosLocais = true): Promise<{ doc: PMNode; origem: string; copias: number }> {
   let arquivos: { arquivo: string; md: string }[] = []
-  try { const r = await fetch("/dados/livros.json"); if (r.ok) arquivos = await r.json() } catch { /* sem dados */ }
+  if (usarDadosLocais) {
+    try { const r = await fetch("/dados/livros.json"); if (r.ok) arquivos = await r.json() } catch { /* sem dados */ }
+  }
   const origem = arquivos.length ? `${arquivos.length} arquivos dos livros do cofre` : "texto de teste"
   if (!arquivos.length) arquivos = [{ arquivo: "teste.md", md: TEXTO_TESTE }]
   const bs = arquivos.flatMap(a => blocos(a.md))

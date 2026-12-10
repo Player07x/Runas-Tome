@@ -16,18 +16,21 @@ body{margin:0;background:#e6e2da;font:14px/1.4 system-ui,sans-serif;color:#222}
 #editor{position:relative}
 /* cada bloco é posto direto no seu lugar (top e height vêm do paginador); só os da janela (.vis) entram no leiaute */
 .ProseMirror{position:relative;outline:none;white-space:pre-wrap;font:400 15px/21px "EB Garamond";color:#1d1a16;caret-color:#b4472c;font-kerning:normal}
-.ProseMirror>p,.ProseMirror>h1,.ProseMirror>h2,.ProseMirror>h3{position:absolute;left:60px;margin:0;padding:0;width:439px;display:none}
-.ProseMirror>.vis,#editor.tudo .ProseMirror>*{display:block}
-.ProseMirror>h1{font:700 26px/32px "EB Garamond"}
-.ProseMirror>h2{font:700 20px/26px "EB Garamond"}
-.ProseMirror>h3{font:700 17px/22px "EB Garamond"}
+.ProseMirror :is(p,h1,h2,h3){position:absolute;left:60px;margin:0;padding:0;width:439px;display:none}
+.ProseMirror .vis,#editor.tudo .ProseMirror :is(p,h1,h2,h3){display:block}
+.runas-tome.auto .ProseMirror :is(p,h1,h2,h3){display:block;content-visibility:auto;contain-intrinsic-size:auto 1px}
+.runas-tome.auto #editor.tudo .ProseMirror :is(p,h1,h2,h3){content-visibility:visible}
+.ProseMirror h1{font:700 26px/32px "EB Garamond"}
+.ProseMirror h2{font:700 20px/26px "EB Garamond"}
+.ProseMirror h3{font:700 17px/22px "EB Garamond"}
+.ProseMirror>.grupo-pm{display:contents}
 .ProseMirror .pc{position:absolute;white-space:pre}
 .ProseMirror .pc.h::after{content:"-"}
 </style>
 </head>
 <body>
 <div id="barra"><h1>Prova 2: editar direto nas páginas</h1><div id="status">Começando…</div></div>
-<div id="mesa"><div id="paginas"></div><div id="editor"></div></div>
+<div id="mesa" class="runas-tome"><div id="paginas"></div><div id="editor"></div></div>
 <script type="module" src="/src/editar.ts"></script>
 </body>
 </html>
