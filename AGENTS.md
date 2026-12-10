@@ -72,7 +72,12 @@ Os números da fase 0, que sustentam essas decisões, estão em [`docs/fase-0.md
 
 - **Trabalhe numa cópia própria** (`git worktree add` ou outro clone), nunca na pasta principal do dono.
 - Um branch e um PR por fase ou tarefa, a partir da `main` atualizada (nomes como `nucleo/f2-auxiliar`).
-- **Nunca** faça push na `main`, nunca mescle PR e nunca use `--force` em branch dos outros. Quem mescla é o dono.
+- **Nunca** faça push na `main` e nunca use `--force` em branch dos outros.
+- **O agente pode mesclar PR** (autorizado pelo dono em 10/12/2026), seu ou de outro agente, quando: todos os checks
+  do CI estão verdes, o branch está em dia com a `main` e o PR diz o que ficou sem verificar. Mescle com merge commit
+  (`gh pr merge --merge`). Se um check falhar por algo que já falha na `main`, corrija primeiro na `main`, num PR
+  próprio; não mescle por cima do vermelho. PR que diz esperar um teste ou uma aprovação do dono só se mescla depois
+  que ele disser. O mesmo vale para o PR que o Tome abre no Codex (regras do `AGENTS.md` de lá).
 - PR em português: o que mudou, como verificou (comandos e resultados) e **o que ficou sem verificar**.
 - Mudança que o Codex precisa ver vira versão nova do pacote e um PR no Codex trocando o endereço
   ([`docs/lancamentos.md`](docs/lancamentos.md)).
