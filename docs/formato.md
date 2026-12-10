@@ -1,0 +1,89 @@
+# O formato do Tome
+
+O núcleo (`packages/tome/src/nucleo/`) lê e grava os capítulos. Ele não toca em arquivos: quem abre o Tome passa o
+texto e recebe o texto (AGENTS.md, regra 3).
+
+## O capítulo no cofre: `.md` + auxiliar
+
+Cada capítulo é um par:
+
+- **O `.md`**, em Markdown básico do Obsidian. O texto vem sempre dele.
+- **O auxiliar**, em `.runas/tome/<id>.json`, com o que o Markdown não guarda: o estilo, o alinhamento, a capitular e
+  a quebra antes do parágrafo; o sublinhado, o sobrescrito, o subscrito e a cor e a fonte de um trecho; a largura e a
+  mesclagem das células; a volta do texto nas imagens.
+
+A propriedade `tome: <id>` no frontmatter liga o `.md` ao auxiliar. Renomear ou mover o `.md`, em qualquer app, não
+desfaz o par. `vincularAuxiliar` põe a propriedade mexendo só nessa linha, e `idDoAuxiliar` a lê.
+
+| Função | O que faz |
+| --- | --- |
+| `abrirPar(md, aux)` | Abre o capítulo. Sem auxiliar, ou com um estragado, abre só com o `.md`. |
+| `salvarPar(doc, fonte, aux)` | Devolve o `.md` e o auxiliar para gravar. Quem grava compara e só grava o que mudou. |
+
+### O `.md` não muda à toa
+
+Abrir e salvar sem mexer devolve o mesmo `.md`, byte a byte: o BOM, o CRLF, o frontmatter, os espaços entre os
+blocos e o jeito de escrever cada bloco. Ao editar, só os blocos mudados são escritos de novo.
+
+A exceção é o HTML que o Codex escreve no `.md` para o que o Markdown não tem: `<u>`, `<ins>`, `<sup>`, `<sub>`,
+`<span style>`, `<span class="capitular">`, `<p align>` e as `<div>` de quebra de página e de coluna. Ao salvar no
+Tome, essa formatação vai para o auxiliar, e o bloco fica em Markdown puro. Os outros blocos não mudam.
+
+### Quando o `.md` muda fora do Tome
+
+No Obsidian ou num merge do git, por exemplo. Cada formatação guarda o trecho a que pertence e um pedaço do texto antes
+e depois (o seletor de citação das anotações da W3C), e cada bloco guarda o hash do texto e uma assinatura das
+palavras: só números, sem o texto. Ao abrir, `abrirPar` reencontra os blocos iguais, os movidos e os editados, e os
+trechos dentro deles.
+
+- O texto nunca muda por causa do auxiliar. O que não se acha se perde, e `perdas` diz o quê.
+- Bloco apagado: a formatação dele não vai para outro bloco.
+- **Parágrafos gêmeos** (texto idêntico): se um some e os dois tinham a mesma formatação, o que ficou fica com ela.
+  Se a formatação era diferente, o que ficou perde a dele, e o Tome avisa (`gêmeos com formatação diferente`).
+
+Nos 47 arquivos dos livros, com 20 sorteios de 100 blocos editados por fora (`livros.test.ts`, só local): nenhum bloco
+intocado perdeu formatação, nenhuma caiu no lugar errado, e 10 dos 323 blocos editados (3%) perderam o estilo.
+
+### O que o Markdown não guarda como está
+
+O núcleo escreve qualquer documento em Markdown e lê de volta o mesmo texto (`markdown.test.ts` sorteia 2.000
+documentos por teste). Estes casos não voltam iguais:
+
+- Parágrafo vazio: o Markdown não guarda.
+- Espaços no começo ou no fim de um trecho formatado saem para fora da formatação.
+- Quebra de linha dentro de título ou de célula de tabela vira `<br>`.
+- Numa célula de tabela, `\` logo antes de `|` dentro de código ou de link do cofre não tem como ser escrito.
+- O texto de `[[alvo|texto]]` não pode ter `[[` ou `]]`, nem terminar em `]`.
+
+## O arquivo `.tom`
+
+O livro inteiro num arquivo compactado (zip), para o app Tome sozinho e para levar um livro para fora do cofre:
+
+```text
+mimetype              application/vnd.runas.tome, o primeiro e sem compactar
+tome.json             { "formato": "tome/1", "capitulos": [{ "id", "nome" }], … o resto do livro }
+capitulos/<id>.md     o mesmo .md do cofre
+capitulos/<id>.json   o auxiliar, se houver
+imagens/…, fontes/…
+```
+
+- Passar do cofre para o `.tom` e de volta não muda nenhum byte do `.md` nem do auxiliar.
+- O mesmo livro dá sempre o mesmo `.tom`: a data dos arquivos é fixa, e a ordem também.
+- Arquivos e chaves do `tome.json` que esta versão não conhece voltam como estão.
+- `lerTom` recusa um zip que passe de 512 MB descompactado ou de 20.000 arquivos, antes de descompactar, e qualquer
+  caminho que saia da pasta (`..`, caminho absoluto, `\`, `:`). O `nome` de cada capítulo passa pela mesma regra
+  (`caminhoSeguro`), porque o cofre grava o capítulo com esse nome.
+
+## A fusão para a sincronização
+
+Quando o mesmo capítulo muda em dois aparelhos, o Codex funde o `.md` em três vias, como já faz com as notas. Depois,
+`fundirAuxiliares(md, base, nosso, deles)` funde os auxiliares sobre o `.md` fundido:
+
+1. Os três auxiliares (a última versão comum, o nosso e o deles) são reancorados no `.md` fundido. Daí em diante os
+   três descrevem os mesmos blocos, na mesma ordem.
+2. Cada formatação é fundida em três vias. O que só um lado mudou entra. O que os dois mudaram igual entra. O que os
+   dois mudaram diferente é conflito: fica o nosso, e `conflitos` diz onde.
+   - Atributos do bloco: um por um, então estilo de um lado e alinhamento do outro se somam.
+   - Trechos formatados: como conjuntos. Entra o que os dois têm e o que um lado acrescentou; sai o que um lado tirou.
+   - Átomos (a volta do texto numa imagem) e células: cada um inteiro.
+3. Os ids seguem o nosso lado. Se os dois aparelhos criaram o mesmo id para blocos diferentes, o deles ganha um novo.

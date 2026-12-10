@@ -23,6 +23,7 @@ Decisões já tomadas (não as contrarie sem dizer por quê no PR):
 - O app sozinho tem links automáticos dentro do próprio documento e não sincroniza na v1 (quem sincroniza é o Codex).
 
 Os números da fase 0, que sustentam essas decisões, estão em [`docs/fase-0.md`](docs/fase-0.md).
+O formato do capítulo (`.md` + auxiliar), do `.tom` e da fusão está em [`docs/formato.md`](docs/formato.md).
 
 ## Ambiente e comandos
 
