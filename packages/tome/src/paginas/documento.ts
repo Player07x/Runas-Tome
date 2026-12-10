@@ -1,0 +1,339 @@
+import type { Node } from "prosemirror-model"
+import { esquema } from "../nucleo/esquema"
+import { lerMarkdown } from "../nucleo/markdown/ler"
+import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
+import { mm, pt, type Medidor } from "./medir"
+import type { Bloco, BlocoImagem, BlocoTexto, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
+
+const FAMILIA_CORPO = '"EB Garamond", Georgia, serif'
+const FAMILIA_TITULO = '"Cinzel", Georgia, serif'
+const ESPACO_LISTA = mm(5)
+const ESPACO_CAIXA = mm(3)
+const nos = esquema.nodes
+
+export const modeloManual: ModeloPagina = {
+  largura: mm(210), altura: mm(297),
+  margens: { cima: mm(18), baixo: mm(18), interna: mm(18), externa: mm(18) },
+  colunas: 2, vao: mm(6), espelhada: false, linhaEntreColunas: "var(--line, #bea56f)",
+  notas: { antes: mm(1), fio: 1, corFio: "var(--line, #bea56f)" },
+  fonteCabecalho: `400 ${pt(9)}px ${FAMILIA_TITULO}`,
+  fonteRodape: `400 ${pt(9)}px ${FAMILIA_CORPO}`,
+}
+
+export type EstiloDocumento = {
+  corpoPt?: number
+  fonteCorpo?: string
+  fonteTitulo?: string
+  entrelinha?: number
+  recuoEm?: number
+  espacamentoLinhas?: number
+  alinhamento?: Alinhamento
+  hifenizar?: boolean
+  capitularAutomatica?: boolean
+  tabelaLarguraToda?: boolean
+  dimensoesImagem?: (src: string) => { largura: number; altura: number } | undefined
+}
+
+type Contexto = {
+  esquerda: number
+  direita: number
+  largo?: boolean
+  moldura?: Moldura
+  marcador?: string
+  subtipo?: "nota" | "celula" | "cabecalho" | "caixa"
+  alinhamento?: Alinhamento
+  inicial?: boolean
+}
+const NORMAL: Contexto = { esquerda: 0, direita: 0 }
+type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | undefined)[]; bloco: BlocoTexto }
+type Notas = ReadonlyMap<string, NotaRodape>
+type OutroCache = { contexto: Contexto; dependeDe: readonly BlocoTexto[]; bloco: Bloco }
+
+const atributo = (n: Node, nome: string): unknown => n.attrs[nome]
+const cadeia = (v: unknown): string => typeof v === "string" ? v : ""
+const positivo = (v: unknown): number | undefined => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined
+const deQuebra = (v: unknown): Bloco["quebraAntes"] => v === "pagina" || v === "coluna" || v === "direita" ? v : null
+function alinhar(v: unknown): Alinhamento | undefined {
+  if (v === "esquerda" || v === "centro" || v === "direita" || v === "justificado") return v
+}
+function mesmoContexto(a: Contexto, b: Contexto): boolean {
+  return a.esquerda === b.esquerda && a.direita === b.direita && a.largo === b.largo && a.moldura === b.moldura &&
+    a.marcador === b.marcador && a.subtipo === b.subtipo && a.alinhamento === b.alinhamento && a.inicial === b.inicial
+}
+
+export class ConversorDocumento {
+  private cache = new WeakMap<Node, EntradaCache[]>()
+  private topo = new WeakMap<Node, { inicial: boolean; notas: Notas; blocos: Bloco[] }>()
+  private notasAtivas: Notas = new Map()
+  private chaveDaSecao = {}
+  private molduras = new WeakMap<Node, Moldura>()
+  private definicoes = new WeakMap<Node, NotaRodape>()
+  private notasNaArvore = new WeakMap<Node, readonly Node[]>()
+  private outros = new WeakMap<Node, OutroCache[]>()
+  private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem">>
+
+  constructor(private medidor: Medidor, private opcoes: EstiloDocumento = {}) {
+    this.estilo = {
+      corpoPt: positivo(opcoes.corpoPt) ?? 10.5,
+      fonteCorpo: opcoes.fonteCorpo ?? FAMILIA_CORPO,
+      fonteTitulo: opcoes.fonteTitulo ?? FAMILIA_TITULO,
+      entrelinha: positivo(opcoes.entrelinha) ?? 1.4,
+      recuoEm: opcoes.recuoEm ?? 0,
+      espacamentoLinhas: opcoes.espacamentoLinhas ?? (opcoes.recuoEm ? 0 : 0.5),
+      alinhamento: opcoes.alinhamento ?? "justificado",
+      hifenizar: opcoes.hifenizar ?? (opcoes.alinhamento === undefined || opcoes.alinhamento === "justificado"),
+      capitularAutomatica: opcoes.capitularAutomatica ?? false,
+      tabelaLarguraToda: opcoes.tabelaLarguraToda ?? true,
+    }
+  }
+
+  secao(doc: Node, opcoes: Partial<Omit<Secao, "blocos">> = {}): Secao {
+    return {
+      chave: opcoes.chave ?? this.chaveDaSecao, modelo: modeloManual, comeca: "continua",
+      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes, blocos: this.blocos(doc),
+    }
+  }
+
+  blocos(doc: Node): Bloco[] {
+    const referencias = new Map<string, NotaRodape>()
+    for (const no of this.nosDeNota(doc)) {
+      const nota = this.nota(no, cadeia(atributo(no, "rotulo")))
+      referencias.set(nota.rotulo, nota)
+    }
+    if (referencias.size !== this.notasAtivas.size ||
+      [...referencias].some(([rotulo, nota]) => this.notasAtivas.get(rotulo) !== nota)) this.notasAtivas = referencias
+    const notas = this.notasAtivas
+    const resultado: Bloco[] = []
+    let inicial = true
+    doc.forEach(no => {
+      let pronto = this.topo.get(no)
+      if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas) {
+        const blocos: Bloco[] = []
+        this.acrescentar(no, inicial ? { ...NORMAL, inicial: true } : NORMAL, notas, blocos)
+        pronto = { inicial, notas, blocos }
+        this.topo.set(no, pronto)
+      }
+      for (const bloco of pronto.blocos) resultado.push(bloco)
+      if (inicial && no.type === nos.paragrafo && no.textContent.trim()) inicial = false
+    })
+    return resultado
+  }
+
+  private nosDeNota(no: Node): readonly Node[] {
+    const pronto = this.notasNaArvore.get(no)
+    if (pronto) return pronto
+    if (no.type === nos.nota) return [no]
+    if (no.isTextblock || no.isLeaf) return []
+    const resultado: Node[] = []
+    no.forEach(filho => resultado.push(...this.nosDeNota(filho)))
+    this.notasNaArvore.set(no, resultado)
+    return resultado
+  }
+
+  private blocoGuardado(no: Node, contexto: Contexto, criar: () => Bloco, dependeDe: readonly BlocoTexto[] = []): Bloco {
+    const anteriores = this.outros.get(no) ?? []
+    const existente = anteriores.find(e => mesmoContexto(contexto, e.contexto) &&
+      dependeDe.length === e.dependeDe.length && dependeDe.every((b, i) => b === e.dependeDe[i]))
+    if (existente) return existente.bloco
+    const bloco = criar()
+    this.outros.set(no, [{ contexto, dependeDe, bloco }, ...anteriores.slice(0, 7)])
+    return bloco
+  }
+
+  private nota(no: Node, rotulo: string, inline?: string): NotaRodape {
+    let nota = this.definicoes.get(no)
+    if (nota) return nota
+    const blocos: Bloco[] = []
+    const doc = inline === undefined ? no : lerMarkdown(inline).doc
+    doc.forEach(filho => this.acrescentar(filho, { ...NORMAL, subtipo: "nota" }, new Map(), blocos))
+    nota = { rotulo, blocos: blocos.filter((b): b is BlocoTexto => b.tipo === "texto") }
+    this.definicoes.set(no, nota)
+    return nota
+  }
+
+  private moldura(no: Node, tipo: string): Moldura {
+    let moldura = this.molduras.get(no)
+    if (!moldura) {
+      moldura = { id: no, tipo, manterJunto: tipo !== "citacao",
+        bordaEsquerda: "var(--line-strong, #99814e)", fundo: tipo === "citacao" ? null : "var(--panel-2, #f0e5cc)" }
+      this.molduras.set(no, moldura)
+    }
+    return moldura
+  }
+
+  private acrescentar(no: Node, c: Contexto, notas: Notas, destino: Bloco[]): void {
+    if (no.type === nos.nota) return
+    if (no.type === nos.lista || no.type === nos.lista_numerada) {
+      const inicio = positivo(atributo(no, "inicio")) ?? 1
+      const separador = cadeia(atributo(no, "separador")) || "."
+      no.forEach((item, _, i) => {
+        const tarefa = atributo(item, "tarefa")
+        const marcador = typeof tarefa === "boolean" ? (tarefa ? "☑" : "☐")
+          : no.type === nos.lista_numerada ? `${inicio + i}${separador}` : "•"
+        item.forEach((filho, _, k) => this.acrescentar(filho, {
+          ...c, inicial: false, esquerda: c.esquerda + ESPACO_LISTA, marcador: k === 0 ? marcador : undefined,
+        }, notas, destino))
+      })
+      return
+    }
+    if (no.type === nos.citacao || no.type === nos.caixa) {
+      const tipo = no.type === nos.citacao ? "citacao" : cadeia(atributo(no, "tipo"))
+      const largo = c.largo || ["largo", "livro-largo", "largura-toda"].includes(tipo)
+      const moldura = largo ? c.moldura : this.moldura(no, tipo)
+      no.forEach(filho => {
+        if (filho.type === nos.caixa_titulo && !filho.textContent.trim()) return
+        this.acrescentar(filho, {
+          ...c, largo, moldura, inicial: false, esquerda: c.esquerda + (largo ? 0 : ESPACO_CAIXA),
+          direita: c.direita + (largo ? 0 : ESPACO_CAIXA), subtipo: filho.type === nos.caixa_titulo ? "caixa" : c.subtipo,
+        }, notas, destino)
+      })
+      return
+    }
+    const comum = { chave: no, largo: c.largo, moldura: c.moldura, quebraAntes: deQuebra(atributo(no, "quebraAntes")) }
+    if (no.type === nos.regua) {
+      destino.push(this.blocoGuardado(no, c, () => ({ ...comum, tipo: "regua", antes: mm(3), depois: mm(3), cor: "var(--line, #bea56f)" })))
+      return
+    }
+    if (no.type === nos.tabela) {
+      const alinhamentos = atributo(no, "alinhamentos")
+      const linhas = [] as { celulas: { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean }[] }[]
+      let cabecalhos = 0
+      no.forEach(linha => {
+        let i = 0
+        const celulas: (typeof linhas)[number]["celulas"] = []
+        linha.forEach(celula => {
+          const cabecalho = celula.type === nos.cabecalho
+          const colspan = positivo(atributo(celula, "colspan")) ?? 1
+          const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[i]) : undefined
+          const p = this.texto(celula.firstChild!, { ...NORMAL, subtipo: cabecalho ? "cabecalho" : "celula", alinhamento }, notas)
+          celulas.push({ blocos: [p], colspan, cabecalho })
+          i += colspan
+        })
+        if (cabecalhos === linhas.length && celulas.every(celula => celula.cabecalho)) cabecalhos++
+        linhas.push({ celulas })
+      })
+      const dependeDe = linhas.flatMap(l => l.celulas.flatMap(celula => celula.blocos))
+      destino.push(this.blocoGuardado(no, c, () => ({
+        ...comum, tipo: "tabela", linhas, cabecalhos, repetirCabecalho: true,
+        larguraToda: c.largo || this.estilo.tabelaLarguraToda, preenchimento: mm(2), antes: mm(2), depois: mm(2),
+      }), dependeDe))
+      return
+    }
+    if (no.type === nos.paragrafo && no.childCount === 1 && no.firstChild?.type === nos.imagem && c.subtipo !== "nota") {
+      const imagem = no.firstChild, posicao = atributo(imagem, "posicao")
+      const src = cadeia(atributo(imagem, "src"))
+      destino.push(this.blocoGuardado(no, c, (): BlocoImagem => ({
+        ...comum, tipo: "imagem", src, alt: cadeia(atributo(imagem, "alt")),
+        ...this.dimensoes(imagem, src, mm(55)), largo: c.largo || posicao === "largo",
+        alinhamento: posicao === "esquerda" || posicao === "direita" ? posicao : "centro",
+        flutua: posicao === "esquerda" || posicao === "direita" ? posicao : null,
+        antes: mm(3), depois: mm(3), margem: mm(2),
+      })))
+      return
+    }
+    if (no.type === nos.bruto) {
+      const md = cadeia(atributo(no, "md"))
+      if (/^\s*<!--[\s\S]*-->\s*$|^\s*%%[\s\S]*%%\s*$/u.test(md)) return
+    }
+    destino.push(this.texto(no, c, notas))
+  }
+
+  private dimensoes(no: Node, src: string, padrao: number) {
+    const l = positivo(atributo(no, "largura")), h = positivo(atributo(no, "altura"))
+    const original = this.opcoes.dimensoesImagem?.(src)
+    const proporcional = original && original.largura > 0 && original.altura > 0 ? original.altura / original.largura : 0.65
+    const largura = l ?? (h ? h / proporcional : original?.largura ?? padrao)
+    const altura = h ?? largura * proporcional
+    const escala = Math.min(1, mm(150) / altura)
+    return { largura: largura * escala, altura: altura * escala }
+  }
+
+  private texto(no: Node, c: Contexto, notas: Notas): BlocoTexto {
+    const anteriores = this.cache.get(no) ?? []
+    const semChamadas = anteriores.find(e => e.notas.length === 0 && mesmoContexto(c, e.contexto))
+    if (semChamadas) return semChamadas.bloco
+    const chamadas = new Map<Node, NotaRodape | undefined>()
+    no.forEach(filho => {
+      if (filho.type !== nos.nota_ref) return
+      const rotulo = cadeia(atributo(filho, "rotulo")), inline = atributo(filho, "texto")
+      chamadas.set(filho, typeof inline === "string" ? this.nota(filho, rotulo || "*", inline) : notas.get(rotulo))
+    })
+    const deps = [...chamadas.values()]
+    const pronto = anteriores.find(e => mesmoContexto(c, e.contexto) && e.notas.length === deps.length && deps.every((v, i) => v === e.notas[i]))
+    if (pronto) return pronto.bloco
+
+    const nivel = no.type === nos.titulo ? positivo(atributo(no, "nivel")) ?? 1 : 0
+    const codigo = no.type === nos.bloco_codigo
+    const literal = no.type === nos.bruto ? cadeia(atributo(no, "md")) :
+      no.type === nos.matematica_bloco ? cadeia(atributo(no, "tex")) : null
+    const tamanho = pt(nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 :
+      c.subtipo === "cabecalho" || codigo ? 8 : c.subtipo === "celula" || c.subtipo === "nota" ? 9 : this.estilo.corpoPt)
+    const lh = tamanho * (nivel === 1 ? 1.15 : this.estilo.entrelinha)
+    const familia = nivel ? this.estilo.fonteTitulo : codigo ? "monospace" : this.estilo.fonteCorpo
+    const alinhamento = c.alinhamento ?? alinhar(atributo(no, "alinhamento")) ??
+      (nivel || codigo || literal !== null || c.subtipo ? "esquerda" : this.estilo.alinhamento)
+    const fonte = `${nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400} ${tamanho}px ${familia}`
+    const trechos: Trecho[] = [], posicoes = [0], referencias = new Map<number, NotaRodape>()
+    let texto = ""
+    const incluir = (s: string, de: number, ate: number, aparencia: Omit<Trecho, "de" | "ate">) => {
+      if (!s) return
+      const inicio = texto.length
+      posicoes[inicio] = de
+      texto += s
+      for (let i = 1; i <= s.length; i++) posicoes.push(de + (i === s.length ? ate - de : Math.min(i, Math.max(0, ate - de - 1))))
+      trechos.push({ ...aparencia, de: inicio, ate: texto.length })
+    }
+    if (literal !== null) incluir(literal, 0, no.nodeSize, { fonte })
+    no.forEach((filho, posicao) => {
+      const ate = posicao + filho.nodeSize
+      if (filho.type === nos.comentario) return
+      const marcas = filho.marks.map(m => m.type.name)
+      const estilo = filho.marks.find(m => m.type.name === "estilo_texto")
+      const familiaTrecho = cadeia(estilo?.attrs.fonte)
+      const tamanhoTrecho = positivo(estilo?.attrs.tamanho)
+      const sobrescrito = marcas.includes("sobrescrito")
+      const subscrito = marcas.includes("subscrito")
+      const peso = marcas.includes("negrito") || nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400
+      const tamanhoFinal = (sobrescrito || subscrito ? 0.72 : 1) * (tamanhoTrecho ? pt(tamanhoTrecho) : tamanho)
+      const font = `${marcas.includes("italico") ? "italic " : ""}${peso} ${tamanhoFinal}px ${marcas.includes("codigo") ? "monospace" : familiaTrecho ? JSON.stringify(familiaTrecho) : familia}`
+      const aparencia = { fonte: font, marcas, cor: cadeia(estilo?.attrs.cor) || null,
+        deslocamento: sobrescrito ? -tamanho * 0.35 : subscrito ? tamanho * 0.2 : 0 }
+      if (filho.isText) incluir(filho.text ?? "", posicao, ate, aparencia)
+      else if (filho.type === nos.quebra) incluir("\n", posicao, ate, aparencia)
+      else if (filho.type === nos.nota_ref) {
+        const nota = chamadas.get(filho)
+        if (nota) referencias.set(texto.length, nota)
+        incluir(ATOMO, posicao, ate, { ...aparencia, fonte: `400 ${tamanho * 0.72}px ${familia}`,
+          rotulo: nota?.rotulo ?? (cadeia(atributo(filho, "rotulo")) || "*"), colado: true, deslocamento: -tamanho * 0.35 })
+      } else if (filho.type === nos.imagem) {
+        const src = cadeia(atributo(filho, "src")), alt = cadeia(atributo(filho, "alt"))
+        const dimensoes = this.dimensoes(filho, src, tamanho * 3)
+        incluir(ATOMO, posicao, ate, { ...aparencia, largura: dimensoes.largura, imagem: { src, alt, altura: dimensoes.altura } })
+      } else if (filho.type === nos.html) incluir(cadeia(atributo(filho, "md")), posicao, ate, aparencia)
+      else incluir(ATOMO, posicao, ate, { ...aparencia,
+        rotulo: cadeia(atributo(filho, filho.type === nos.inclusao ? "alvo" : "tex")) })
+    })
+    const pedirCapitular = no.type === nos.paragrafo && !c.subtipo &&
+      (atributo(no, "capitular") === true || c.inicial && this.estilo.capitularAutomatica)
+    const fonteCapitular = `400 ${tamanho * 3.4}px ${this.estilo.fonteTitulo}`
+    const primeiro = texto.match(/^\p{L}\p{M}*/u)?.[0]
+    const capitular = pedirCapitular && primeiro ? {
+      fonte: fonteCapitular, linhas: 3, largura: this.medidor.largura(primeiro, fonteCapitular) + tamanho * 0.27,
+    } : null
+    const bloco: BlocoTexto = {
+      tipo: "texto", chave: no, texto, trechos, capitular, largo: c.largo, moldura: c.moldura, notas: referencias,
+      posicoes, quebraAntes: deQuebra(atributo(no, "quebraAntes")), titulo: nivel ? { nivel } : null,
+      marcador: c.marcador ? { texto: c.marcador, fonte } : null,
+      estilo: {
+        entrelinha: lh, esquerda: c.esquerda, direita: c.direita, alinhamento,
+        hifenizar: alinhamento === "justificado" && this.estilo.hifenizar && !codigo,
+        antes: nivel === 2 ? mm(5) : 0,
+        depois: nivel === 1 ? mm(6) : nivel === 2 ? mm(3) : c.subtipo ? 0 : lh * this.estilo.espacamentoLinhas,
+        recuo: !c.subtipo && !c.marcador && !nivel && !codigo && !c.inicial ? tamanho * this.estilo.recuoEm : 0,
+        viuvas: 3, orfas: 3, manterJunto: !!nivel, manterComProximo: !!nivel || c.subtipo === "caixa",
+      },
+    }
+    this.cache.set(no, [{ contexto: c, notas: deps, bloco }, ...anteriores.slice(0, 7)])
+    return bloco
+  }
+}

@@ -1,0 +1,127 @@
+/**
+ * O que o paginador recebe: o livro em seções, cada seção com o modelo da página e os blocos já com fonte e medidas.
+ * Quem monta isso a partir do documento é `documento.ts`; o paginador não conhece o ProseMirror.
+ *
+ * Medidas em px do CSS. `chave` é a identidade do bloco no documento (o nó do ProseMirror): é por ela que o editor
+ * acha a posição de um bloco e que a recomposição sabe o que não mudou.
+ */
+import type { Alinhamento, Capitular, Trecho } from "./linhas"
+
+export type EstiloParagrafo = {
+  entrelinha: number
+  antes: number
+  depois: number
+  /** Recuo da primeira linha. */
+  recuo: number
+  esquerda: number
+  direita: number
+  alinhamento: Alinhamento
+  hifenizar: boolean
+  viuvas: number
+  orfas: number
+  manterComProximo: boolean
+  manterJunto: boolean
+}
+
+/** Uma caixa desenhada em volta de vários blocos seguidos (callout, ficha, citação). */
+export type Moldura = { id: object; tipo: string; fundo?: string | null; borda?: string | null; bordaEsquerda?: string | null; manterJunto: boolean }
+
+type Comum = {
+  chave: object
+  /** Atravessa todas as colunas (o bloco largo do Codex). */
+  largo?: boolean
+  moldura?: Moldura | null
+  quebraAntes?: "pagina" | "coluna" | "direita" | null
+}
+
+export type NotaRodape = { rotulo: string; blocos: BlocoTexto[] }
+
+export type BlocoTexto = Comum & {
+  tipo: "texto"
+  texto: string
+  trechos: readonly Trecho[]
+  /** Offset de cada limite no nó de origem, quando os átomos ou comentários mudam o comprimento visível. */
+  posicoes?: readonly number[]
+  estilo: EstiloParagrafo
+  capitular?: Capitular | null
+  /** O marcador da lista, pintado na margem da primeira linha. */
+  marcador?: { texto: string; fonte: string } | null
+  /** Título do livro (vira o capítulo corrente do cabeçalho e o sumário). */
+  titulo?: { nivel: number } | null
+  /** As notas chamadas neste bloco, pela posição da chamada no texto. */
+  notas?: ReadonlyMap<number, NotaRodape> | null
+}
+
+export type BlocoImagem = Comum & {
+  tipo: "imagem"
+  src: string
+  alt: string
+  largura: number
+  altura: number
+  /** Imagem flutuante: o texto corre do outro lado. */
+  flutua?: "esquerda" | "direita" | null
+  alinhamento: "esquerda" | "centro" | "direita"
+  antes: number
+  depois: number
+  /** Espaço entre a imagem flutuante e o texto. */
+  margem: number
+}
+
+export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean; fundo?: string | null }
+export type BlocoTabela = Comum & {
+  tipo: "tabela"
+  linhas: { celulas: CelulaTabela[] }[]
+  /** Quantas linhas do começo são o cabeçalho (repetido quando a tabela continua noutra coluna). */
+  cabecalhos: number
+  repetirCabecalho: boolean
+  larguraToda: boolean
+  preenchimento: number
+  antes: number
+  depois: number
+  borda?: string | null
+  listrada?: boolean
+}
+
+export type BlocoQuebra = Comum & { tipo: "quebra"; de: "pagina" | "coluna" }
+export type BlocoRegua = Comum & { tipo: "regua"; antes: number; depois: number; cor?: string | null }
+
+export type Bloco = BlocoTexto | BlocoImagem | BlocoTabela | BlocoQuebra | BlocoRegua
+
+/** O que vai no cabeçalho e no rodapé: `{livro}`, `{capitulo}`, `{pagina}` e `{paginas}` são trocados. */
+export type Faixas = { esquerda?: string; centro?: string; direita?: string }
+export type Margens = { cima: number; baixo: number; interna: number; externa: number }
+
+export type ModeloPagina = {
+  largura: number
+  altura: number
+  margens: Margens
+  /** Páginas espelhadas: a margem interna fica do lado da lombada. */
+  espelhada: boolean
+  colunas: number
+  vao: number
+  linhaEntreColunas?: string | null
+  cabecalho?: { par: Faixas; impar: Faixas } | null
+  rodape?: { par: Faixas; impar: Faixas } | null
+  fonteCabecalho: string
+  fonteRodape: string
+  /** Nota de rodapé: fonte do texto vem dos blocos; aqui o espaço e o fio que separam do texto. */
+  notas: { antes: number; fio: number; corFio?: string | null }
+}
+
+export type Numeracao = { reiniciar?: number | null; formato: "arabico" | "romano" | "romano-maiusculo" }
+
+export type Secao = {
+  chave: object
+  titulo?: string | null
+  modelo: ModeloPagina
+  /** Continua na mesma página, começa numa página nova ou numa página da direita (ímpar). */
+  comeca: "continua" | "pagina" | "direita"
+  numeracao?: Numeracao | null
+  /** A primeira página da seção sai sem cabeçalho (a abertura do capítulo). */
+  semCabecalhoNaPrimeira: boolean
+  /** As colunas terminam equilibradas no fim da seção. */
+  equilibrar: boolean
+  blocos: readonly Bloco[]
+}
+
+export type Livro = { titulo?: string | null; secoes: readonly Secao[] }

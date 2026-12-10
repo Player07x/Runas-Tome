@@ -45,3 +45,13 @@ python3 -I scripts/comparar-imagens.py saida/esperado.json 5 saida/tela-5.png sa
 
 `comparar-pdf.mjs` precisa do `pdftotext` (Poppler); `comparar-imagens.py`, do Pillow. Tudo o que sai fica em
 `provas/saida/`, fora do git, porque tem o texto dos livros.
+
+## Motor de páginas (Fase 3)
+
+- `editar.html?lotes` usa o livro sintético de 300 páginas, agrupa os blocos na vista do ProseMirror
+  e aplica `content-visibility: auto`. `window.prova2.resultado` tem as medidas da digitação.
+- `paginas.html` mede a composição, a pintura e a edição no motor do pacote.
+  Os números aparecem em `window.resultadoPaginas`.
+- `paginas.html?local` lê `provas/dados/valknut.json` se houver uma entrada preparada no computador.
+  O arquivo tem o título, as seções em Markdown e, quando disponíveis, as opções do modelo e as medidas
+  das imagens. O texto e os anexos privados ficam no diretório ignorado.

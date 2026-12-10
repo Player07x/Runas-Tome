@@ -1,0 +1,289 @@
+import { encherColuna, inicioDe, type Cursor, type Interrupcao } from "./colunas"
+import { CompositorDeTexto } from "./compor-texto"
+import { hifenizadorPt, type Hifenizador } from "./hifenizar"
+import type { Medidor } from "./medir"
+import type { Bloco, Faixas, Livro, ModeloPagina, Numeracao, Secao } from "./modelo"
+import type { BandaPosta, ColunaPosta, FaixaPosta, Pagina, Retangulo } from "./resultado"
+import { CompositorDeTabelas } from "./tabelas"
+
+type Plano = { faixas: { secao: Secao; de: number; ate: number }[]; blocos: Bloco[] }
+type Entrada = { secao: number; cursor: Cursor; direita?: boolean }
+type PaginaBruta = {
+  entrada: Entrada
+  proxima: Entrada
+  bandas: BandaPosta[]
+  vazia: boolean
+  primeira: boolean
+  consultouAte: number
+  titulos: string[]
+}
+type BandaComposta = {
+  banda: BandaPosta
+  cursor: Cursor
+  altura: number
+  por: Interrupcao
+  consultouAte: number
+}
+export type Composicao = {
+  paginas: Pagina[]
+  /** Páginas do corpo recompostas e reaproveitadas. Cabeçalhos dependem também da contagem final. */
+  recompostas: number
+  reaproveitadas: number
+}
+type Memoria = { plano: Plano; brutas: PaginaBruta[] }
+
+function preparar(livro: Livro): Plano {
+  const blocos: Bloco[] = []
+  const faixas = livro.secoes.map(secao => {
+    const de = blocos.length
+    for (const bloco of secao.blocos) blocos.push(bloco)
+    return { secao, de, ate: blocos.length }
+  })
+  return { faixas, blocos }
+}
+
+function larguraDaPagina(modelo: ModeloPagina, numero: number) {
+  const { externa, interna } = modelo.margens
+  return {
+    x: modelo.espelhada && numero % 2 === 0 ? externa : interna,
+    largura: Math.max(0, modelo.largura - interna - externa),
+  }
+}
+const comparaCursor = (a: Cursor, b: Cursor) => a.i - b.i || a.k - b.k || a.de - b.de
+const mesmaEntrada = (a: Entrada, b: Entrada) =>
+  a.secao === b.secao && a.direita === b.direita && comparaCursor(a.cursor, b.cursor) === 0 &&
+  a.cursor.fezQuebra === b.cursor.fezQuebra && a.cursor.margem === b.cursor.margem
+
+export class Paginador {
+  private texto: CompositorDeTexto
+  private tabelas: CompositorDeTabelas
+  private memorias = new WeakMap<Composicao, Memoria>()
+
+  constructor(medidor: Medidor, hifenizador: Hifenizador | null = hifenizadorPt()) {
+    this.texto = new CompositorDeTexto(medidor, hifenizador)
+    this.tabelas = new CompositorDeTabelas(this.texto, medidor)
+  }
+
+  compor(livro: Livro): Composicao {
+    return this.gerar(livro, preparar(livro))
+  }
+
+  recompor(livro: Livro, anterior: Composicao): Composicao {
+    const plano = preparar(livro), memoria = this.memorias.get(anterior)
+    if (!memoria || !mesmasSecoes(plano, memoria.plano)) return this.gerar(livro, plano)
+    const novos = plano.blocos, velhos = memoria.plano.blocos
+    let de = 0, sufixo = 0
+    while (de < novos.length && de < velhos.length && novos[de] === velhos[de]) de++
+    // Uma passagem de bloco entre seções muda a largura e as quebras, mesmo com a mesma sequência de nós.
+    for (let s = 1; s < plano.faixas.length; s++) {
+      const a = plano.faixas[s].de, b = memoria.plano.faixas[s].de
+      if (a !== b) de = Math.min(de, a, b)
+    }
+    while (sufixo < novos.length - de && sufixo < velhos.length - de &&
+      novos[novos.length - 1 - sufixo] === velhos[velhos.length - 1 - sufixo]) sufixo++
+    if (de === novos.length && de === velhos.length) {
+      return this.concluir(livro, plano, memoria.brutas, 0)
+    }
+
+    // O corte pode ter consultado uma fatia que acabou na página seguinte. A dependência inclui essa consulta.
+    let inicio = memoria.brutas.findIndex(p => p.consultouAte >= de || p.proxima.cursor.i >= de)
+    if (inicio < 0) inicio = Math.max(0, memoria.brutas.length - 1)
+    const delta = novos.length - velhos.length
+    const corteVelho = velhos.length - sufixo, corteNovo = novos.length - sufixo
+    const secoesNoSufixoIguais = plano.faixas.every((a, s) => {
+      const b = memoria.plano.faixas[s]
+      return Math.max(corteNovo, a.de) === Math.max(corteNovo, b.de + delta) &&
+        Math.max(corteNovo, a.ate) === Math.max(corteNovo, b.ate + delta)
+    })
+    return this.gerar(livro, plano, inicio ? memoria.brutas.slice(0, inicio) : [], (entrada, indice) => {
+      const candidata = memoria.brutas[indice]
+      if (!candidata || !secoesNoSufixoIguais || entrada.cursor.i < corteNovo ||
+        candidata.entrada.cursor.i < corteVelho || candidata.bandas.some(banda => banda.equilibrada)) return null
+      if (!mesmaEntrada(moverEntrada(candidata.entrada, delta), entrada)) return null
+      return memoria.brutas.slice(indice).map(p => delta === 0 ? p : {
+        ...p, entrada: moverEntrada(p.entrada, delta), proxima: moverEntrada(p.proxima, delta),
+        consultouAte: p.consultouAte + delta,
+      })
+    })
+  }
+
+  private gerar(livro: Livro, plano: Plano, prefixo: PaginaBruta[] = [],
+    aproveitar?: (entrada: Entrada, indice: number) => PaginaBruta[] | null): Composicao {
+    const brutas = [...prefixo]
+    let entrada: Entrada = prefixo.at(-1)?.proxima ?? { secao: 0, cursor: inicioDe(0) }
+    let recompostas = 0
+    while (entrada.secao < plano.faixas.length) {
+      const resto = aproveitar?.(entrada, brutas.length)
+      if (resto) { brutas.push(...resto); break }
+      const pagina = this.pagina(plano, entrada, brutas.length + 1)
+      brutas.push(pagina)
+      recompostas++
+      entrada = pagina.proxima
+    }
+    return this.concluir(livro, plano, brutas, recompostas)
+  }
+
+  private banda(plano: Plano, cursorInicial: Cursor, ate: number, modelo: ModeloPagina,
+    caixa: Retangulo, largo: boolean): BandaComposta {
+    const n = largo ? 1 : Math.max(1, Math.floor(modelo.colunas))
+    const vao = n > 1 ? Math.min(modelo.vao, caixa.largura / (n - 1)) : 0
+    const largura = (caixa.largura - (n - 1) * vao) / n
+    const colunas: ColunaPosta[] = []
+    let cursor = cursorInicial, por: Interrupcao = "cheia", altura = 0, consultouAte = cursor.i - 1
+    for (let i = 0; i < n; i++) {
+      const retangulo = { ...caixa, x: caixa.x + (largura + vao) * i, largura }
+      const col = encherColuna({ inicio: cursor, ate, largo, caixa: retangulo, modelo, blocos: plano.blocos,
+        texto: this.texto, tabelas: this.tabelas })
+      colunas.push(col.coluna)
+      consultouAte = Math.max(consultouAte, col.consultouAte)
+      altura = Math.max(altura, col.ocupada)
+      cursor = col.cursor
+      por = col.por
+      if (por !== "cheia" && por !== "coluna") break
+      if (cursor.i >= ate) { por = "fim"; break }
+    }
+    return { banda: { colunas, equilibrada: false, fio: n > 1 ? modelo.linhaEntreColunas : null },
+      cursor, por, altura, consultouAte }
+  }
+
+  private equilibrar(plano: Plano, cursor: Cursor, ate: number, modelo: ModeloPagina, caixa: Retangulo,
+    melhor: BandaComposta): BandaComposta {
+    const alvo = melhor.cursor
+    let min = 0, max = caixa.altura
+    let consultou = melhor.consultouAte
+    // Tentativas que transbordam a primeira fatia ainda avançam o cursor, mas não cabem no intervalo.
+    for (let i = 0; i < 20 && max - min > 0.01; i++) {
+      const altura = (min + max) / 2
+      const prova = this.banda(plano, cursor, ate, modelo, { ...caixa, altura }, false)
+      consultou = Math.max(consultou, prova.consultouAte)
+      if (comparaCursor(prova.cursor, alvo) >= 0 && prova.altura <= altura + 1e-6) {
+        max = altura
+        melhor = prova
+      } else min = altura
+    }
+    // A menor altura exata obtida pelo empilhamento evita deslocar o bloco largo por um erro de arredondamento.
+    const exata = this.banda(plano, cursor, ate, modelo, { ...caixa, altura: melhor.altura }, false)
+    if (comparaCursor(exata.cursor, alvo) >= 0 && exata.altura <= melhor.altura + 1e-6) melhor = exata
+    return { ...melhor, consultouAte: Math.max(consultou, exata.consultouAte), banda: { ...melhor.banda, equilibrada: true } }
+  }
+
+  private pagina(plano: Plano, entrada: Entrada, numero: number): PaginaBruta {
+    const original = plano.faixas[entrada.secao]
+    const primeira = entrada.cursor.i === original.de && entrada.cursor.k === 0 && !entrada.cursor.fezQuebra
+    if ((entrada.direita || primeira && original.secao.comeca === "direita") && numero % 2 === 0) {
+      return { entrada, proxima: entrada, bandas: [], titulos: [], vazia: true, primeira, consultouAte: entrada.cursor.i - 1 }
+    }
+    let y = original.secao.modelo.margens.cima, cursor = entrada.cursor, s = entrada.secao
+    let consultouAte = cursor.i - 1
+    const bandas: BandaPosta[] = [], titulos: string[] = []
+    const fechar = (proxima: Entrada): PaginaBruta => ({ entrada, proxima, bandas, titulos,
+      vazia: false, primeira, consultouAte })
+    while (s < plano.faixas.length) {
+      const { secao, ate } = plano.faixas[s], modelo = secao.modelo
+      const limite = modelo.altura - modelo.margens.baixo
+      if (cursor.i >= ate) {
+        const posterior = plano.faixas[++s]
+        if (!posterior) return fechar({ secao: s, cursor: inicioDe(ate) })
+        const outro = posterior.secao.modelo
+        cursor = inicioDe(posterior.de)
+        if (posterior.secao.comeca !== "continua" || outro.largura !== modelo.largura ||
+          outro.altura !== modelo.altura || y >= outro.altura - outro.margens.baixo) return fechar({ secao: s, cursor })
+        y = Math.max(y, outro.margens.cima)
+        continue
+      }
+      if (bandas.length && y >= limite) return fechar({ secao: s, cursor })
+      const largo = !!plano.blocos[cursor.i].largo
+      const caixa = { ...larguraDaPagina(modelo, numero), y, altura: Math.max(0, limite - y) }
+      let b = this.banda(plano, cursor, ate, modelo, caixa, largo)
+      const terminou = b.por === "banda" || b.por === "fim"
+      consultouAte = Math.max(consultouAte, b.consultouAte)
+      if (!largo && modelo.colunas > 1 && (b.por === "banda" || b.por === "fim" && secao.equilibrar)) {
+        b = this.equilibrar(plano, cursor, ate, modelo, caixa, b)
+        consultouAte = Math.max(consultouAte, b.consultouAte)
+      } else if (terminou && b.altura < caixa.altura &&
+        (largo || b.por === "banda" || plano.faixas[s + 1]?.secao.comeca === "continua")) {
+        const ajustada = this.banda(plano, cursor, ate, modelo, { ...caixa, altura: b.altura }, largo)
+        if (comparaCursor(ajustada.cursor, b.cursor) >= 0) b = ajustada
+        consultouAte = Math.max(consultouAte, ajustada.consultouAte)
+      }
+      if (b.altura || comparaCursor(b.cursor, cursor) !== 0 && terminou) {
+        bandas.push(b.banda)
+        for (const coluna of b.banda.colunas) for (const { bloco, linha } of coluna.linhas) {
+          if (bloco.titulo && linha.k === 0) titulos.push(bloco.texto)
+        }
+      }
+      cursor = b.cursor
+      y += b.altura
+      if (!terminou && cursor.i < ate) {
+        return fechar({ secao: s, cursor, ...(b.por === "direita" ? { direita: true } : {}) })
+      }
+    }
+    return fechar({ secao: s, cursor })
+  }
+
+  private concluir(livro: Livro, plano: Plano, brutas: PaginaBruta[], recompostas: number): Composicao {
+    let ultimaSecao = -1, numero = 0, capitulo = ""
+    const paginas = brutas.map((p, indice): Pagina => {
+      const { secao } = plano.faixas[p.entrada.secao], modelo = secao.modelo
+      const fisico = indice + 1
+      const lado = fisico % 2 ? "impar" : "par"
+      if (p.vazia) {
+        numero++
+        return { numero: fisico, rotulo: "", modelo, vazia: true, bandas: [], cabecalho: [], rodape: [] }
+      }
+      if (p.entrada.secao !== ultimaSecao) {
+        numero = secao.numeracao?.reiniciar ?? numero + 1
+        capitulo = secao.titulo ?? capitulo
+        ultimaSecao = p.entrada.secao
+      } else numero++
+      const rotulo = formatarNumero(numero, secao.numeracao)
+      const valores: Record<string, string> = {
+        livro: livro.titulo ?? "", capitulo: p.titulos[0] ?? capitulo, pagina: rotulo, paginas: String(brutas.length),
+      }
+      capitulo = p.titulos.at(-1) ?? capitulo
+      const cabecalho = p.primeira && secao.semCabecalhoNaPrimeira ? [] :
+        montarFaixa(modelo.cabecalho?.[lado], modelo.fonteCabecalho, modelo, fisico, modelo.margens.cima / 2, valores)
+      const rodape = montarFaixa(modelo.rodape?.[lado], modelo.fonteRodape, modelo, fisico, modelo.altura - modelo.margens.baixo / 2, valores)
+      return { numero: fisico, rotulo, modelo, vazia: false, bandas: p.bandas, cabecalho, rodape }
+    })
+    const resultado = { paginas, recompostas, reaproveitadas: brutas.length - recompostas }
+    this.memorias.set(resultado, { plano, brutas })
+    return resultado
+  }
+}
+
+const moverEntrada = (e: Entrada, delta: number): Entrada => ({ ...e, cursor: { ...e.cursor, i: e.cursor.i + delta } })
+function mesmasSecoes(a: Plano, b: Plano): boolean {
+  return a.faixas.length === b.faixas.length && a.faixas.every(({ secao: s }, i) => {
+    const outra = b.faixas[i].secao
+    return s.chave === outra.chave && s.modelo === outra.modelo && s.comeca === outra.comeca &&
+      s.titulo === outra.titulo && s.semCabecalhoNaPrimeira === outra.semCabecalhoNaPrimeira &&
+      s.equilibrar === outra.equilibrar && s.numeracao?.formato === outra.numeracao?.formato &&
+      s.numeracao?.reiniciar === outra.numeracao?.reiniciar
+  })
+}
+
+const ROMANOS = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
+  [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const
+
+function formatarNumero(n: number, numeracao?: Numeracao | null): string {
+  if (!numeracao || numeracao.formato === "arabico" || !Number.isSafeInteger(n) || n < 1 || n > 3999) return String(n)
+  let texto = ""
+  for (const [valor, letra] of ROMANOS) {
+    texto += letra.repeat(Math.floor(n / valor))
+    n %= valor
+  }
+  return numeracao.formato === "romano" ? texto.toLowerCase() : texto
+}
+
+function montarFaixa(faixas: Faixas | undefined, fonte: string, modelo: ModeloPagina, numero: number, y: number,
+  valores: Record<string, string>): FaixaPosta[] {
+  if (!faixas) return []
+  const { x, largura } = larguraDaPagina(modelo, numero)
+  return (["esquerda", "centro", "direita"] as const).flatMap(alinhamento => {
+    const texto = faixas[alinhamento]?.replace(/\{(livro|capitulo|pagina|paginas)\}/g, (_, chave: string) => valores[chave])
+    if (!texto) return []
+    return [{ texto, fonte, x: x + (alinhamento === "centro" ? largura / 2 : alinhamento === "direita" ? largura : 0),
+      y, alinhamento }]
+  })
+}
