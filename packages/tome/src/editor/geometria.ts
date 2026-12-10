@@ -1,0 +1,259 @@
+import { Decoration } from "prosemirror-view"
+import type { Node } from "prosemirror-model"
+import { alturaDaImagem } from "../paginas/compor-texto"
+import { tamanhoDaFonte } from "../paginas/medir"
+import { linhasDaPagina, type ImagemPosta, type LinhaPosta, type Pagina, type Retangulo } from "../paginas/resultado"
+import type { Peca } from "../paginas/linhas"
+import type { Composicao } from "../paginas/paginar"
+
+export const VAO = 16
+type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta }
+type Folha = { pagina: Pagina; topo: number; partes: Map<Node, Parte>; fundo: string }
+type PartePosta = Parte & { folha: Folha }
+export type Caixa = { topo: number; altura: number; partes: PartePosta[] }
+type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; altura: number }
+const PARTES_DO_INDICE = 64
+
+/** Compartilha os mapas intactos entre transações, sem copiar o índice inteiro a cada tecla. */
+class Caixas {
+  private chaves: { particoes: WeakMap<Node, number>; proxima: number }
+  private mapas: Map<Node, Caixa>[]
+
+  constructor(anterior?: Caixas) {
+    this.chaves = anterior?.chaves ?? { particoes: new WeakMap(), proxima: 0 }
+    this.mapas = anterior ? anterior.mapas.slice() : Array.from({ length: PARTES_DO_INDICE }, () => new Map())
+  }
+
+  get(no: Node): Caixa | undefined {
+    const i = this.chaves.particoes.get(no)
+    return i === undefined ? undefined : this.mapas[i].get(no)
+  }
+
+  *[Symbol.iterator]() { for (const mapa of this.mapas) yield* mapa }
+
+  atualizar(nos: Iterable<Node>, calcular: (no: Node, anterior?: Caixa) => Caixa | undefined) {
+    const copiados = new Set<number>()
+    for (const no of nos) {
+      let i = this.chaves.particoes.get(no)
+      const anterior = i === undefined ? undefined : this.mapas[i].get(no)
+      const caixa = calcular(no, anterior)
+      if (caixa === anterior) continue
+      if (i === undefined) {
+        // Os blocos próximos entram juntos, de modo que uma página afeta poucos mapas.
+        i = Math.floor(this.chaves.proxima++ / 192) % PARTES_DO_INDICE
+        this.chaves.particoes.set(no, i)
+      }
+      if (!copiados.has(i)) { this.mapas[i] = new Map(this.mapas[i]); copiados.add(i) }
+      if (caixa) this.mapas[i].set(no, caixa)
+      else this.mapas[i].delete(no)
+    }
+  }
+}
+const px = (n: number) => `${n}px`
+const arredondar = (n: number) => Math.round(n * 1000) / 1000
+
+function montarFolha(pagina: Pagina, topo: number): Folha {
+  const partes = new Map<Node, Parte>()
+  const obter = (chave: object) => {
+    const no = chave as Node
+    let parte = partes.get(no)
+    if (!parte) { parte = { linhas: [] }; partes.set(no, parte) }
+    return parte
+  }
+  for (const linha of linhasDaPagina(pagina)) {
+    if (!linha.repetida) obter(linha.bloco.chave).linhas.push(linha)
+  }
+  for (const banda of pagina.bandas) for (const coluna of banda.colunas) {
+    for (const imagem of coluna.imagens) {
+      const p = obter(imagem.bloco.chave)
+      p.objeto = p.imagem = imagem
+    }
+    for (const regua of coluna.reguas) obter(regua.bloco.chave).objeto = regua
+  }
+  // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
+  const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.cabecalho, pagina.rodape]
+  for (const banda of pagina.bandas) for (const [i, c] of banda.colunas.entries()) {
+    if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
+    for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
+    for (const t of c.tabela) for (const celula of t.celulas) {
+      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo)
+      if (t.repetida) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.pecas)
+    }
+    for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
+    if (c.fioNotas) detalhes.push(c.fioNotas)
+  }
+  return { pagina, topo, partes, fundo: JSON.stringify(detalhes) }
+}
+
+function caixaDe(partes: PartePosta[]): Caixa {
+  let topo = Infinity, fim = 0
+  for (const parte of partes) {
+    const base = parte.folha.topo
+    for (const linha of parte.linhas) {
+      const capitular = linha.linha.k === 0 && linha.bloco.capitular
+      const altura = capitular ? Math.max(linha.altura, tamanhoDaFonte(capitular.fonte) * 0.9) : linha.altura
+      topo = Math.min(topo, base + linha.y)
+      fim = Math.max(fim, base + linha.y + altura)
+    }
+    if (parte.objeto) {
+      topo = Math.min(topo, base + parte.objeto.y)
+      fim = Math.max(fim, base + parte.objeto.y + parte.objeto.altura)
+    }
+  }
+  return { topo, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
+}
+
+export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
+  const antigas = anterior?.folhas ?? []
+  const folhas: Folha[] = []
+  const mudaram = new Set<Node>(), novos = new Map<Node, PartePosta[]>()
+  let topo = 0
+  composto.paginas.forEach((pagina, i) => {
+    const a = antigas[i]
+    if (a?.pagina.bandas === pagina.bandas && a.topo === topo && a.pagina.modelo === pagina.modelo &&
+      a.pagina.rotulo === pagina.rotulo && pagina.cabecalho.length === 0 && pagina.rodape.length === 0) {
+      folhas.push(a)
+    } else {
+      const folha = montarFolha(pagina, topo)
+      folhas.push(folha)
+      for (const [no, parte] of folha.partes) {
+        let postas = novos.get(no)
+        if (!postas) { postas = []; novos.set(no, postas) }
+        postas.push({ ...parte, folha })
+        mudaram.add(no)
+      }
+    }
+    topo += pagina.modelo.altura + VAO
+  })
+  antigas.forEach((f, i) => { if (f !== folhas[i]) for (const no of f.partes.keys()) mudaram.add(no) })
+  const caixas = new Caixas(anterior?.caixas)
+  caixas.atualizar(mudaram, (no, antiga) => {
+    const intactas = antiga?.partes.filter(p => p.folha === folhas[p.folha.pagina.numero - 1]) ?? []
+    const partes = intactas.concat(novos.get(no) ?? [])
+    return partes.length ? caixaDe(partes) : undefined
+  })
+  return { folhas, caixas, mudaram, altura: topo }
+}
+
+export function mesmoDesenho(a: Caixa, b: Caixa): boolean {
+  if (a.partes.length !== b.partes.length) return false
+  return a.partes.every((p, i) => {
+    const q = b.partes[i]
+    const y1 = p.folha.topo - a.topo, y2 = q.folha.topo - b.topo
+    if (p.imagem || q.imagem) {
+      if (!p.imagem || !q.imagem || p.imagem.x !== q.imagem.x ||
+        p.imagem.y + y1 !== q.imagem.y + y2 || p.imagem.largura !== q.imagem.largura || p.imagem.altura !== q.imagem.altura) return false
+    }
+    return p.linhas.length === q.linhas.length && p.linhas.every((l, k) => {
+      const m = q.linhas[k], x = l.linha, y = m.linha
+      return l.bloco === m.bloco && l.y + y1 === m.y + y2 && l.altura === m.altura &&
+        x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
+          const q = y.pecas[j]
+          return p.de === q.de && p.ate === q.ate && p.x === q.x && p.largura === q.largura && p.hifen === q.hifen
+        })
+    })
+  })
+}
+
+function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
+  const trecho = posta.bloco.trechos[p.trecho]
+  const fonte = p.capitular ? posta.bloco.capitular?.fonte ?? trecho.fonte : trecho.fonte
+  let resultado = `left:${px(arredondar(p.x))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
+  if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
+  if (trecho.cor && /^#[0-9a-f]{3,8}$/i.test(trecho.cor)) resultado += `;color:${trecho.cor}`
+  if (trecho.imagem) resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
+  return resultado
+}
+
+const ESPECIFICACAO = { tome: true, inclusiveEnd: true }
+
+export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
+  const resultado: Decoration[] = []
+  if (!no.inlineContent) return resultado
+  for (const parte of caixa.partes) {
+    for (const posta of parte.linhas) {
+      for (const peca of posta.linha.pecas) {
+        const { bloco } = posta
+        const de = bloco.posicoes?.[peca.de] ?? peca.de
+        const ate = bloco.posicoes?.[peca.ate] ?? peca.ate
+        if (ate <= de || de < 0 || ate > no.content.size) continue
+        const inicio = pos + 1 + de, fim = pos + 1 + ate
+        const attr = {
+          class: peca.hifen ? "tome-peca tome-hifen" : "tome-peca",
+          style: estiloDaPeca(posta, peca, parte.folha.topo + posta.y - caixa.topo),
+        }
+        // Marcas de texto e átomos usam posições da mesma linha. Um átomo deve manter o seu próprio nó DOM.
+        const filho = bloco.trechos[peca.trecho].rotulo !== undefined || bloco.trechos[peca.trecho].imagem ||
+          peca.texto.includes("\n") ? no.childAfter(de) : null
+        if (filho?.node?.isAtom && !filho.node.isText && filho.offset === de && filho.node.nodeSize === ate - de) {
+          resultado.push(Decoration.node(inicio, fim, attr, ESPECIFICACAO))
+        } else resultado.push(Decoration.inline(inicio, fim, attr, ESPECIFICACAO))
+      }
+    }
+    if (parte.imagem && no.firstChild) {
+      const img = parte.imagem
+      resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, {
+        class: "tome-peca", style: `left:${px(img.x)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
+      }, ESPECIFICACAO))
+    }
+  }
+  return resultado
+}
+
+function retangulo(doc: Document, r: Retangulo, classe: string): HTMLElement {
+  const el = doc.createElement("div")
+  el.className = classe
+  Object.assign(el.style, { left: px(r.x), top: px(r.y), width: px(r.largura), height: px(r.altura) })
+  return el
+}
+
+export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
+  const { pagina } = folha
+  const el = retangulo(doc, { x: 0, y: folha.topo, largura: pagina.modelo.largura, altura: pagina.modelo.altura }, "tome-papel")
+  for (const banda of pagina.bandas) for (const [i, coluna] of banda.colunas.entries()) {
+    if (i > 0 && banda.fio) {
+      const a = banda.colunas[i - 1]
+      const fio = retangulo(doc, { x: (a.x + a.largura + coluna.x) / 2, y: coluna.y, largura: 1, altura: coluna.altura }, "tome-forma")
+      fio.style.backgroundColor = banda.fio
+      el.append(fio)
+    }
+    for (const m of coluna.molduras) {
+      const forma = retangulo(doc, m, "tome-forma")
+      if (m.moldura.fundo) forma.style.backgroundColor = m.moldura.fundo
+      if (m.moldura.borda) forma.style.border = `1px solid ${m.moldura.borda}`
+      if (m.moldura.bordaEsquerda) forma.style.borderLeft = `1px solid ${m.moldura.bordaEsquerda}`
+      el.append(forma)
+    }
+    for (const t of coluna.tabela) for (const celula of t.celulas) {
+      const forma = retangulo(doc, celula, "tome-forma tome-celula")
+      if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
+      el.append(forma)
+      if (t.repetida) for (const l of celula.linhas) for (const p of l.linha.pecas) {
+        const peca = doc.createElement("span")
+        peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
+        peca.style.cssText = estiloDaPeca(l, p, l.y)
+        peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
+        el.append(peca)
+      }
+    }
+    for (const m of coluna.marcadores) {
+      const marcador = doc.createElement("span")
+      marcador.className = "tome-forma"
+      Object.assign(marcador.style, { left: px(m.x - 4), top: px(m.y), font: m.fonte, lineHeight: px(m.altura), transform: "translateX(-100%)" })
+      marcador.textContent = m.texto
+      el.append(marcador)
+    }
+    if (coluna.fioNotas) el.append(retangulo(doc, coluna.fioNotas, "tome-forma tome-fio"))
+  }
+  for (const faixa of [...pagina.cabecalho, ...pagina.rodape]) {
+    const linha = doc.createElement("span")
+    linha.className = "tome-forma"
+    Object.assign(linha.style, {
+      left: px(faixa.x), top: px(faixa.y), font: faixa.fonte,
+      transform: `translate(${faixa.alinhamento === "centro" ? "-50%" : faixa.alinhamento === "direita" ? "-100%" : "0"}, -50%)`,
+    })
+    linha.textContent = faixa.texto
+    el.append(linha)
+  }
+  return el
+}

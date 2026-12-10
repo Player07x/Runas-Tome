@@ -1,0 +1,595 @@
+import type { Node } from "prosemirror-model"
+import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
+import { baseKeymap } from "prosemirror-commands"
+import { history, redo, undo } from "prosemirror-history"
+import { keymap } from "prosemirror-keymap"
+import { canJoin } from "prosemirror-transform"
+import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
+import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
+import { ConversorDocumento, modeloManual } from "../paginas/documento"
+import { medidorCanvas, type Medidor } from "../paginas/medir"
+import type { ModeloPagina } from "../paginas/modelo"
+import { Paginador, type Composicao } from "../paginas/paginar"
+import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
+import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
+import { decorar, desenharFolha, geometria, mesmoDesenho, type Caixa } from "./geometria"
+
+export type RecursoImagem = { url: string; largura?: number; altura?: number }
+type Opcoes = {
+  resolverImagem?: (src: string) => RecursoImagem | undefined
+  abrirBusca?: () => void
+  aoEditar?: () => void
+}
+type Leiaute = {
+  indice: IndiceDoDocumento
+  composto: Composicao
+  geometria: ReturnType<typeof geometria>
+  decoracoes: DecorationSet
+}
+const chave = new PluginKey<Leiaute>("tome-paginas")
+const REPAGINAR = "repaginar"
+
+export function modeloEditavel(espaco: number): ModeloPagina {
+  if (espaco >= 680) return { ...modeloManual, largura: Math.min(espaco, modeloManual.largura) }
+  const largura = Math.max(240, espaco)
+  return { ...modeloManual, largura, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
+}
+
+function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["geometria"],
+  anterior?: Leiaute, tr?: Transaction): DecorationSet {
+  if (!anterior) {
+    const itens: Decoration[] = []
+    for (const [no, caixa] of geo.caixas) {
+      const p = indice.localizar(no)
+      if (p) itens.push(...decorar(caixa, p.no, p.offset))
+    }
+    return DecorationSet.create(doc, itens)
+  }
+  const mapeadas = tr?.docChanged ? anterior.decoracoes.map(tr.mapping, doc) : anterior.decoracoes
+  const remover = new Set<Decoration>(), adicionar: Decoration[] = []
+  for (const no of geo.mudaram) {
+    const p = indice.localizar(no)
+    if (!p) continue
+    const caixa = geo.caixas.get(no), antiga = anterior.geometria.caixas.get(no)
+    if (!caixa && !antiga || caixa && antiga && mesmoDesenho(caixa, antiga)) continue
+    const de = p.offset + 1, ate = de + p.no.content.size
+    for (const d of mapeadas.find(de, ate, spec => spec.tome)) if (d.from < ate && d.to > de) remover.add(d)
+    if (caixa) adicionar.push(...decorar(caixa, p.no, p.offset))
+  }
+  return mapeadas.remove([...remover]).add(doc, adicionar)
+}
+
+/** Os limites dos grupos são da vista. A junção nos dois níveis mantém os comandos do editor nesses limites. */
+function juntarNaDivisa(dir: -1 | 1): Command {
+  return (estado, dispatch) => {
+    const cursor = estado.selection instanceof TextSelection ? estado.selection.$cursor : null
+    if (!cursor || cursor.depth !== 2 || cursor.node(1).type !== esquemaDoEditor.nodes.grupo) return false
+    const grupo = cursor.node(1), antes = dir < 0
+    const noLimite = antes ? cursor.parentOffset === 0 && cursor.index(1) === 0 :
+      cursor.parentOffset === cursor.parent.content.size && cursor.index(1) === grupo.childCount - 1
+    if (!noLimite) return false
+    const pos = antes ? cursor.before(1) : cursor.after(1)
+    const limite = estado.doc.resolve(pos)
+    const esquerda = limite.nodeBefore?.lastChild, direita = limite.nodeAfter?.firstChild
+    if (!esquerda?.isTextblock || !direita?.isTextblock || !esquerda.canAppend(direita) || !canJoin(estado.doc, pos)) return false
+    dispatch?.(estado.tr.join(pos, 2).scrollIntoView())
+    return true
+  }
+}
+
+class BlocoVista implements NodeView {
+  dom: HTMLElement
+  contentDOM: HTMLElement
+  constructor(no: Node, documento: Document) {
+    let tag = "p"
+    if (no.type === esquemaDoEditor.nodes.titulo) tag = `h${Math.min(6, Math.max(1, Number(no.attrs.nivel) || 1))}`
+    else if (no.type === esquemaDoEditor.nodes.bloco_codigo) tag = "pre"
+    else if (no.type === esquemaDoEditor.nodes.caixa_titulo) tag = "header"
+    this.dom = this.contentDOM = documento.createElement(tag)
+    this.dom.className = "tome-bloco"
+    if (tag === "header") this.dom.dataset.tomeTituloCaixa = ""
+    if (tag === "pre") this.dom.dataset.tomeLinguagem = String(no.attrs.linguagem ?? "")
+  }
+  ignoreMutation(m: ViewMutationRecord) {
+    return m.type === "attributes" && m.target === this.dom
+  }
+}
+
+class GrupoVista implements NodeView {
+  dom: HTMLElement
+  contentDOM: HTMLElement
+  constructor(private no: Node, documento: Document, private elementos: WeakMap<Node, HTMLElement>) {
+    this.dom = this.contentDOM = documento.createElement("div")
+    this.dom.className = "tome-grupo"
+    this.elementos.set(no, this.dom)
+  }
+  update(no: Node): boolean {
+    if (no.type !== this.no.type) return false
+    this.elementos.delete(this.no)
+    this.no = no
+    this.elementos.set(no, this.dom)
+    return true
+  }
+  ignoreMutation(m: ViewMutationRecord) { return m.type === "attributes" && m.target === this.dom }
+  destroy() { this.elementos.delete(this.no) }
+}
+
+class Janela {
+  private fundos: HTMLElement[] = []
+  private colocadas = new WeakMap<HTMLElement, Caixa>()
+  private vistos = new WeakSet<Node>()
+  private gruposComNotas = new WeakSet<Node>()
+  private gruposPendentes = new Set<Node>()
+  private pendentes = new Set<Node>()
+  private geoAnterior?: Leiaute["geometria"]
+  private frame = 0
+  private lote = 0
+  private razaoBusca?: { doc: Node; pos: number; y: number; alinhar?: boolean }
+  private janela: Window
+  private evento: Element | null = null
+  private topoDaVista = 0
+
+  constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>) {
+    this.janela = view.dom.ownerDocument.defaultView!
+    this.topoDaVista = view.dom.getBoundingClientRect().top
+    this.janela.addEventListener("scroll", this.agendar, { capture: true, passive: true })
+    view.dom.ownerDocument.addEventListener("selectionchange", this.observarSelecao, true)
+    this.atualizar()
+  }
+
+  fechar() {
+    this.janela.removeEventListener("scroll", this.agendar, true)
+    this.view.dom.ownerDocument.removeEventListener("selectionchange", this.observarSelecao, true)
+    this.janela.cancelAnimationFrame(this.frame)
+    if (this.lote) this.janela.cancelIdleCallback(this.lote)
+  }
+
+  private agendar = () => {
+    if (!this.frame) this.frame = this.janela.requestAnimationFrame(() => {
+      this.frame = 0
+      this.ajustarBusca()
+      this.topoDaVista = this.view.dom.getBoundingClientRect().top
+      this.visiveis()
+    })
+  }
+
+  private posicaoDaSelecao(aceitarFora = false): { pos: number; y: number; alinhar?: boolean } | undefined {
+    const s = this.view.dom.ownerDocument.getSelection()
+    if (!s?.rangeCount || s.isCollapsed || !s.anchorNode || !s.focusNode ||
+      !this.view.dom.contains(s.anchorNode) || !this.view.dom.contains(s.focusNode)) return
+    const pos = Math.min(this.view.posAtDOM(s.anchorNode, s.anchorOffset), this.view.posAtDOM(s.focusNode, s.focusOffset))
+    const r = s.getRangeAt(0).getBoundingClientRect()
+    const visivel = r.height > 0 && r.bottom >= 0 && r.top < this.janela.innerHeight
+    if (visivel || aceitarFora) return { pos, y: r.top, alinhar: !visivel }
+  }
+
+  private observarSelecao = () => {
+    const alvo = this.posicaoDaSelecao(true)
+    // O Chrome pode selecionar um resultado distante sem rolar o campo editável até ele.
+    if (alvo?.alinhar) {
+      this.razaoBusca = { ...alvo, doc: this.view.state.doc }
+    }
+    this.agendar()
+  }
+
+  private ajustarBusca() {
+    const alvo = this.razaoBusca ?? (this.pendentes.size ? this.posicaoDaSelecao() : undefined)
+    this.razaoBusca = undefined
+    if (!alvo || "doc" in alvo && alvo.doc !== this.view.state.doc) return
+    const antes = this.view.dom.ownerDocument.getSelection()
+    if (!antes || antes.isCollapsed) return
+    this.posicionarSelecao(alvo.pos)
+    const depois = antes.getRangeAt(0).getBoundingClientRect()
+    if (alvo.alinhar) {
+      if (depois.height > 0 && depois.bottom >= 0 && depois.top < this.janela.innerHeight) return
+      const inicio = antes.getRangeAt(0).startContainer
+      const el = inicio instanceof Element ? inicio : inicio.parentElement
+      el?.scrollIntoView({ block: "center", inline: "nearest" })
+      return
+    }
+    if (Math.abs(depois.top - alvo.y) <= 1) return
+    const pai = this.evento instanceof HTMLElement && this.evento.contains(this.view.dom) ? this.evento : null
+    if (pai && pai !== this.view.dom.ownerDocument.scrollingElement) pai.scrollBy(0, depois.top - alvo.y)
+    else this.janela.scrollBy(0, depois.top - alvo.y)
+  }
+
+  private por(no: Node, l: Leiaute) {
+    const pos = l.indice.localizar(no)?.offset
+    const el = pos === undefined ? null : this.view.nodeDOM(pos)
+    if (!(el instanceof HTMLElement)) return
+    const caixa = l.geometria.caixas.get(no)
+    if (caixa === this.colocadas.get(el)) return
+    if (caixa) {
+      el.dataset.tomePosto = ""
+      const topo = `${caixa.topo}px`, altura = `${caixa.altura}px`
+      if (el.style.getPropertyValue("--tome-y") !== topo) el.style.setProperty("--tome-y", topo)
+      if (el.style.height !== altura) el.style.height = altura
+      this.colocadas.set(el, caixa)
+    } else {
+      delete el.dataset.tomePosto
+      el.style.removeProperty("--tome-y")
+      el.style.height = ""
+      this.colocadas.delete(el)
+    }
+  }
+
+  private posicionarGrupo(grupo: GrupoProjetado, leiaute: Leiaute, rodape: number): number {
+    const el = this.gruposDOM.get(grupo.no)
+    if (!el) return rodape
+    let topo = Infinity, base = 0, extras = 0
+    for (const [original, local] of grupo.originais) {
+      const caixa = leiaute.geometria.caixas.get(original)
+      if (caixa) {
+        topo = Math.min(topo, caixa.topo)
+        base = Math.max(base, caixa.topo + caixa.altura)
+      } else if (local.no.isTextblock) extras++
+    }
+    if (!Number.isFinite(topo)) topo = rodape
+    // Uma definição de nota sem chamada continua disponível depois do papel, no mesmo campo editável.
+    const reserva = extras ? Math.max(0, rodape - topo) : 0
+    const t = `${topo}px`, h = `${Math.max(1, base - topo, reserva)}px`, p = `${reserva}px`
+    if (el.style.getPropertyValue("--tome-topo-grupo") !== t) el.style.setProperty("--tome-topo-grupo", t)
+    if (el.style.height !== h) el.style.height = h
+    if (el.style.paddingTop !== p) el.style.paddingTop = p
+    el.toggleAttribute("data-tome-grupo-extras", !!extras)
+    this.vistos.add(grupo.no)
+    this.gruposPendentes.delete(grupo.no)
+    if (!extras) { this.gruposComNotas.delete(grupo.no); return rodape }
+    this.gruposComNotas.add(grupo.no)
+    return Math.max(rodape + 20, topo + el.scrollHeight + 8)
+  }
+
+  private porNoCursor(posicao: number, leiaute: Leiaute) {
+    const pos = this.view.state.doc.resolve(Math.min(this.view.state.doc.content.size, Math.max(0, posicao)))
+    const no = this.origemDe(pos.parent)
+    if (no) {
+      this.por(no, leiaute)
+      this.pendentes.delete(no)
+    }
+  }
+
+  posicionarSelecao(pos?: number) {
+    const l = chave.getState(this.view.state)!
+    this.porNoCursor(pos ?? this.view.state.selection.head, l)
+  }
+
+  observarRolagem = (e: Event) => {
+    this.evento = e.target instanceof Element ? e.target : null
+    if (this.pendentes.size && !this.razaoBusca) {
+      const alvo = this.posicaoDaSelecao()
+      if (alvo) this.razaoBusca = { ...alvo, doc: this.view.state.doc }
+    }
+  }
+
+  atualizar() {
+    const l = chave.getState(this.view.state)!, g = l.geometria
+    if (this.geoAnterior === g) return
+    const inicial = !this.geoAnterior
+    for (const no of g.mudaram) {
+      this.pendentes.add(no)
+      const local = l.indice.localizar(no)
+      if (local) this.gruposPendentes.add(local.grupo)
+    }
+    let rodape = g.altura
+    for (const grupo of l.indice.grupos) {
+      if (!this.vistos.has(grupo.no) || this.gruposPendentes.has(grupo.no) || this.gruposComNotas.has(grupo.no)) {
+        rodape = this.posicionarGrupo(grupo, l, rodape)
+      }
+    }
+    this.gruposPendentes.clear()
+    const doc = this.view.dom.ownerDocument
+    while (this.fundos.length > g.folhas.length) this.fundos.pop()!.remove()
+    g.folhas.forEach((folha, i) => {
+      if (folha.fundo === this.geoAnterior?.folhas[i]?.fundo) return
+      const el = desenharFolha(doc, folha)
+      if (this.fundos[i]) this.fundos[i].replaceWith(el)
+      else this.fundo.append(el)
+      this.fundos[i] = el
+    })
+    this.geoAnterior = g
+    const largura = `${g.folhas[0]?.pagina.modelo.largura ?? 0}px`, altura = `${rodape}px`
+    if (this.palco.style.width !== largura) this.palco.style.width = largura
+    if (this.view.dom.style.getPropertyValue("--tome-altura-livro") !== altura) this.view.dom.style.setProperty("--tome-altura-livro", altura)
+    if (inicial) {
+      for (const no of this.pendentes) this.por(no, l)
+      this.pendentes.clear()
+    } else {
+      this.posicionarSelecao()
+      this.visiveis()
+    }
+  }
+
+  private visiveis() {
+    if (!this.pendentes.size) return
+    const l = chave.getState(this.view.state)!
+    const inicio = -this.topoDaVista - 96, fim = -this.topoDaVista + this.janela.innerHeight + 96
+    for (const no of this.pendentes) {
+      const caixa = l.geometria.caixas.get(no)
+      if (!caixa || (caixa.topo <= fim && caixa.topo + caixa.altura >= inicio)) {
+        this.por(no, l)
+        this.pendentes.delete(no)
+      }
+    }
+    this.agendarLote()
+  }
+
+  private agendarLote() {
+    if (!this.lote && this.pendentes.size) this.lote = this.janela.requestIdleCallback(this.aplicarLote, { timeout: 100 })
+  }
+
+  private aplicarLote = (prazo: IdleDeadline) => {
+    this.lote = 0
+    const l = chave.getState(this.view.state)!
+    let feitos = 0
+    for (const no of this.pendentes) {
+      if (feitos >= 64 || feitos && !prazo.didTimeout && prazo.timeRemaining() <= 1) break
+      this.por(no, l)
+      this.pendentes.delete(no)
+      feitos++
+    }
+    this.agendarLote()
+  }
+}
+
+export type ResultadoBusca = { total: number; atual: number }
+
+export class EditorPaginado {
+  readonly view: EditorView
+  private documento = new DocumentoDaVista()
+  private modelo: ModeloPagina
+  private medidor: Medidor
+  private conversor: ConversorDocumento
+  private paginador: Paginador
+  private janela?: Janela
+  private compondo = false
+  private frame = 0
+  private fecharResize: () => void
+  private posicaoVertical: number | null = null
+  private gesto: { x: number; y: number; t: number } | null = null
+
+  constructor(private palco: HTMLElement, editor: HTMLElement, fundo: HTMLElement, doc: Node, largura: number, opcoes: Opcoes = {}) {
+    this.modelo = modeloEditavel(largura)
+    this.medidor = medidorCanvas()
+    this.paginador = new Paginador(this.medidor)
+    this.conversor = new ConversorDocumento(this.medidor, { dimensoesImagem: src => {
+      const im = opcoes.resolverImagem?.(src)
+      return im?.largura && im.altura ? { largura: im.largura, altura: im.altura } : undefined
+    } })
+    const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
+      const indice = this.documento.projetar(doc)
+      const livro = { secoes: [this.conversor.secao(indice.doc, { modelo: this.modelo })] }
+      const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
+      const geo = geometria(composto, anterior?.geometria)
+      return { indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
+    }
+    const gruposDOM = new WeakMap<Node, HTMLElement>()
+    const plugin = new Plugin<Leiaute>({
+      key: chave,
+      state: {
+        init: (_, s) => montar(s.doc),
+        apply: (tr, l) => {
+          if (!tr.docChanged && !tr.getMeta(chave)) return l
+          if (this.compondo) return tr.docChanged ? { ...l, decoracoes: l.decoracoes.map(tr.mapping, tr.doc) } : l
+          return montar(tr.doc, l, tr)
+        },
+      },
+      props: {
+        attributes: { class: "tome-superficie", role: "textbox", "aria-label": "Documento paginado", "aria-multiline": "true" },
+        decorations: s => chave.getState(s)!.decoracoes,
+        nodeViews: {
+          grupo: (n, v) => new GrupoVista(n, v.dom.ownerDocument, gruposDOM),
+          paragrafo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          bloco_codigo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          caixa_titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          imagem: (n, v) => {
+            const host = opcoes.resolverImagem?.(String(n.attrs.src))
+            const url = host?.url ?? String(n.attrs.src)
+            const alt = String(n.attrs.alt || "Imagem")
+            if (/^blob:|^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/i.test(url)) {
+              const dom = v.dom.ownerDocument.createElement("img")
+              dom.alt = alt
+              dom.src = url
+              return { dom }
+            }
+            const dom = v.dom.ownerDocument.createElement("span")
+            dom.className = "tome-atomo"
+            dom.setAttribute("role", "img")
+            dom.setAttribute("aria-label", alt)
+            dom.textContent = alt
+            return { dom }
+          },
+        },
+        handleDOMEvents: {
+          compositionstart: () => { this.compondo = true; return false },
+          compositionend: () => { this.terminarComposicao(); return false },
+          pointerdown: (_, e) => { this.gesto = { x: e.clientX, y: e.clientY, t: performance.now() }; return false },
+          pointercancel: () => { this.gesto = null; return false },
+          pointerup: (v, e) => {
+            // No papel em branco, o Android pode terminar um toque sem emitir click.
+            if (e.pointerType !== "touch" || e.target !== v.dom || !this.gesto) return false
+            return this.posicionarCursor(v, e)
+          },
+          click: (v, e) => e.detail === 1 && this.posicionarCursor(v, e),
+        },
+        handleKeyDown: (v, e) => this.teclado(v, e),
+        handleScrollToSelection: () => {
+          this.janela?.posicionarSelecao()
+          return false
+        },
+      },
+      view: v => {
+        this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM)
+        v.dom.ownerDocument.defaultView!.addEventListener("scroll", this.janela.observarRolagem, { capture: true, passive: true })
+        return { update: () => this.janela?.atualizar(), destroy: () => {
+          v.dom.ownerDocument.defaultView!.removeEventListener("scroll", this.janela!.observarRolagem, true)
+          this.janela?.fechar()
+        } }
+      },
+    })
+    const state = EditorState.create({
+      doc: this.documento.abrir(doc),
+      plugins: [
+        history(), plugin,
+        keymap({
+          "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
+          "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
+          Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
+        }),
+        keymap(baseKeymap),
+      ],
+    })
+    this.view = new EditorView({ mount: editor }, { state, dispatchTransaction: tr => {
+      this.view.updateState(this.view.state.apply(tr))
+      if (tr.docChanged) opcoes.aoEditar?.()
+    } })
+    const wp = palco.ownerDocument.defaultView!
+    const ro = new wp.ResizeObserver(([entrada]) => this.redimensionar(Math.floor(entrada.contentRect.width)))
+    ro.observe(palco.parentElement!)
+    const fontes = palco.ownerDocument.fonts
+    const mudouFonte = () => {
+      this.medidor = medidorCanvas()
+      this.paginador = new Paginador(this.medidor)
+      this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
+    }
+    fontes?.addEventListener("loadingdone", mudouFonte)
+    this.fecharResize = () => { ro.disconnect(); fontes?.removeEventListener("loadingdone", mudouFonte); wp.cancelAnimationFrame(this.frame) }
+  }
+
+  private redimensionar(espaco: number) {
+    if (!espaco) return
+    const m = modeloEditavel(espaco)
+    if (m.largura === this.modelo.largura && m.colunas === this.modelo.colunas) return
+    this.modelo = m
+    this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
+  }
+
+  private terminarComposicao() {
+    const wp = this.palco.ownerDocument.defaultView!
+    wp.cancelAnimationFrame(this.frame)
+    const terminar = () => {
+      if (this.view.composing) { this.frame = wp.requestAnimationFrame(terminar); return }
+      this.frame = 0
+      this.compondo = false
+      this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
+    }
+    this.frame = wp.requestAnimationFrame(terminar)
+  }
+
+  documentoAtual(): Node { return this.documento.projetar(this.view.state.doc).doc }
+  paginas(): number { return chave.getState(this.view.state)!.composto.paginas.length }
+  fechar() { this.fecharResize(); this.view.destroy() }
+
+  private posicionarCursor(view: EditorView, e: MouseEvent) {
+    const gesto = this.gesto
+    this.gesto = null
+    if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo ||
+      gesto && (Math.hypot(e.clientX - gesto.x, e.clientY - gesto.y) > 8 || performance.now() - gesto.t > 450)) return false
+    if (view.dom.ownerDocument.getSelection()?.type === "Range" && !e.shiftKey) return false
+    const l = chave.getState(view.state)!
+    const r = view.dom.getBoundingClientRect()
+    const y = e.clientY - r.top
+    const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
+    if (!folha) return false
+    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, e.clientX - r.left, y - folha.topo, this.medidor)
+    if (!alvo) return false
+    const p = l.indice.localizar(alvo.chave as Node)
+    if (!p) return false
+    const pos = p.no.inlineContent ? p.offset + 1 + Math.min(alvo.deslocamento, p.no.content.size) : p.offset
+    const tr = view.state.tr
+    const selecao = p.no.inlineContent ? TextSelection.create(tr.doc, e.shiftKey ? view.state.selection.anchor : pos, pos) :
+      Selection.near(tr.doc.resolve(pos))
+    view.focus()
+    view.dispatch(tr.setSelection(selecao))
+    e.preventDefault()
+    return true
+  }
+
+  private linhasDaColuna(c: ColunaPosta): LinhaPosta[] {
+    return [...c.linhas, ...c.tabela.flatMap(l => l.celulas.flatMap(celula => celula.linhas)),
+      ...c.notas.flatMap(n => n.linhas)].filter(l => !l.repetida).sort((a, b) => a.y - b.y || a.linha.x - b.linha.x)
+  }
+
+  private colunasDaPagina(p: Pagina): ColunaPosta[] { return p.bandas.flatMap(b => b.colunas) }
+
+  private teclado(view: EditorView, e: KeyboardEvent): boolean {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) { this.posicaoVertical = null; return false }
+    if (e.altKey || e.ctrlKey || e.metaKey || this.compondo) return false
+    const l = chave.getState(view.state)!
+    const pos = view.state.doc.resolve(view.state.selection.head)
+    const original = this.documento.origem(pos.parent)
+    if (!original) return false
+    const relacionadas = l.geometria.caixas.get(original)?.partes.map(p => p.folha.pagina)
+    if (!relacionadas?.length) return false
+    const coords = coordenadasDe({ ...l.composto, paginas: relacionadas }, { chave: original, deslocamento: pos.parentOffset }, this.medidor)
+    if (!coords) return false
+    let pagina = coords.pagina, y = coords.y + coords.altura / 2, x = coords.x
+    if (e.key === "Home" || e.key === "End") {
+      const folha = l.composto.paginas[pagina - 1]
+      const linha = linhasDaPagina(folha).find(p => p.bloco.chave === original && p.y === coords.y)
+      if (!linha) return false
+      this.posicaoVertical = null
+      x = linha.linha.x + (e.key === "End" ? linha.linha.largura - 0.001 : 0.001)
+    } else {
+      const dir = e.key === "ArrowDown" ? 1 : -1
+      const atual = l.composto.paginas[pagina - 1]
+      const colunas = this.colunasDaPagina(atual)
+      const i = colunas.findIndex(c => this.linhasDaColuna(c).some(p => p.bloco.chave === original && p.y === coords.y))
+      if (i < 0) return false
+      const preferido = this.posicaoVertical ?? coords.x - colunas[i].x
+      const centro = (p: LinhaPosta) => p.y + p.altura / 2
+      let coluna = colunas[i]
+      const candidatas = this.linhasDaColuna(coluna).filter(p => (centro(p) - y) * dir > 0.1)
+      let linha = dir > 0 ? candidatas[0] : candidatas.at(-1)
+      if (!linha) {
+        let indice = i + dir
+        for (; pagina > 0 && pagina <= l.composto.paginas.length; pagina += dir) {
+          const cs = this.colunasDaPagina(l.composto.paginas[pagina - 1])
+          if (pagina !== coords.pagina) indice = dir > 0 ? 0 : cs.length - 1
+          for (; indice >= 0 && indice < cs.length; indice += dir) {
+            const ls = this.linhasDaColuna(cs[indice])
+            linha = dir > 0 ? ls[0] : ls.at(-1)
+            if (linha) { coluna = cs[indice]; break }
+          }
+          if (linha) break
+        }
+      }
+      if (!linha) return false
+      y = centro(linha)
+      x = coluna.x + Math.max(0.01, Math.min(coluna.largura - 0.01, preferido))
+      this.posicaoVertical = preferido
+    }
+    const alvo = posicaoNoPonto(l.composto, pagina, x, y, this.medidor)
+    const destino = alvo && l.indice.localizar(alvo.chave as Node)
+    if (!destino?.no.inlineContent || !alvo) return false
+    const p = destino.offset + 1 + Math.min(alvo.deslocamento, destino.no.content.size)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, e.shiftKey ? view.state.selection.anchor : p, p)).scrollIntoView())
+    return true
+  }
+
+  buscar(termo: string, direcao: 1 | -1, selecionar = true): ResultadoBusca {
+    const literal = termo.trim()
+    if (!literal) return { total: 0, atual: 0 }
+    const padrao = new RegExp(literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
+    const lugares: { de: number; ate: number }[] = []
+    const view = this.view
+    view.state.doc.descendants((no, pos) => {
+      if (!no.isTextblock) return
+      let texto = ""
+      no.forEach(n => { texto += n.isText ? n.text! : "\ufffc" })
+      for (const achou of texto.matchAll(padrao)) lugares.push({ de: pos + 1 + achou.index, ate: pos + 1 + achou.index + achou[0].length })
+      return false
+    })
+    if (!lugares.length) return { total: 0, atual: 0 }
+    const selecao = view.state.selection
+    const i = direcao > 0 ? lugares.findIndex(p => p.de >= selecao.to) : lugares.findLastIndex(p => p.ate <= selecao.from)
+    const atual = i < 0 ? direcao > 0 ? 0 : lugares.length - 1 : i
+    if (selecionar) {
+      const p = lugares[atual]
+      view.focus()
+      this.janela?.posicionarSelecao(p.de)
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.de, p.ate)).scrollIntoView())
+    }
+    return { total: lugares.length, atual: selecionar ? atual + 1 : 0 }
+  }
+}

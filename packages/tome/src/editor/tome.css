@@ -1,77 +1,104 @@
-/* Cores e fontes de quem abre o Tome (no Codex, as variáveis do visual Órbita), com um padrão para o app sozinho.
-   Tudo fica dentro de .runas-tome, para não mexer no resto do app. */
 .runas-tome {
-  --tome-fundo: var(--panel, #fbfaf6);
-  --tome-texto: var(--text, #2b2723);
-  --tome-apagado: var(--muted, #6d655c);
-  --tome-linha: var(--line, #d9d2c5);
-  --tome-papel: #fbfaf6;
-  --tome-tinta: #cfc8bb;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 24px;
-  max-width: 720px;
-  padding: 24px;
-  border: 1px solid var(--tome-linha);
-  border-radius: var(--radius-lg, 12px);
-  background: var(--tome-fundo);
+  --tome-fundo: var(--bg, #ebe7df);
+  --tome-papel: var(--panel, #fffdf8);
+  --tome-texto: var(--text, #30251e);
+  --tome-linha: var(--line, #bea56f);
+  --tome-foco: var(--cyan, #145b80);
   color: var(--tome-texto);
-  font-family: var(--font-sans, system-ui, sans-serif);
-}
-
-.runas-tome-folha {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  width: 84px;
-  aspect-ratio: 1 / 1.414;
-  padding: 14px 12px;
-  border-radius: 3px;
-  background: var(--tome-papel);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-}
-
-.runas-tome-folha span {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--tome-tinta);
-}
-
-.runas-tome-folha span.curta {
-  width: 55%;
-}
-
-.runas-tome-texto {
-  flex: 1 1 240px;
+  background: var(--tome-fundo);
+  font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
   min-width: 0;
 }
-
-.runas-tome h2 {
-  margin: 0 0 6px;
-  font-family: var(--font-display, var(--font-book, Georgia, serif));
-  font-size: 1.35rem;
-}
-
-.runas-tome p {
-  margin: 0 0 14px;
-}
-
-.runas-tome dl {
+.runas-tome .tome-controles {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 28px;
+  align-items: end;
+  gap: 8px;
+  padding: 8px;
+  background: var(--tome-papel);
+  border-bottom: 1px solid var(--tome-linha);
+}
+.runas-tome .tome-busca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+.runas-tome .tome-busca label { display: grid; flex: 1 1 180px; min-width: 0; }
+.runas-tome button, .runas-tome input {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--tome-texto);
+  background: var(--tome-papel);
+  border: 1px solid var(--tome-linha);
+  border-radius: 6px;
+  font: inherit;
+  padding: 6px 10px;
+}
+.runas-tome input[type="search"] { width: 100%; font-size: max(16px, 1em); }
+.runas-tome button:disabled { color: var(--muted, #6d655c); }
+.runas-tome :is(button, input):focus-visible { outline: 2px solid var(--tome-foco); outline-offset: 2px; }
+.runas-tome .tome-viewport {
+  box-sizing: border-box;
+  padding: 12px 8px 0;
+  min-width: 0;
+  overflow: clip visible;
+}
+.runas-tome .tome-palco { position: relative; margin-inline: auto; }
+.runas-tome .tome-papelaria { position: absolute; inset: 0; pointer-events: none; }
+.runas-tome .tome-papel {
+  position: absolute;
+  background: var(--tome-papel);
+  outline: 1px solid var(--tome-linha);
+}
+.runas-tome .tome-forma, .runas-tome .tome-peca { position: absolute; box-sizing: border-box; }
+.runas-tome .tome-celula { border: 0.5px solid var(--tome-linha); }
+.runas-tome .tome-fio { background: var(--tome-linha); }
+.runas-tome .tome-superficie {
+  position: relative;
+  box-sizing: border-box;
+  min-height: var(--tome-altura-livro, 0px);
+  padding: 0;
+  font: 400 14px/1.4 "EB Garamond", Georgia, serif;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  caret-color: var(--tome-foco);
+}
+.runas-tome .tome-superficie :is(ul, ol, blockquote, aside, table, tbody, tr, td, th) {
+  position: static;
+  padding: 0;
   margin: 0;
+  border: 0;
 }
-
-.runas-tome dt {
-  color: var(--tome-apagado);
-  font-size: 0.875rem;
+.runas-tome .tome-superficie table { width: 100%; height: 0; display: contents; }
+.runas-tome .tome-superficie :is(tbody, tr, td, th) { display: contents; }
+.runas-tome .tome-superficie li { list-style: none; }
+.runas-tome .tome-superficie .tome-grupo {
+  position: absolute;
+  inset-inline: 0;
+  top: var(--tome-topo-grupo, 0px);
+  box-sizing: border-box;
+  pointer-events: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1px;
 }
-
-.runas-tome dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.runas-tome .tome-superficie .tome-grupo[data-tome-grupo-extras] { content-visibility: visible; }
+.runas-tome .tome-bloco:not([data-tome-posto]) { pointer-events: auto; }
+.runas-tome .tome-bloco { margin: 0; padding: 0; border: 0; font: inherit; }
+.runas-tome .tome-bloco[data-tome-posto] {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(var(--tome-y, 0px) - var(--tome-topo-grupo, 0px));
+  box-sizing: border-box;
+  pointer-events: none;
 }
+.runas-tome .tome-peca { white-space: pre; pointer-events: auto; }
+.runas-tome .tome-hifen::after { content: "-"; user-select: none; }
+.runas-tome img.tome-peca { object-fit: contain; }
+.runas-tome [data-tome-atomo="comentario"] { display: none; }
+.runas-tome [data-tome-marca] { font: inherit; }
+.runas-tome :is([data-tome-marca="link"], [data-tome-marca="link_cofre"]) { text-decoration: underline; }
+.runas-tome .tome-contexto { padding: 8px; color: var(--muted, #6d655c); }
