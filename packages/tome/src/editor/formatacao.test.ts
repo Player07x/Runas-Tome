@@ -12,6 +12,15 @@ function aplicar(estado: EditorState, comando: Command) {
 }
 
 describe("ferramentas de formatação", () => {
+  it("não liga a capitular num item de lista", () => {
+    const documento = new DocumentoDaVista()
+    let estado = EditorState.create({ doc: documento.abrir(abrirPar("- Um item da lista.\n").doc) })
+    estado = estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, 5)))
+    expect(estado.doc.resolve(5).parent.textContent).toBe("Um item da lista.")
+    expect(formatarParagrafo("capitular", true)(estado)).toBe(false)
+    expect(estadoFormatacao(estado).paragrafo.capitular).toBeUndefined()
+  })
+
   it("mantém o sublinhado e as propriedades do parágrafo no auxiliar e no .tom", () => {
     const md = "Uma frase inteira.\r\n\r\nOutro bloco.\r\n"
     const original = abrirPar(md)

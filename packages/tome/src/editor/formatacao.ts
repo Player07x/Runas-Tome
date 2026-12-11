@@ -45,7 +45,7 @@ function aceitaAtributo(estado: EditorState, no: Node, pos: number, attr: Atribu
   if (attr !== "capitular") return true
   const local = estado.doc.resolve(pos)
   for (let i = local.depth; i > 0; i--) {
-    if (["nota", "celula", "cabecalho"].includes(local.node(i).type.name)) return false
+    if (["nota", "celula", "cabecalho", "item"].includes(local.node(i).type.name)) return false
   }
   return true
 }
