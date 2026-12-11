@@ -1,6 +1,6 @@
 {
   "name": "@runas/tome",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runas-Tome: editor de documentos e livros direto nas páginas. Pacote que o Runas-Codex e o app Runas-Tome usam.",
   "license": "MIT",
   "author": "João Antonio",

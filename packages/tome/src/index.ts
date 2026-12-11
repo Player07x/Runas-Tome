@@ -8,5 +8,6 @@ export { VERSAO } from "./versao"
 // O núcleo do documento (fase 2): o par .md + auxiliar, o arquivo .tom e a fusão para a sincronização.
 export { abrirPar, salvarPar, idDoAuxiliar, vincularAuxiliar, type Par, type Salvo } from "./nucleo/par"
 export type { Perda } from "./nucleo/auxiliar"
+export { caminhoDoAuxiliar, gravarCapitulo, idDoCaminho, idValido, novoIdDoAuxiliar, PASTA_DOS_AUXILIARES, type CapituloGravado, type OpcoesDeGravacao } from "./nucleo/cofre"
 export { fundirAuxiliares, type Conflito, type Fundido } from "./nucleo/fusao"
 export { caminhoSeguro, escreverTom, lerTom, FORMATO_TOM, LIMITES, MIMETYPE, type CapituloTom, type Limites, type Tom } from "./nucleo/tom"
