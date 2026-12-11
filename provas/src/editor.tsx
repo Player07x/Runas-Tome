@@ -53,7 +53,8 @@ async function medir() {
   view.state.doc.descendants((no, pos) => { if (no.isTextblock && no.content.size > 10) pontos.push(pos + 4) })
   const posicoes = [pontos[3], pontos[Math.floor(pontos.length / 2)], pontos.at(-5)!]
   const etapas = ["comeco", "meio", "fim"]
-  const digitacao: Record<string, ReturnType<typeof resumo> & { estado: ReturnType<typeof resumo>; vista: ReturnType<typeof resumo> }> = {}
+  const cadencia = new URLSearchParams(location.search).has("cadencia")
+  const digitacao: Record<string, ReturnType<typeof resumo> & { estado: ReturnType<typeof resumo>; vista: ReturnType<typeof resumo>; ateProximoQuadro?: ReturnType<typeof resumo>; trabalhoDoEditor?: ReturnType<typeof resumo> }> = {}
   let delta = 0
   for (let i = 0; i < posicoes.length; i++) {
     let pos = posicoes[i] + delta
@@ -61,41 +62,45 @@ async function medir() {
     const selecao = TextSelection.create(view.state.doc, pos)
     view.dispatch(view.state.tr.setSelection(selecao).scrollIntoView())
     await quadro()
-    const medicoes: number[] = [], estado: number[] = [], vista: number[] = []
+    const medicoes: number[] = [], estado: number[] = [], vista: number[] = [], ateProximoQuadro: number[] = [], trabalhoDoEditor: number[] = []
     const aplicar = EditorState.prototype.apply, atualizar = EditorView.prototype.updateState
-    let msEstado = 0, msVista = 0
+    let msEstado = 0, msVista = 0, trabalho = 0
     EditorState.prototype.apply = function(tr) {
       const inicio = performance.now(), r = aplicar.call(this, tr)
       msEstado = performance.now() - inicio
+      trabalho += msEstado
       return r
     }
     EditorView.prototype.updateState = function(estado) {
       const inicio = performance.now()
       atualizar.call(this, estado)
       msVista = performance.now() - inicio
+      trabalho += msVista
     }
     for (let k = 0; k < 60; k++) {
+      trabalho = 0
       const t0 = performance.now()
-      view.dispatch(view.state.tr.insertText(k % 7 === 6 ? " " : "a", pos++))
+      const tr = view.state.tr.insertText(k % 7 === 6 ? " " : "a", pos++)
+      view.dispatch(cadencia ? tr.scrollIntoView() : tr)
       void area.offsetHeight
       medicoes.push(performance.now() - t0)
       estado.push(msEstado)
       vista.push(msVista)
+      if (cadencia) {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        ateProximoQuadro.push(performance.now() - t0)
+        trabalhoDoEditor.push(trabalho)
+      }
     }
     EditorState.prototype.apply = aplicar
     EditorView.prototype.updateState = atualizar
-    digitacao[etapas[i]] = { ...resumo(medicoes), estado: resumo(estado), vista: resumo(vista) }
+    digitacao[etapas[i]] = { ...resumo(medicoes), estado: resumo(estado), vista: resumo(vista),
+      ...(cadencia ? { ateProximoQuadro: resumo(ateProximoQuadro), trabalhoDoEditor: resumo(trabalhoDoEditor) } : {}) }
     delta += 60
     await quadro()
   }
   const alvo = "safiraquartzo300"
   view.dispatch(view.state.tr.insertText(` ${alvo} `, posicoes[2] + delta))
-  const inicio = TextSelection.create(view.state.doc, pontos[0])
-  view.dispatch(view.state.tr.setSelection(inicio).scrollIntoView())
-  await quadro()
-  // A busca começa antes de o navegador poder executar o lote de posições fora da tela.
-  view.dispatch(view.state.tr.insertText("edição que desloca o texto ".repeat(32), inicio.from))
-  const achou = (window as Window & { find?(termo: string): boolean }).find?.(alvo) ?? false
   function estadoDaBusca() {
     const selecao = window.getSelection()
     const faixa = selecao?.rangeCount ? selecao.getRangeAt(0).getBoundingClientRect() : undefined
@@ -104,10 +109,20 @@ async function medir() {
       visivel: !!faixa && faixa.width > 0 && faixa.bottom > 0 && faixa.top < window.innerHeight,
     }
   }
-  const imediato = estadoDaBusca()
-  await quadro()
-  const salto = { achou, imediato, ...estadoDaBusca() }
-  Object.assign(window, { provaEditor: { editor, abrir, paginas, digitacao, salto } })
+  async function testarSalto(edicao: string) {
+    const inicio = TextSelection.create(view.state.doc, pontos[0])
+    view.dispatch(view.state.tr.setSelection(inicio).scrollIntoView())
+    await quadro()
+    view.dispatch(view.state.tr.insertText(edicao, inicio.from))
+    // Procura antes do próximo quadro, inclusive na digitação cuja paginação está pendente.
+    const achou = (window as Window & { find?(termo: string): boolean }).find?.(alvo) ?? false
+    const imediato = estadoDaBusca()
+    await quadro()
+    return { achou, imediato, ...estadoDaBusca() }
+  }
+  const salto = await testarSalto("edição que desloca o texto ".repeat(32))
+  const saltoDigitacao = await testarSalto("a")
+  Object.assign(window, { provaEditor: { editor, abrir, paginas, digitacao, salto, saltoDigitacao } })
 }
 
 await carregar()

@@ -3,7 +3,7 @@ import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection,
 import { baseKeymap } from "prosemirror-commands"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
-import { canJoin } from "prosemirror-transform"
+import { canJoin, ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
 import { ConversorDocumento, modeloManual } from "../paginas/documento"
@@ -21,6 +21,8 @@ type Opcoes = {
   aoEditar?: () => void
 }
 type Leiaute = {
+  doc: Node
+  rolar?: boolean
   indice: IndiceDoDocumento
   composto: Composicao
   geometria: ReturnType<typeof geometria>
@@ -28,6 +30,16 @@ type Leiaute = {
 }
 const chave = new PluginKey<Leiaute>("tome-paginas")
 const REPAGINAR = "repaginar"
+
+function edicaoCurta(tr: Transaction): boolean {
+  const passo = tr.steps[0]
+  if (!(passo instanceof ReplaceStep) || tr.steps.length !== 1 || passo.slice.openStart || passo.slice.openEnd ||
+    passo.slice.size + passo.to - passo.from > 64) return false
+  const conteudo = passo.slice.content
+  if (conteudo.size && (conteudo.childCount !== 1 || !conteudo.firstChild?.isText)) return false
+  const de = tr.before.resolve(passo.from)
+  return de.parent.isTextblock && passo.to <= de.end()
+}
 
 export function modeloEditavel(espaco: number): ModeloPagina {
   if (espaco >= 680) return { ...modeloManual, largura: Math.min(espaco, modeloManual.largura) }
@@ -126,6 +138,7 @@ class Janela {
   private frame = 0
   private lote = 0
   private razaoBusca?: { doc: Node; pos: number; y: number; alinhar?: boolean }
+  private ultimaSelecao?: { doc: Node; pos: number; fim: number }
   private janela: Window
   private evento: Element | null = null
   private topoDaVista = 0
@@ -133,56 +146,54 @@ class Janela {
   private larguraDoPalco?: number
   private alturaDoLivro?: number
 
-  constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>) {
+  constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>, private sincronizarLeiaute: () => void) {
     this.janela = view.dom.ownerDocument.defaultView!
     this.topoDaVista = view.dom.getBoundingClientRect().top
     this.alturaDaVista = this.janela.innerHeight
     this.janela.addEventListener("resize", this.agendar)
     this.janela.addEventListener("scroll", this.agendar, { capture: true, passive: true })
-    view.dom.ownerDocument.addEventListener("selectionchange", this.observarSelecao, true)
+    view.dom.ownerDocument.addEventListener("selectionchange", this.agendar, true)
     this.atualizar()
   }
 
   fechar() {
     this.janela.removeEventListener("resize", this.agendar)
     this.janela.removeEventListener("scroll", this.agendar, true)
-    this.view.dom.ownerDocument.removeEventListener("selectionchange", this.observarSelecao, true)
+    this.view.dom.ownerDocument.removeEventListener("selectionchange", this.agendar, true)
     this.janela.cancelAnimationFrame(this.frame)
     if (this.lote) this.janela.cancelIdleCallback(this.lote)
   }
 
   private agendar = () => {
     if (!this.frame) this.frame = this.janela.requestAnimationFrame(() => {
-      this.frame = 0
-      this.ajustarBusca()
-      this.topoDaVista = this.view.dom.getBoundingClientRect().top
-      this.alturaDaVista = this.janela.innerHeight
-      this.visiveis()
-      this.atualizarFundos(chave.getState(this.view.state)!.geometria)
+      try {
+        this.sincronizarLeiaute()
+        this.ajustarBusca()
+        this.topoDaVista = this.view.dom.getBoundingClientRect().top
+        this.alturaDaVista = this.janela.innerHeight
+        this.visiveis()
+        this.atualizarFundos(chave.getState(this.view.state)!.geometria)
+      } finally { this.frame = 0 }
     })
   }
 
-  private posicaoDaSelecao(aceitarFora = false): { pos: number; y: number; alinhar?: boolean } | undefined {
+  private posicaoDaSelecao(aceitarFora = false): { pos: number; fim: number; y: number; alinhar: boolean } | undefined {
     const s = this.view.dom.ownerDocument.getSelection()
     if (!s?.rangeCount || s.isCollapsed || !s.anchorNode || !s.focusNode ||
       !this.view.dom.contains(s.anchorNode) || !this.view.dom.contains(s.focusNode)) return
-    const pos = Math.min(this.view.posAtDOM(s.anchorNode, s.anchorOffset), this.view.posAtDOM(s.focusNode, s.focusOffset))
+    const de = this.view.posAtDOM(s.anchorNode, s.anchorOffset), ate = this.view.posAtDOM(s.focusNode, s.focusOffset)
     const r = s.getRangeAt(0).getBoundingClientRect()
     const visivel = r.height > 0 && r.bottom >= 0 && r.top < this.janela.innerHeight
-    if (visivel || aceitarFora) return { pos, y: r.top, alinhar: !visivel }
-  }
-
-  private observarSelecao = () => {
-    const alvo = this.posicaoDaSelecao(true)
-    // O Chrome pode selecionar um resultado distante sem rolar o campo editável até ele.
-    if (alvo?.alinhar) {
-      this.razaoBusca = { ...alvo, doc: this.view.state.doc }
-    }
-    this.agendar()
+    if (visivel || aceitarFora) return { pos: Math.min(de, ate), fim: Math.max(de, ate), y: r.top, alinhar: !visivel }
   }
 
   private ajustarBusca() {
-    const alvo = this.razaoBusca ?? (this.pendentes.size ? this.posicaoDaSelecao() : undefined)
+    const selecao = this.posicaoDaSelecao(true)
+    const doc = this.view.state.doc, anterior = this.ultimaSelecao
+    // A seleção de window.find pode existir antes de o Chrome entregar selectionchange.
+    const nova = selecao && (anterior?.doc !== doc || anterior.pos !== selecao.pos || anterior.fim !== selecao.fim)
+    this.ultimaSelecao = selecao && { doc, pos: selecao.pos, fim: selecao.fim }
+    const alvo = this.razaoBusca ?? (selecao && (selecao.alinhar ? nova : this.pendentes.size) ? selecao : undefined)
     this.razaoBusca = undefined
     if (!alvo || "doc" in alvo && alvo.doc !== this.view.state.doc) return
     const antes = this.view.dom.ownerDocument.getSelection()
@@ -263,7 +274,7 @@ class Janela {
 
   posicionarSelecao(pos?: number) {
     const l = chave.getState(this.view.state)!
-    this.porNoCursor(pos ?? this.view.state.selection.head, l)
+    if (l.doc === this.view.state.doc) this.porNoCursor(pos ?? this.view.state.selection.head, l)
   }
 
   observarRolagem = (e: Event) => {
@@ -276,6 +287,7 @@ class Janela {
 
   atualizar() {
     const l = chave.getState(this.view.state)!, g = l.geometria
+    if (l.doc !== this.view.state.doc) { this.agendar(); return }
     if (this.geoAnterior === g) return
     const inicial = !this.geoAnterior
     for (const no of g.mudaram) {
@@ -332,6 +344,7 @@ class Janela {
   private visiveis() {
     if (!this.pendentes.size) return
     const l = chave.getState(this.view.state)!
+    if (l.doc !== this.view.state.doc) return
     // Ler innerHeight depois de mudar as posições força o Chrome a calcular o layout no meio da transação.
     const inicio = -this.topoDaVista - 96, fim = -this.topoDaVista + this.alturaDaVista + 96
     for (const folha of l.geometria.folhas) {
@@ -351,6 +364,7 @@ class Janela {
   private aplicarLote = (prazo: IdleDeadline) => {
     this.lote = 0
     const l = chave.getState(this.view.state)!
+    if (l.doc !== this.view.state.doc) return
     let feitos = 0
     for (const no of this.pendentes) {
       if (feitos >= 64 || feitos && !prazo.didTimeout && prazo.timeRemaining() <= 1) break
@@ -391,7 +405,7 @@ export class EditorPaginado {
       const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo })] }
       const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       const geo = geometria(composto, anterior?.geometria)
-      return { indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
+      return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
     }
     const gruposDOM = new WeakMap<Node, HTMLElement>()
     const plugin = new Plugin<Leiaute>({
@@ -399,9 +413,14 @@ export class EditorPaginado {
       state: {
         init: (_, s) => montar(s.doc),
         apply: (tr, l) => {
-          if (!tr.docChanged && !tr.getMeta(chave)) return l
-          if (this.compondo) return tr.docChanged ? { ...l, decoracoes: l.decoracoes.map(tr.mapping, tr.doc) } : l
-          return montar(tr.doc, l, tr)
+          if (!tr.docChanged && !tr.getMeta(chave)) {
+            return tr.scrolledIntoView && l.doc !== tr.doc && !l.rolar ? { ...l, rolar: true } : l
+          }
+          // O ProseMirror aplica texto e seleção já. As quebras da digitação curta saem juntas antes da pintura.
+          if (tr.docChanged && (this.compondo || edicaoCurta(tr))) {
+            return { ...l, rolar: l.rolar || tr.scrolledIntoView, decoracoes: l.decoracoes.map(tr.mapping, tr.doc) }
+          }
+          return this.compondo ? l : montar(tr.doc, l, tr)
         },
       },
       props: {
@@ -444,13 +463,14 @@ export class EditorPaginado {
           click: (v, e) => e.detail === 1 && this.posicionarCursor(v, e),
         },
         handleKeyDown: (v, e) => this.teclado(v, e),
-        handleScrollToSelection: () => {
+        handleScrollToSelection: v => {
+          if (!this.compondo && chave.getState(v.state)!.doc !== v.state.doc) return true
           this.janela?.posicionarSelecao()
           return false
         },
       },
       view: v => {
-        this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM)
+        this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM, this.sincronizarLeiaute)
         v.dom.ownerDocument.defaultView!.addEventListener("scroll", this.janela.observarRolagem, { capture: true, passive: true })
         return { update: () => this.janela?.atualizar(), destroy: () => {
           v.dom.ownerDocument.defaultView!.removeEventListener("scroll", this.janela!.observarRolagem, true)
@@ -487,6 +507,24 @@ export class EditorPaginado {
     this.fecharResize = () => { ro.disconnect(); fontes?.removeEventListener("loadingdone", mudouFonte); wp.cancelAnimationFrame(this.frame) }
   }
 
+  private sincronizarLeiaute = () => {
+    const { view } = this
+    const l = chave.getState(view.state)!
+    if (this.compondo || l.doc === view.state.doc) return
+    const tr = view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false)
+    const dom = view.dom.ownerDocument.getSelection()
+    if (dom && !dom.isCollapsed && dom.anchorNode && dom.focusNode &&
+      view.dom.contains(dom.anchorNode) && view.dom.contains(dom.focusNode)) {
+      // A busca nativa pode selecionar texto antes de o ProseMirror receber selectionchange.
+      const ancora = view.posAtDOM(dom.anchorNode, dom.anchorOffset)
+      const ponta = view.posAtDOM(dom.focusNode, dom.focusOffset)
+      if (ancora !== tr.selection.anchor || ponta !== tr.selection.head) {
+        tr.setSelection(TextSelection.between(tr.doc.resolve(ancora), tr.doc.resolve(ponta)))
+      }
+    } else if (l.rolar && view.hasFocus()) tr.scrollIntoView()
+    view.dispatch(tr)
+  }
+
   private redimensionar(espaco: number) {
     if (!espaco) return
     const m = modeloEditavel(espaco)
@@ -508,7 +546,10 @@ export class EditorPaginado {
   }
 
   documentoAtual(): Node { return this.documento.projetar(this.view.state.doc).doc }
-  paginas(): number { return chave.getState(this.view.state)!.composto.paginas.length }
+  paginas(): number {
+    this.sincronizarLeiaute()
+    return chave.getState(this.view.state)!.composto.paginas.length
+  }
   fechar() { this.fecharResize(); this.view.destroy() }
 
   private posicionarCursor(view: EditorView, e: MouseEvent) {
@@ -517,6 +558,7 @@ export class EditorPaginado {
     if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo ||
       gesto && (Math.hypot(e.clientX - gesto.x, e.clientY - gesto.y) > 8 || performance.now() - gesto.t > 450)) return false
     if (view.dom.ownerDocument.getSelection()?.type === "Range" && !e.shiftKey) return false
+    this.sincronizarLeiaute()
     const l = chave.getState(view.state)!
     const r = view.dom.getBoundingClientRect()
     const y = e.clientY - r.top
@@ -546,6 +588,7 @@ export class EditorPaginado {
   private teclado(view: EditorView, e: KeyboardEvent): boolean {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) { this.posicaoVertical = null; return false }
     if (e.altKey || e.ctrlKey || e.metaKey || this.compondo) return false
+    this.sincronizarLeiaute()
     const l = chave.getState(view.state)!
     const pos = view.state.doc.resolve(view.state.selection.head)
     const original = this.documento.origem(pos.parent)
@@ -616,6 +659,7 @@ export class EditorPaginado {
     const i = direcao > 0 ? lugares.findIndex(p => p.de >= selecao.to) : lugares.findLastIndex(p => p.ate <= selecao.from)
     const atual = i < 0 ? direcao > 0 ? 0 : lugares.length - 1 : i
     if (selecionar) {
+      this.sincronizarLeiaute()
       const p = lugares[atual]
       view.focus()
       this.janela?.posicionarSelecao(p.de)
