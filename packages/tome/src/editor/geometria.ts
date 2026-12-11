@@ -2,7 +2,7 @@ import { Decoration } from "prosemirror-view"
 import type { Node } from "prosemirror-model"
 import { alturaDaImagem } from "../paginas/compor-texto"
 import { tamanhoDaFonte } from "../paginas/medir"
-import { linhasDaPagina, type ImagemPosta, type LinhaPosta, type Pagina, type Retangulo } from "../paginas/resultado"
+import { linhasDaPagina, type FaixaPosta, type ImagemPosta, type LinhaPosta, type Pagina, type Retangulo } from "../paginas/resultado"
 import type { Peca } from "../paginas/linhas"
 import type { Composicao } from "../paginas/paginar"
 
@@ -114,6 +114,10 @@ function caixaDe(partes: PartePosta[]): Caixa {
   return { topo, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
 }
 
+// O paginador refaz cabeçalho e rodapé a cada composição; iguais, a folha anterior serve.
+const mesmaFaixa = (a: FaixaPosta[], b: FaixaPosta[]) => a === b || a.length === b.length && a.every((f, i) =>
+  f.texto === b[i].texto && f.fonte === b[i].fonte && f.x === b[i].x && f.y === b[i].y && f.alinhamento === b[i].alinhamento)
+
 export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   const antigas = anterior?.folhas ?? []
   const folhas: Folha[] = []
@@ -122,7 +126,8 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   composto.paginas.forEach((pagina, i) => {
     const a = antigas[i]
     if (a?.pagina.bandas === pagina.bandas && a.topo === topo && a.pagina.modelo === pagina.modelo &&
-      a.pagina.rotulo === pagina.rotulo && pagina.cabecalho.length === 0 && pagina.rodape.length === 0) {
+      a.pagina.rotulo === pagina.rotulo && mesmaFaixa(a.pagina.cabecalho, pagina.cabecalho) &&
+      mesmaFaixa(a.pagina.rodape, pagina.rodape)) {
       folhas.push(a)
     } else {
       const folha = montarFolha(pagina, topo)
@@ -171,12 +176,16 @@ function mesmoDesenho(a: Caixa, b: Caixa): boolean {
   })
 }
 
+// Cores do Markdown (`<span style="color:…">`) como o pintor do motor aceita: hexadecimal, nome ou rgb()/hsl().
+// A cor entra num texto de `style`, então só passam esses formatos, sem `;`, `:` nem `url(`.
+const COR = /^(?:#[0-9a-f]{3,8}|[a-z]{3,24}|(?:rgb|rgba|hsl|hsla)\([\d\s.,%/+-]+\))$/i
+
 function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
   const trecho = posta.bloco.trechos[p.trecho]
   const fonte = p.capitular ? posta.bloco.capitular?.fonte ?? trecho.fonte : trecho.fonte
   let resultado = `left:${px(arredondar(p.x))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
   if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
-  if (trecho.cor && /^#[0-9a-f]{3,8}$/i.test(trecho.cor)) resultado += `;color:${trecho.cor}`
+  if (trecho.cor && COR.test(trecho.cor)) resultado += `;color:${trecho.cor}`
   if (trecho.imagem) resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
   return resultado
 }
