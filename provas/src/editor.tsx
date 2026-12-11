@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
-import { EditorState, TextSelection } from "prosemirror-state"
+import { EditorState, Selection, TextSelection } from "prosemirror-state"
 import { TomeApp } from "../../packages/tome/src/index"
 import { EditorView } from "prosemirror-view"
 import { EditorPaginado, modeloEditavel } from "../../packages/tome/src/editor/vista"
+import { estadoFormatacao } from "../../packages/tome/src/editor/formatacao"
 import { lerMarkdown } from "../../packages/tome/src/nucleo/markdown/ler"
 import { carregar } from "./fontes"
 import { montarLivroSintetico } from "./livro-do-motor"
@@ -45,16 +46,19 @@ async function medir() {
   const largura = viewport.clientWidth - 16
   const doc = montarLivroSintetico(modeloEditavel(largura))
   const t = performance.now()
-  const editor = new EditorPaginado(palco, area, folhas, doc, viewport.clientWidth - 16)
+  const editor = new EditorPaginado(palco, area, folhas, doc, viewport.clientWidth - 16, {
+    aoMudarSelecao: estadoFormatacao,
+  })
   void area.offsetHeight
   const abrir = performance.now() - t
   const paginas = editor.paginas()
   const view = editor.view
   const pontos: number[] = []
   view.state.doc.descendants((no, pos) => { if (no.isTextblock && no.content.size > 10) pontos.push(pos + 4) })
-  const posicoes = [pontos[3], pontos[Math.floor(pontos.length / 2)], pontos.at(-5)!]
-  const etapas = ["comeco", "meio", "fim"]
   const cadencia = new URLSearchParams(location.search).has("cadencia")
+  const divisa = Selection.findFrom(view.state.doc.resolve(view.state.doc.firstChild!.nodeSize), -1, true)!.head
+  const posicoes = [pontos[3], ...(cadencia ? [divisa] : []), pontos[Math.floor(pontos.length / 2)], pontos.at(-5)!]
+  const etapas = ["comeco", ...(cadencia ? ["divisa"] : []), "meio", "fim"]
   const digitacao: Record<string, ReturnType<typeof resumo> & { estado: ReturnType<typeof resumo>; vista: ReturnType<typeof resumo>; ateProximoQuadro?: ReturnType<typeof resumo>; trabalhoDoEditor?: ReturnType<typeof resumo> }> = {}
   let delta = 0
   for (let i = 0; i < posicoes.length; i++) {
@@ -91,6 +95,8 @@ async function medir() {
         await new Promise(resolve => requestAnimationFrame(resolve))
         ateProximoQuadro.push(performance.now() - t0)
         trabalhoDoEditor.push(trabalho)
+        // Mesmo ritmo da prova de 0.3.0, sem contar a espera no tempo até o quadro.
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, 90 - (performance.now() - t0))))
       }
     }
     EditorState.prototype.apply = aplicar
@@ -101,7 +107,7 @@ async function medir() {
     await quadro()
   }
   const alvo = "safiraquartzo300"
-  view.dispatch(view.state.tr.insertText(` ${alvo} `, posicoes[2] + delta))
+  view.dispatch(view.state.tr.insertText(` ${alvo} `, posicoes.at(-1)! + delta))
   function estadoDaBusca() {
     const selecao = window.getSelection()
     const faixa = selecao?.rangeCount ? selecao.getRangeAt(0).getBoundingClientRect() : undefined

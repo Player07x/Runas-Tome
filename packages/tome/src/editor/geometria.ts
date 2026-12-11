@@ -186,6 +186,12 @@ function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
   let resultado = `left:${px(arredondar(p.x))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
   if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
   if (trecho.cor && COR.test(trecho.cor)) resultado += `;color:${trecho.cor}`
+  if (trecho.marcas?.length) {
+    const sublinhado = trecho.marcas.includes("sublinhado")
+    const tachado = trecho.marcas.includes("tachado")
+    if (sublinhado || tachado) resultado += ";text-decoration-line:" + (sublinhado && tachado ? "underline line-through" : sublinhado ? "underline" : "line-through")
+    if (trecho.marcas.includes("destaque")) resultado += ";background-color:var(--highlight, light-dark(#ffe586, #655220))"
+  }
   if (trecho.imagem) resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
   return resultado
 }

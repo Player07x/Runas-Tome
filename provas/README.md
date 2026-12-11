@@ -55,3 +55,10 @@ python3 -I scripts/comparar-imagens.py saida/esperado.json 5 saida/tela-5.png sa
 - `paginas.html?local` lê `provas/dados/valknut.json` se houver uma entrada preparada no computador.
   O arquivo tem o título, as seções em Markdown e, quando disponíveis, as opções do modelo e as medidas
   das imagens. O texto e os anexos privados ficam no diretório ignorado.
+
+## Editor paginado (Fase 4)
+
+- `editor.html` abre o editor, com um documento sintético para verificar as ferramentas sem usar livros do cofre.
+- `editor.html?medicao&cadencia` usa o livro sintético de 300 páginas e mede 60 edições por posição,
+  uma a cada 90 ms, no início, na divisa do primeiro grupo, no meio e no fim. A saída
+  `window.provaEditor.digitacao` traz o p95 síncrono e o p95 até o próximo quadro.

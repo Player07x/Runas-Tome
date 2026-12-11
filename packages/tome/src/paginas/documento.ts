@@ -53,6 +53,11 @@ const atributo = (n: Node, nome: string): unknown => n.attrs[nome]
 const cadeia = (v: unknown): string => typeof v === "string" ? v : ""
 const positivo = (v: unknown): number | undefined => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined
 const deQuebra = (v: unknown): Bloco["quebraAntes"] => v === "pagina" || v === "coluna" || v === "direita" ? v : null
+function medidaDeParagrafo(no: Node, nome: string, min: number, max: number): number | undefined {
+  const medida = atributo(no, nome)
+  return typeof medida === "number" && medida >= min && medida <= max ? medida : undefined
+}
+
 function alinhar(v: unknown): Alinhamento | undefined {
   if (v === "esquerda" || v === "centro" || v === "direita" || v === "justificado") return v
 }
@@ -290,9 +295,12 @@ export class ConversorDocumento {
       no.type === nos.matematica_bloco ? cadeia(atributo(no, "tex")) : null
     const tamanho = pt(nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 :
       c.subtipo === "cabecalho" || codigo ? 8 : c.subtipo === "celula" || c.subtipo === "nota" ? 9 : this.estilo.corpoPt)
-    const lh = tamanho * (nivel === 1 ? 1.15 : this.estilo.entrelinha)
+    const lh = tamanho * (medidaDeParagrafo(no, "entrelinha", 1, 3) ?? (nivel === 1 ? 1.15 : this.estilo.entrelinha))
+    const recuo = medidaDeParagrafo(no, "recuo", 0, 30)
+    const espacoAntes = medidaDeParagrafo(no, "espacoAntes", 0, 48)
+    const espacoDepois = medidaDeParagrafo(no, "espacoDepois", 0, 48)
     const familia = nivel ? this.estilo.fonteTitulo : codigo ? "monospace" : this.estilo.fonteCorpo
-    const alinhamento = c.alinhamento ?? alinhar(atributo(no, "alinhamento")) ??
+    const alinhamento = alinhar(atributo(no, "alinhamento")) ?? c.alinhamento ??
       (nivel || codigo || literal !== null || c.subtipo ? "esquerda" : this.estilo.alinhamento)
     const fonte = `${nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400} ${tamanho}px ${familia}`
     const trechos: Trecho[] = []
@@ -358,9 +366,9 @@ export class ConversorDocumento {
       estilo: {
         entrelinha: lh, esquerda: c.esquerda, direita: c.direita, alinhamento,
         hifenizar: alinhamento === "justificado" && this.estilo.hifenizar && !codigo,
-        antes: nivel === 2 ? mm(5) : 0,
-        depois: nivel === 1 ? mm(6) : nivel === 2 ? mm(3) : c.subtipo ? 0 : lh * this.estilo.espacamentoLinhas,
-        recuo: !c.subtipo && !c.marcador && !nivel && !codigo && !c.inicial ? tamanho * this.estilo.recuoEm : 0,
+        antes: espacoAntes === undefined ? (nivel === 2 ? mm(5) : 0) : pt(espacoAntes),
+        depois: espacoDepois === undefined ? (nivel === 1 ? mm(6) : nivel === 2 ? mm(3) : c.subtipo ? 0 : lh * this.estilo.espacamentoLinhas) : pt(espacoDepois),
+        recuo: recuo === undefined ? (!c.subtipo && !c.marcador && !nivel && !codigo && !c.inicial ? tamanho * this.estilo.recuoEm : 0) : mm(recuo),
         viuvas: 3, orfas: 3, manterJunto: !!nivel, manterComProximo: !!nivel || c.subtipo === "caixa",
       },
     }

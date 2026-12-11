@@ -1,4 +1,4 @@
-import type { Node } from "prosemirror-model"
+import { Mark, type Node } from "prosemirror-model"
 import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
 import { baseKeymap } from "prosemirror-commands"
 import { history, redo, undo } from "prosemirror-history"
@@ -11,14 +11,17 @@ import { medidorCanvas, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
+import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
+import { alternarMarca, MARCAS } from "./formatacao"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
   resolverImagem?: (src: string) => RecursoImagem | undefined
-  abrirBusca?: () => void
+  abrirBusca?: (substituir?: boolean) => void
+  aoMudarSelecao?: (estado: EditorState) => void
   aoEditar?: () => void
 }
 type Leiaute = {
@@ -46,6 +49,15 @@ export function modeloEditavel(espaco: number): ModeloPagina {
   if (espaco >= 680) return { ...modeloManual, largura: Math.min(espaco, modeloManual.largura) }
   const largura = Math.max(240, espaco)
   return { ...modeloManual, largura, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
+}
+
+function mudouFormatacao(antes: EditorState, depois: EditorState) {
+  const a = antes.selection, b = depois.selection
+  if (a.empty !== b.empty) return true
+  if (!b.empty) return !a.eq(b) || antes.doc !== depois.doc
+  const x = a.$from, y = b.$from
+  return x.start() !== y.start() || x.depth !== y.depth || !x.parent.sameMarkup(y.parent) ||
+    !Mark.sameSet(antes.storedMarks ?? x.marks(), depois.storedMarks ?? y.marks())
 }
 
 function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
@@ -581,7 +593,9 @@ export class EditorPaginado {
         new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
+          ...Object.fromEntries(MARCAS.map(({ nome, atalho }) => [atalho, alternarMarca(nome)])),
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
+          "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
@@ -592,7 +606,10 @@ export class EditorPaginado {
     const agente = editor.ownerDocument.defaultView?.navigator.userAgent ?? ""
     const Construtor = /Android/.test(agente) && /Chrome\//.test(agente) ? VistaComGrupoAtivo : EditorView
     this.view = new Construtor({ mount: editor }, { state, dispatchTransaction: tr => {
-      this.view.updateState(this.view.state.apply(tr))
+      const antes = this.view.state
+      const depois = antes.apply(tr)
+      this.view.updateState(depois)
+      if (opcoes.aoMudarSelecao && mudouFormatacao(antes, depois)) opcoes.aoMudarSelecao(depois)
       if (tr.docChanged) opcoes.aoEditar?.()
     } })
     if (this.view instanceof VistaComGrupoAtivo) this.view.prepararGrupo()
@@ -743,30 +760,36 @@ export class EditorPaginado {
     return true
   }
 
-  buscar(termo: string, direcao: 1 | -1, selecionar = true): ResultadoBusca {
-    const literal = termo.trim()
-    if (!literal) return { total: 0, atual: 0 }
-    const padrao = new RegExp(literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
-    const lugares: { de: number; ate: number }[] = []
+  buscar(termo: string, direcao: 1 | -1, selecionar = true, opcoes?: OpcoesBusca): ResultadoBusca {
     const view = this.view
-    view.state.doc.descendants((no, pos) => {
-      if (!no.isTextblock) return
-      let texto = ""
-      no.forEach(n => { texto += n.isText ? n.text! : "\ufffc" })
-      for (const achou of texto.matchAll(padrao)) lugares.push({ de: pos + 1 + achou.index, ate: pos + 1 + achou.index + achou[0].length })
-      return false
-    })
-    if (!lugares.length) return { total: 0, atual: 0 }
+    const lugares = localizar(view.state.doc, termo, opcoes)
+    if (!lugares.length || !selecionar) return { total: lugares.length, atual: 0 }
+    this.sincronizarLeiaute()
     const selecao = view.state.selection
     const i = direcao > 0 ? lugares.findIndex(p => p.de >= selecao.to) : lugares.findLastIndex(p => p.ate <= selecao.from)
     const atual = i < 0 ? direcao > 0 ? 0 : lugares.length - 1 : i
-    if (selecionar) {
-      this.sincronizarLeiaute()
-      const p = lugares[atual]
-      view.focus()
-      this.janela?.posicionarSelecao(p.de)
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.de, p.ate)).scrollIntoView())
+    const p = lugares[atual]
+    view.focus()
+    this.janela?.posicionarSelecao(p.de)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.de, p.ate)).scrollIntoView())
+    return { total: lugares.length, atual: atual + 1 }
+  }
+
+  substituir(termo: string, texto: string, todas: boolean, opcoes?: OpcoesBusca) {
+    const view = this.view
+    this.sincronizarLeiaute()
+    const estado = view.state
+    const { from, to } = estado.selection
+    const lugares = localizar(estado.doc, termo, opcoes)
+    if (!lugares.length) return { substituidas: 0, resultado: { total: 0, atual: 0 } }
+    const atual = lugares.find(p => p.de === from && p.ate === to) ?? lugares.find(p => p.de >= from) ?? lugares[0]
+    const alvo = todas ? lugares : [atual]
+    const tr = substituirOcorrencias(estado, alvo, texto)
+    if (tr.docChanged) {
+      if (!todas) tr.setSelection(TextSelection.create(tr.doc, atual.de + texto.length))
+      view.dispatch(tr)
     }
-    return { total: lugares.length, atual: selecionar ? atual + 1 : 0 }
+    const resultado = this.buscar(termo, 1, !todas, opcoes)
+    return { substituidas: alvo.filter(p => p.texto !== texto).length, resultado }
   }
 }

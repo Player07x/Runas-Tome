@@ -10,8 +10,11 @@
 import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model"
 
 /** Atributos de bloco que só o auxiliar guarda, comuns a parágrafos e títulos. */
-const ATTRS_BLOCO_AUX = { estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null } }
-const AUX_BLOCO = ["estilo", "alinhamento", "quebraAntes"]
+const ATTRS_BLOCO_AUX = {
+  estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null },
+  recuo: { default: null }, entrelinha: { default: null }, espacoAntes: { default: null }, espacoDepois: { default: null },
+}
+const AUX_BLOCO = Object.keys(ATTRS_BLOCO_AUX)
 
 /** `id` liga o bloco ao auxiliar; `ancora` é o `^id` do Obsidian no fim do bloco, que fica no `.md`. */
 const ID = { id: { default: null }, ancora: { default: null } }
