@@ -15,7 +15,8 @@ export function aplicarEstiloParagrafo(id: string): Command {
       const p = estado.doc.resolve(pos)
       if (no.type !== tipo && !p.parent.canReplaceWith(p.index(), p.index() + 1, tipo)) return
       aplicavel = true
-      const estilo = id === "normal" ? null : id
+      // Título N vem do nível do Markdown; guardado no auxiliar, ficaria errado se o nível mudasse no Obsidian.
+      const estilo = id === "normal" || nivel ? null : id
       if (no.type === tipo && no.attrs.estilo === estilo && (!nivel || no.attrs.nivel === Number(nivel[1]))) return
       tr.setNodeMarkup(pos, tipo, { ...no.attrs, estilo, ...(nivel ? { nivel: Number(nivel[1]) } : {}) })
     })

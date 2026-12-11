@@ -210,6 +210,29 @@ describe("Recomposição", () => {
     expect(novo.reaproveitadas).toBeGreaterThan(70)
   })
 
+  it("reaproveita as faixas das páginas enquanto livro, capítulo e total de páginas são iguais", () => {
+    const m: Partial<ModeloPagina> = {
+      cabecalho: { impar: { direita: "{livro} {capitulo}" }, par: { esquerda: "{livro} {capitulo}" } },
+      rodape: { impar: { direita: "{pagina} de {paginas}" }, par: { esquerda: "{pagina} de {paginas}" } },
+    }
+    const blocos = [texto("Capítulo", {}, { titulo: { nivel: 1 } }), ...Array.from({ length: 12 }, () => texto(linha(5)))]
+    const s = secao(blocos, m, { semCabecalhoNaPrimeira: false })
+    const paginador = new Paginador(fixo, null)
+    const inicial = paginador.compor({ titulo: "Livro", secoes: [s] })
+    const editados = [...blocos]
+    editados[1] = texto("a\nb\nc\nd\nz")
+    const livro = { titulo: "Livro", secoes: [{ ...s, blocos: editados }] }
+    const editado = paginador.recompor(livro, inicial)
+    expect(editado.paginas.at(-1)).toBe(inicial.paginas.at(-1))
+    const renomeado = paginador.recompor({ ...livro, titulo: "Outro livro" }, editado)
+    expect(renomeado.paginas.at(-1)?.cabecalho[0].texto).toBe("Outro livro Capítulo")
+    editados[0] = texto("Outro", {}, { titulo: { nivel: 1 } })
+    const capitulo = paginador.recompor({ ...livro, secoes: [{ ...s, blocos: [...editados] }] }, editado)
+    expect(capitulo.paginas.at(-1)?.cabecalho[0].texto).toBe("Livro Outro")
+    const maior = paginador.recompor({ ...livro, secoes: [{ ...s, blocos: [...blocos, texto(linha(5))] }] }, inicial)
+    expect(maior.paginas[1].rodape[0].texto).toBe(`2 de ${inicial.paginas.length + 1}`)
+  })
+
   it("coincide com a composição completa após 300 edições repetíveis", () => {
     let estado = 58214
     const sortear = (n: number) => { estado = (Math.imul(1664525, estado) + 1013904223) >>> 0; return estado % n }

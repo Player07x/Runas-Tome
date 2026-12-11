@@ -10,7 +10,7 @@ export const VAO = 16
 type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta }
 type Folha = { pagina: Pagina; topo: number; base: number; partes: Map<Node, Parte>; fundo: string }
 type PartePosta = Parte & { folha: Folha }
-export type Caixa = { topo: number; altura: number; partes: PartePosta[] }
+export type Caixa = { topo: number; esquerda: number; altura: number; partes: PartePosta[] }
 type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; redesenhar: Set<Node>; altura: number }
 const PARTES_DO_INDICE = 64
 
@@ -99,19 +99,21 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
 }
 
 function caixaDe(partes: PartePosta[]): Caixa {
-  let topo = Infinity, fim = 0
+  let topo = Infinity, esquerda = Infinity, fim = 0
   for (const parte of partes) {
     const base = parte.folha.topo
     for (const linha of parte.linhas) {
       topo = Math.min(topo, base + linha.y)
+      esquerda = Math.min(esquerda, linha.linha.x)
       fim = Math.max(fim, base + linha.y + alturaPosta(linha))
     }
     if (parte.objeto) {
       topo = Math.min(topo, base + parte.objeto.y)
+      esquerda = Math.min(esquerda, parte.objeto.x)
       fim = Math.max(fim, base + parte.objeto.y + parte.objeto.altura)
     }
   }
-  return { topo, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
+  return { topo, esquerda, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
 }
 
 // O paginador refaz cabeçalho e rodapé a cada composição; iguais, a folha anterior serve.
@@ -125,9 +127,9 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   let topo = 0
   composto.paginas.forEach((pagina, i) => {
     const a = antigas[i]
-    if (a?.pagina.bandas === pagina.bandas && a.topo === topo && a.pagina.modelo === pagina.modelo &&
+    if (a?.topo === topo && (a.pagina === pagina || a.pagina.bandas === pagina.bandas && a.pagina.modelo === pagina.modelo &&
       a.pagina.rotulo === pagina.rotulo && mesmaFaixa(a.pagina.cabecalho, pagina.cabecalho) &&
-      mesmaFaixa(a.pagina.rodape, pagina.rodape)) {
+      mesmaFaixa(a.pagina.rodape, pagina.rodape))) {
       folhas.push(a)
     } else {
       const folha = montarFolha(pagina, topo)
@@ -150,7 +152,7 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
     const caixa = partes.length ? caixaDe(partes) : undefined
     const mudouDesenho = caixa && antiga ? !mesmoDesenho(caixa, antiga) : caixa !== antiga
     if (mudouDesenho) redesenhar.add(no)
-    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.altura !== antiga?.altura) mudaram.add(no)
+    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.esquerda !== antiga?.esquerda || caixa?.altura !== antiga?.altura) mudaram.add(no)
     return caixa
   })
   return { folhas, caixas, mudaram, redesenhar, altura: topo }
@@ -158,19 +160,22 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
 
 function mesmoDesenho(a: Caixa, b: Caixa): boolean {
   if (a.partes.length !== b.partes.length) return false
+  // Um bloco que muda de coluna pode manter as mesmas decorações, relativas à sua origem.
+  const mesmaAbscissa = a.esquerda === b.esquerda
   return a.partes.every((p, i) => {
     const q = b.partes[i]
     const y1 = p.folha.topo - a.topo, y2 = q.folha.topo - b.topo
     if (p.imagem || q.imagem) {
-      if (!p.imagem || !q.imagem || p.imagem.x !== q.imagem.x ||
+      if (!p.imagem || !q.imagem || p.imagem.x - a.esquerda !== q.imagem.x - b.esquerda ||
         p.imagem.y + y1 !== q.imagem.y + y2 || p.imagem.largura !== q.imagem.largura || p.imagem.altura !== q.imagem.altura) return false
     }
     return p.linhas.length === q.linhas.length && p.linhas.every((l, k) => {
       const m = q.linhas[k], x = l.linha, y = m.linha
       return l.bloco === m.bloco && l.y + y1 === m.y + y2 && l.altura === m.altura &&
-        (x === y || x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
+        (x === y && mesmaAbscissa || x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
           const q = y.pecas[j]
-          return p.de === q.de && p.ate === q.ate && p.x === q.x && p.largura === q.largura && p.hifen === q.hifen
+          const mesmoX = mesmaAbscissa ? p.x === q.x : arredondar(p.x - a.esquerda) === arredondar(q.x - b.esquerda)
+          return p.de === q.de && p.ate === q.ate && mesmoX && p.largura === q.largura && p.hifen === q.hifen
         }))
     })
   })
@@ -180,10 +185,10 @@ function mesmoDesenho(a: Caixa, b: Caixa): boolean {
 // A cor entra num texto de `style`, então só passam esses formatos, sem `;`, `:` nem `url(`.
 const COR = /^(?:#[0-9a-f]{3,8}|[a-z]{3,24}|(?:rgb|rgba|hsl|hsla)\([\d\s.,%/+-]+\))$/i
 
-function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
+function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number, origemX = 0): string {
   const trecho = posta.bloco.trechos[p.trecho]
   const fonte = p.capitular ? posta.bloco.capitular?.fonte ?? trecho.fonte : trecho.fonte
-  let resultado = `left:${px(arredondar(p.x))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
+  let resultado = `left:${px(arredondar(p.x - origemX))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
   if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
   if (trecho.cor && COR.test(trecho.cor)) resultado += `;color:${trecho.cor}`
   if (trecho.marcas?.length) {
@@ -213,7 +218,7 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
         const inicio = pos + 1 + de, fim = pos + 1 + ate
         const attr = {
           class: peca.hifen ? "tome-peca tome-hifen" : "tome-peca",
-          style: estiloDaPeca(posta, peca, parte.folha.topo + posta.y - caixa.topo),
+          style: estiloDaPeca(posta, peca, parte.folha.topo + posta.y - caixa.topo, caixa.esquerda),
         }
         // Marcas de texto e átomos usam posições da mesma linha. Um átomo deve manter o seu próprio nó DOM.
         const filho = bloco.trechos[peca.trecho].rotulo !== undefined || bloco.trechos[peca.trecho].imagem ||
@@ -226,7 +231,7 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
     if (parte.imagem && no.firstChild) {
       const img = parte.imagem
       const attr = {
-        class: "tome-peca", style: `left:${px(img.x)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
+        class: "tome-peca", style: `left:${px(img.x - caixa.esquerda)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
       }
       resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, attr, especificacao("no", attr)))
     }

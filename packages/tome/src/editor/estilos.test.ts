@@ -54,8 +54,21 @@ describe("estilos e tema do documento", () => {
     const e = EditorState.create({ doc: vista.abrir(par.doc) })
     const titulo = fazer(e, aplicarEstiloParagrafo("titulo-4"))
     expect(salvarPar(vista.projetar(titulo.doc).doc, par.fonte, par.aux).md).toMatch(/^#### Um rótulo\./)
+    // O nível fica só no Markdown: se mudar no Obsidian, o estilo acompanha.
+    expect(vista.projetar(titulo.doc).doc.firstChild?.attrs.estilo).toBeNull()
     const normal = fazer(titulo, aplicarEstiloParagrafo("normal"))
     expect(vista.projetar(normal.doc).doc.firstChild?.type.name).toBe("paragrafo")
+  })
+
+  it("não traz de volta do auxiliar anterior um tema desfeito depois de salvar", () => {
+    const par = abrirPar("Texto.\n"), vista = new DocumentoDaVista()
+    const inicial = EditorState.create({ doc: vista.abrir(par.doc), plugins: [history()] })
+    const comTema = fazer(inicial, trocarTema({ papel: "#ffeedd" }))
+    const primeiro = salvarPar(vista.projetar(comTema.doc).doc, par.fonte, par.aux)
+    const salvo = abrirPar(primeiro.md, primeiro.aux)
+    const desfeito = fazer(comTema, undo)
+    const segundo = salvarPar(vista.projetar(desfeito.doc).doc, salvo.fonte, salvo.aux)
+    expect(abrirPar(segundo.md, segundo.aux).doc.attrs.tomeEstilos).toBeNull()
   })
 
   it("preserva a regra dos gêmeos com estilos diferentes ao reancorar", () => {

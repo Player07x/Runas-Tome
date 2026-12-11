@@ -248,6 +248,8 @@ class Janela {
   private geoAnterior?: Leiaute["geometria"]
   private fundosGeo?: Leiaute["geometria"]
   private frame = 0
+  private canalRepaginacao = new MessageChannel()
+  private repaginacaoAgendada = false
   private lote = 0
   private razaoBusca?: { doc: Node; pos: number; y: number; alinhar?: boolean }
   private ultimaSelecao?: { doc: Node; pos: number; fim: number }
@@ -260,6 +262,11 @@ class Janela {
 
   constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>, private sincronizarLeiaute: () => void) {
     this.janela = view.dom.ownerDocument.defaultView!
+    this.canalRepaginacao.port1.onmessage = () => {
+      if (!this.repaginacaoAgendada) return
+      this.repaginacaoAgendada = false
+      this.sincronizarLeiaute()
+    }
     this.topoDaVista = view.dom.getBoundingClientRect().top
     this.alturaDaVista = this.janela.innerHeight
     this.janela.addEventListener("resize", this.agendar)
@@ -273,12 +280,15 @@ class Janela {
     this.janela.removeEventListener("scroll", this.agendar, true)
     this.view.dom.ownerDocument.removeEventListener("selectionchange", this.agendar, true)
     this.janela.cancelAnimationFrame(this.frame)
+    this.canalRepaginacao.port1.close()
+    this.canalRepaginacao.port2.close()
     if (this.lote) this.janela.cancelIdleCallback(this.lote)
   }
 
   private agendar = () => {
     if (!this.frame) this.frame = this.janela.requestAnimationFrame(() => {
       try {
+        this.repaginacaoAgendada = false
         this.sincronizarLeiaute()
         this.ajustarBusca()
         this.topoDaVista = this.view.dom.getBoundingClientRect().top
@@ -287,6 +297,15 @@ class Janela {
         this.atualizarFundos(chave.getState(this.view.state)!.geometria)
       } finally { this.frame = 0 }
     })
+  }
+
+  private agendarRepaginacao() {
+    if (!this.repaginacaoAgendada && !this.view.composing) {
+      // A digitação já está no DOM. Usa o intervalo até o quadro para repaginar antes da pintura.
+      this.repaginacaoAgendada = true
+      this.canalRepaginacao.port2.postMessage(null)
+    }
+    this.agendar()
   }
 
   private posicaoDaSelecao(aceitarFora = false): { pos: number; fim: number; y: number; alinhar: boolean } | undefined {
@@ -335,11 +354,13 @@ class Janela {
     if (caixa) {
       if (!colocada) el.dataset.tomePosto = ""
       if (colocada?.topo !== caixa.topo) el.style.top = `calc(${caixa.topo}px - var(--tome-topo-grupo, 0px))`
+      if (colocada?.esquerda !== caixa.esquerda) el.style.left = `${caixa.esquerda}px`
       if (colocada?.altura !== caixa.altura) el.style.height = `${caixa.altura}px`
       this.colocadas.set(el, caixa)
     } else {
       delete el.dataset.tomePosto
       el.style.top = ""
+      el.style.left = ""
       el.style.height = ""
       this.colocadas.delete(el)
     }
@@ -399,7 +420,7 @@ class Janela {
 
   atualizar() {
     const l = chave.getState(this.view.state)!, g = l.geometria
-    if (l.doc !== this.view.state.doc) { this.agendar(); return }
+    if (l.doc !== this.view.state.doc) { this.agendarRepaginacao(); return }
     if (this.geoAnterior === g) return
     const inicial = !this.geoAnterior
     for (const no of g.mudaram) {
@@ -787,11 +808,13 @@ export class EditorPaginado {
     const { from, to } = estado.selection
     const lugares = localizar(estado.doc, termo, opcoes)
     if (!lugares.length) return { substituidas: 0, resultado: { total: 0, atual: 0 } }
-    const atual = lugares.find(p => p.de === from && p.ate === to) ?? lugares.find(p => p.de >= from) ?? lugares[0]
-    const alvo = todas ? lugares : [atual]
+    const atual = lugares.find(p => p.de === from && p.ate === to)
+    // Como no Word: sem uma ocorrência selecionada, "Substituir" só mostra a próxima, sem trocar texto que ninguém viu.
+    if (!todas && !atual) return { substituidas: 0, resultado: this.buscar(termo, 1, true, opcoes) }
+    const alvo = todas ? lugares : [atual!]
     const tr = substituirOcorrencias(estado, alvo, texto)
     if (tr.docChanged) {
-      if (!todas) tr.setSelection(TextSelection.create(tr.doc, atual.de + texto.length))
+      if (!todas) tr.setSelection(TextSelection.create(tr.doc, atual!.de + texto.length))
       view.dispatch(tr)
     }
     const resultado = this.buscar(termo, 1, !todas, opcoes)

@@ -15,7 +15,8 @@
   container: tome / inline-size;
 }
 .runas-tome[data-tome-anfitriao="sozinho"] { color-scheme: light dark; }
-.runas-tome .tome-faixa,
+/* Só a faixa de ferramentas: `pintar.ts` usa `.tome-faixa` nos cabeçalhos e marcadores das páginas. */
+.runas-tome > .tome-faixa,
 .runas-tome .tome-busca {
   min-width: 0;
   color: var(--tome-texto);

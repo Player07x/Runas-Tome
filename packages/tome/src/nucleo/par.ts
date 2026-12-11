@@ -157,7 +157,9 @@ export function salvarPar(doc: Node, fonte?: Fonte, anterior?: Auxiliar): Salvo 
   })
   const { formato: _f, md: _m, blocos: _b, ...extra } = anterior ?? ({} as Partial<Auxiliar>)
   const aux: Auxiliar = { ...extra, formato: FORMATO, md: hash(md), blocos }
+  // Sem estilos no documento (por exemplo, depois de desfazer), os do auxiliar anterior não podem voltar.
   if (doc.attrs.tomeEstilos) aux.tomeEstilos = lerEstilos(doc.attrs.tomeEstilos)
+  else delete aux.tomeEstilos
   return { md, aux: escreverAuxiliar(aux), doc: aplicarEstilos(aplicarAuxiliar(relido.doc, blocos), aux), fonte: relido.fonte }
 }
 
