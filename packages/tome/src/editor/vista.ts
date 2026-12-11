@@ -125,6 +125,92 @@ class GrupoVista implements NodeView {
   destroy() { this.elementos.delete(this.no) }
 }
 
+// O Chrome Android reconstrói a árvore do campo editável ao atualizar texto ou seleção.
+class VistaComGrupoAtivo extends EditorView {
+  private grupoAtivo?: HTMLElement
+  private pronto = false
+  private usandoCampoInteiro = true
+
+  prepararGrupo() {
+    this.pronto = true
+    this.ativarCampo(this.state, false)
+  }
+
+  override hasFocus() {
+    return this.usandoCampoInteiro ? super.hasFocus() : !!this.grupoAtivo && this.root.activeElement === this.grupoAtivo
+  }
+
+  private campoInteiro(estado: EditorState) {
+    const { $anchor, $head } = estado.selection
+    const doc = estado.doc
+    if (doc.childCount < 16 || !$anchor.depth || !$head.depth || $anchor.index(0) !== $head.index(0)) return true
+    // Na divisa, o campo abrange os dois lados para o navegador poder estender a seleção.
+    const i = $head.index(0)
+    const de = i ? Selection.findFrom(doc.resolve($head.before(1)), 1, true)?.head : undefined
+    const ate = i + 1 < doc.childCount ? Selection.findFrom(doc.resolve($head.after(1)), -1, true)?.head : undefined
+    return de !== undefined && $head.pos - de <= 2 || ate !== undefined && ate - $head.pos <= 2
+  }
+
+  private ativarCampo(estado: EditorState, focar: boolean) {
+    if (!this.pronto) return
+    const inteiro = this.campoInteiro(estado)
+    const cursor = estado.selection.$head
+    const grupo = inteiro ? undefined : this.nodeDOM(cursor.before(1))
+    if (!inteiro && !(grupo instanceof HTMLElement)) return
+    if (grupo !== this.grupoAtivo) {
+      const antigo = this.grupoAtivo
+      if (antigo) {
+        antigo.removeAttribute("contenteditable")
+        antigo.removeAttribute("role")
+        antigo.removeAttribute("aria-label")
+        antigo.removeAttribute("aria-multiline")
+        antigo.removeAttribute("tabindex")
+      }
+      if (grupo instanceof HTMLElement) {
+        grupo.contentEditable = "true"
+        grupo.setAttribute("role", "textbox")
+        grupo.setAttribute("aria-label", "Trecho do documento paginado")
+        grupo.setAttribute("aria-multiline", "true")
+        grupo.tabIndex = 0
+      }
+      this.grupoAtivo = grupo instanceof HTMLElement ? grupo : undefined
+    }
+    if (inteiro !== this.usandoCampoInteiro) {
+      this.usandoCampoInteiro = inteiro
+      this.dom.contentEditable = String(inteiro)
+      this.dom.setAttribute("role", inteiro ? "textbox" : "group")
+      if (inteiro) this.dom.setAttribute("aria-multiline", "true")
+      else this.dom.removeAttribute("aria-multiline")
+    }
+    const campo = this.grupoAtivo ?? this.dom
+    if (focar && this.root.activeElement !== campo) {
+      campo.focus({ preventScroll: true })
+      return true
+    }
+    return false
+  }
+
+  private sincronizarSelecao() {
+    const { anchor, head } = this.state.selection
+    const de = this.domAtPos(anchor, 1), ate = anchor === head ? de : this.domAtPos(head, -1)
+    this.dom.ownerDocument.getSelection()?.setBaseAndExtent(de.node, de.offset, ate.node, ate.offset)
+  }
+
+  override focus() {
+    this.ativarCampo(this.state, true)
+    if (this.usandoCampoInteiro) super.focus()
+    else this.sincronizarSelecao()
+  }
+
+  override updateState(estado: EditorState) {
+    const focada = this.hasFocus() && !this.composing
+    const mesmoDocumento = estado.doc === this.state.doc
+    const novoFoco = focada && mesmoDocumento && this.ativarCampo(estado, true)
+    super.updateState(estado)
+    if (focada && (mesmoDocumento ? novoFoco : this.ativarCampo(estado, true))) this.sincronizarSelecao()
+  }
+}
+
 class Janela {
   private fundos: HTMLElement[] = []
   private colocadas = new WeakMap<HTMLElement, Caixa>()
@@ -490,10 +576,13 @@ export class EditorPaginado {
         keymap(baseKeymap),
       ],
     })
-    this.view = new EditorView({ mount: editor }, { state, dispatchTransaction: tr => {
+    const agente = editor.ownerDocument.defaultView?.navigator.userAgent ?? ""
+    const Construtor = /Android/.test(agente) && /Chrome\//.test(agente) ? VistaComGrupoAtivo : EditorView
+    this.view = new Construtor({ mount: editor }, { state, dispatchTransaction: tr => {
       this.view.updateState(this.view.state.apply(tr))
       if (tr.docChanged) opcoes.aoEditar?.()
     } })
+    if (this.view instanceof VistaComGrupoAtivo) this.view.prepararGrupo()
     const wp = palco.ownerDocument.defaultView!
     const ro = new wp.ResizeObserver(([entrada]) => this.redimensionar(Math.floor(entrada.contentRect.width)))
     ro.observe(palco.parentElement!)
