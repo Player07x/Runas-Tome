@@ -3,7 +3,7 @@ import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection,
 import { baseKeymap } from "prosemirror-commands"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
-import { canJoin, ReplaceStep } from "prosemirror-transform"
+import { ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
 import { ConversorDocumento, modeloManual } from "../paginas/documento"
@@ -11,6 +11,7 @@ import { medidorCanvas, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
+import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -83,23 +84,6 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
 }
 
 /** Os limites dos grupos são da vista. A junção nos dois níveis mantém os comandos do editor nesses limites. */
-function juntarNaDivisa(dir: -1 | 1): Command {
-  return (estado, dispatch) => {
-    const cursor = estado.selection instanceof TextSelection ? estado.selection.$cursor : null
-    if (!cursor || cursor.depth !== 2 || cursor.node(1).type !== esquemaDoEditor.nodes.grupo) return false
-    const grupo = cursor.node(1), antes = dir < 0
-    const noLimite = antes ? cursor.parentOffset === 0 && cursor.index(1) === 0 :
-      cursor.parentOffset === cursor.parent.content.size && cursor.index(1) === grupo.childCount - 1
-    if (!noLimite) return false
-    const pos = antes ? cursor.before(1) : cursor.after(1)
-    const limite = estado.doc.resolve(pos)
-    const esquerda = limite.nodeBefore?.lastChild, direita = limite.nodeAfter?.firstChild
-    if (!esquerda?.isTextblock || !direita?.isTextblock || !esquerda.canAppend(direita) || !canJoin(estado.doc, pos)) return false
-    dispatch?.(estado.tr.join(pos, 2).scrollIntoView())
-    return true
-  }
-}
-
 // Com o campo limitado ao grupo do cursor, o navegador não passa a seta para o grupo vizinho: o editor passa.
 function atravessarDivisa(dir: -1 | 1, estender: boolean): Command {
   return (estado, dispatch, view) => {
@@ -595,6 +579,7 @@ export class EditorPaginado {
       doc: this.documento.abrir(doc),
       plugins: [
         history(), plugin,
+        new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
