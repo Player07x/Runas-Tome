@@ -181,7 +181,9 @@ function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
   return resultado
 }
 
-const ESPECIFICACAO = { tome: true, inclusiveEnd: true }
+// A chave diz tudo o que a decoração desenha. Com ela, a vista mantém as decorações que não mudaram.
+const especificacao = (tipo: string, attr: { class: string; style: string }) =>
+  ({ tome: true, inclusiveEnd: true, chave: `${tipo}|${attr.class}|${attr.style}` })
 
 export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
   const resultado: Decoration[] = []
@@ -202,15 +204,16 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
         const filho = bloco.trechos[peca.trecho].rotulo !== undefined || bloco.trechos[peca.trecho].imagem ||
           peca.texto.includes("\n") ? no.childAfter(de) : null
         if (filho?.node?.isAtom && !filho.node.isText && filho.offset === de && filho.node.nodeSize === ate - de) {
-          resultado.push(Decoration.node(inicio, fim, attr, ESPECIFICACAO))
-        } else resultado.push(Decoration.inline(inicio, fim, attr, ESPECIFICACAO))
+          resultado.push(Decoration.node(inicio, fim, attr, especificacao("no", attr)))
+        } else resultado.push(Decoration.inline(inicio, fim, attr, especificacao("linha", attr)))
       }
     }
     if (parte.imagem && no.firstChild) {
       const img = parte.imagem
-      resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, {
+      const attr = {
         class: "tome-peca", style: `left:${px(img.x)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
-      }, ESPECIFICACAO))
+      }
+      resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, attr, especificacao("no", attr)))
     }
   }
   return resultado

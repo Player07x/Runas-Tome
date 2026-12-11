@@ -47,6 +47,14 @@ export function modeloEditavel(espaco: number): ModeloPagina {
   return { ...modeloManual, largura, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
 }
 
+function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
+  if (a.length !== b.length) return false
+  const ordem = (x: Decoration, y: Decoration) => x.from - y.from || x.to - y.to ||
+    String(x.spec.chave).localeCompare(String(y.spec.chave))
+  const aa = [...a].sort(ordem), bb = [...b].sort(ordem)
+  return aa.every((d, i) => d.from === bb[i].from && d.to === bb[i].to && d.spec.chave === bb[i].spec.chave)
+}
+
 function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["geometria"],
   anterior?: Leiaute, tr?: Transaction): DecorationSet {
   if (!anterior) {
@@ -64,8 +72,12 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
     const p = indice.localizar(no)
     if (!p) continue
     const de = p.offset + 1, ate = de + p.no.content.size
-    for (const d of mapeadas.find(de, ate, spec => spec.tome)) if (d.from < ate && d.to > de) remover.add(d)
-    if (caixa) adicionar.push(...decorar(caixa, p.no, p.offset))
+    const atuais = mapeadas.find(de, ate, spec => spec.tome).filter(d => d.from < ate && d.to > de)
+    const novas = caixa ? decorar(caixa, p.no, p.offset) : []
+    // Trocar por decorações iguais faria a vista comparar o grupo inteiro em toda tecla dali em diante.
+    if (mesmasDecoracoes(atuais, novas)) continue
+    for (const d of atuais) remover.add(d)
+    adicionar.push(...novas)
   }
   return mapeadas.remove([...remover]).add(doc, adicionar)
 }
@@ -84,6 +96,23 @@ function juntarNaDivisa(dir: -1 | 1): Command {
     const esquerda = limite.nodeBefore?.lastChild, direita = limite.nodeAfter?.firstChild
     if (!esquerda?.isTextblock || !direita?.isTextblock || !esquerda.canAppend(direita) || !canJoin(estado.doc, pos)) return false
     dispatch?.(estado.tr.join(pos, 2).scrollIntoView())
+    return true
+  }
+}
+
+// Com o campo limitado ao grupo do cursor, o navegador não passa a seta para o grupo vizinho: o editor passa.
+function atravessarDivisa(dir: -1 | 1, estender: boolean): Command {
+  return (estado, dispatch, view) => {
+    if (!(view instanceof VistaComGrupoAtivo) || !view.campoLimitado) return false
+    const { $head } = estado.selection
+    if (!$head.depth || !(estado.selection instanceof TextSelection)) return false
+    const grupo = $head.index(0)
+    const limite = Selection.findFrom(estado.doc.resolve(dir < 0 ? $head.before(1) : $head.after(1)), -dir, true)
+    if (!limite || limite.head !== $head.pos || (dir < 0 ? grupo === 0 : grupo === estado.doc.childCount - 1)) return false
+    const destino = Selection.findFrom(estado.doc.resolve(dir < 0 ? $head.before(1) : $head.after(1)), dir, true)
+    if (!destino) return false
+    const ancora = estender ? estado.selection.anchor : destino.head
+    dispatch?.(estado.tr.setSelection(TextSelection.create(estado.doc, ancora, destino.head)).scrollIntoView())
     return true
   }
 }
@@ -140,15 +169,13 @@ class VistaComGrupoAtivo extends EditorView {
     return this.usandoCampoInteiro ? super.hasFocus() : !!this.grupoAtivo && this.root.activeElement === this.grupoAtivo
   }
 
+  get campoLimitado() { return !this.usandoCampoInteiro }
+
+  // Só uma seleção que cobre mais de um grupo precisa do campo inteiro. Na divisa, as setas, o Backspace e o Delete
+  // atravessam pelos comandos do editor (atravessarDivisa e juntarNaDivisa), sem o navegador.
   private campoInteiro(estado: EditorState) {
     const { $anchor, $head } = estado.selection
-    const doc = estado.doc
-    if (doc.childCount < 16 || !$anchor.depth || !$head.depth || $anchor.index(0) !== $head.index(0)) return true
-    // Na divisa, o campo abrange os dois lados para o navegador poder estender a seleção.
-    const i = $head.index(0)
-    const de = i ? Selection.findFrom(doc.resolve($head.before(1)), 1, true)?.head : undefined
-    const ate = i + 1 < doc.childCount ? Selection.findFrom(doc.resolve($head.after(1)), -1, true)?.head : undefined
-    return de !== undefined && $head.pos - de <= 2 || ate !== undefined && ate - $head.pos <= 2
+    return estado.doc.childCount < 16 || !$anchor.depth || !$head.depth || $anchor.index(0) !== $head.index(0)
   }
 
   private ativarCampo(estado: EditorState, focar: boolean) {
@@ -572,6 +599,8 @@ export class EditorPaginado {
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
+          ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
+          "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
         keymap(baseKeymap),
       ],
