@@ -67,8 +67,10 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     return parte
   }
   let base = pagina.modelo.altura
+  // A nota escrita na chamada (`^[...]`) não tem parágrafo no documento do editor: o papel pinta as linhas dela.
+  const naLinha = new Set(pagina.bandas.flatMap(b => b.colunas.flatMap(c => c.notas.filter(n => n.nota.naLinha).flatMap(n => n.nota.blocos))))
   for (const linha of linhasDaPagina(pagina)) {
-    if (!linha.repetida) {
+    if (!linha.repetida && !naLinha.has(linha.bloco)) {
       obter(linha.bloco.chave).linhas.push(linha)
       base = Math.max(base, linha.y + alturaPosta(linha))
     }
@@ -101,6 +103,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
       if (t.repetida) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.pecas)
     }
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
+    for (const n of c.notas) if (n.nota.naLinha) for (const l of n.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     if (c.fioNotas) detalhes.push(c.fioNotas)
   }
   return { pagina, topo, base: topo + base, partes, fundo: JSON.stringify(detalhes) }
@@ -234,7 +237,10 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
         const filho = bloco.trechos[peca.trecho].rotulo !== undefined || bloco.trechos[peca.trecho].imagem ||
           peca.texto.includes("\n") ? no.childAfter(de) : null
         if (filho?.node?.isAtom && !filho.node.isText && filho.offset === de && filho.node.nodeSize === ate - de) {
-          resultado.push(Decoration.node(inicio, fim, attr, especificacao("no", attr)))
+          // O rótulo (o número da nota) vem da composição: a vista da chamada o lê na decoração.
+          const rotulo = bloco.trechos[peca.trecho].rotulo
+          const spec = especificacao("no", attr)
+          resultado.push(Decoration.node(inicio, fim, attr, rotulo === undefined ? spec : { ...spec, rotulo, chave: spec.chave + "|" + rotulo }))
         } else resultado.push(Decoration.inline(inicio, fim, attr, especificacao("linha", attr)))
       }
     }
@@ -286,6 +292,13 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
         peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
         el.append(peca)
       }
+    }
+    for (const n of coluna.notas) if (n.nota.naLinha) for (const l of n.linhas) for (const p of l.linha.pecas) {
+      const peca = doc.createElement("span")
+      peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
+      peca.style.cssText = estiloDaPeca(l, p, l.y)
+      peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
+      el.append(peca)
     }
     for (const m of coluna.marcadores) {
       const marcador = doc.createElement("span")

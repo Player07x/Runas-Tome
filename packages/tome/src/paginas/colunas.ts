@@ -210,8 +210,9 @@ function materializar(caixa: Retangulo, modelo: ModeloPagina, fatias: readonly F
     c.fioNotas = { x: caixa.x, y, largura: caixa.largura / 3, altura: fio, cor: corFio }
     y += fio + antes
     for (const nota of notas) {
-      c.notas.push({ nota: nota.nota, x: caixa.x, y, largura: caixa.largura, altura: nota.altura,
-        linhas: nota.linhas.map(l => ({ ...l, y: l.y + y })) })
+      const linhas = nota.linhas.map(l => ({ ...l, y: l.y + y }))
+      c.notas.push({ nota: nota.nota, x: caixa.x, y, largura: caixa.largura, altura: nota.altura, linhas })
+      for (const l of linhas) if (l.bloco.marcador && l.linha.k === 0) c.marcadores.push({ ...l.bloco.marcador, x: l.linha.x, y: l.y, altura: l.altura })
       y += nota.altura
     }
   }

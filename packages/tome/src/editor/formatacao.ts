@@ -2,6 +2,7 @@ import { toggleMark } from "prosemirror-commands"
 import type { Mark, Node } from "prosemirror-model"
 import type { Command, EditorState } from "prosemirror-state"
 import { listaDoCursor } from "./listas"
+import { estadoNota, type EstadoNota } from "./notas"
 import { estadoTabela, type EstadoTabela } from "./tabelas"
 
 export const MARCAS = [
@@ -77,6 +78,7 @@ export type EstadoFormatacao = {
   lista?: { numerada: boolean; marcador: string; inicio: number; separador: string; tarefa: boolean | null }
   /** Presente com o cursor (ou a seleção) numa tabela. */
   tabela?: EstadoTabela
+  nota: EstadoNota
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
@@ -116,6 +118,7 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     lista: f ? { numerada: f.no.type.name === "lista_numerada", marcador: f.no.attrs.marcadorVisual ?? "",
       inicio: f.no.attrs.inicio ?? 1, separador: f.no.attrs.separadorVisual ?? f.no.attrs.separador ?? ".", tarefa: f.item?.attrs.tarefa ?? null } : undefined,
     tabela: estadoTabela(estado),
+    nota: estadoNota(estado),
   }
 }
 
@@ -126,5 +129,6 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.lista?.numerada === b.lista?.numerada && a.lista?.marcador === b.lista?.marcador &&
     a.lista?.inicio === b.lista?.inicio && a.lista?.separador === b.lista?.separador && a.lista?.tarefa === b.lista?.tarefa &&
     !a.tabela === !b.tabela && a.tabela?.podeMesclar === b.tabela?.podeMesclar && a.tabela?.podeDividir === b.tabela?.podeDividir &&
-    a.tabela?.alinhamento === b.tabela?.alinhamento
+    a.tabela?.alinhamento === b.tabela?.alinhamento && a.nota.podeInserir === b.nota.podeInserir &&
+    a.nota.podeAlternar === b.nota.podeAlternar && a.nota.naNota === b.nota.naNota
 }

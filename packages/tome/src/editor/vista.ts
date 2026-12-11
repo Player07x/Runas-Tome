@@ -16,6 +16,7 @@ import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
+import { pluginNotas } from "./notas"
 import { proximaCelula } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
@@ -147,6 +148,30 @@ class BlocoVista implements NodeView {
   ignoreMutation(m: ViewMutationRecord) {
     return m.type === "attributes" && m.target === this.dom
   }
+}
+
+// A chamada da nota mostra o número que a composição deu (na ordem do texto), não o rótulo do Markdown.
+class ChamadaVista implements NodeView {
+  dom: HTMLElement
+  constructor(private no: Node, documento: Document, decoracoes: readonly Decoration[]) {
+    this.dom = documento.createElement("span")
+    this.dom.className = "tome-atomo"
+    this.dom.dataset.tomeAtomo = "nota_ref"
+    this.dom.setAttribute("role", "doc-noteref")
+    this.pintar(decoracoes)
+  }
+  private pintar(decoracoes: readonly Decoration[]) {
+    const rotulo = decoracoes.map(d => d.spec.rotulo as unknown).find(r => typeof r === "string") ?? (String(this.no.attrs.rotulo ?? "") || "*")
+    if (this.dom.textContent !== rotulo) this.dom.textContent = rotulo
+    this.dom.setAttribute("aria-label", "Nota " + rotulo)
+  }
+  update(no: Node, decoracoes: readonly Decoration[]): boolean {
+    if (no.type !== this.no.type) return false
+    this.no = no
+    this.pintar(decoracoes)
+    return true
+  }
+  ignoreMutation() { return true }
 }
 
 class GrupoVista implements NodeView {
@@ -583,6 +608,7 @@ export class EditorPaginado {
           titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           bloco_codigo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           caixa_titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          nota_ref: (n, v, _p, decoracoes) => new ChamadaVista(n, v.dom.ownerDocument, decoracoes),
           imagem: (n, v) => {
             const host = opcoes.resolverImagem?.(String(n.attrs.src))
             const url = host?.url ?? String(n.attrs.src)
@@ -645,6 +671,7 @@ export class EditorPaginado {
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
         tableEditing({ allowTableNodeSelection: false }),
+        pluginNotas(),
         keymap(baseKeymap),
       ],
     })

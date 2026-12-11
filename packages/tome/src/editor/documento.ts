@@ -83,7 +83,8 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM"> & { tableRole
   cabecalho: { tableRole: "header_cell", ...celula("th") },
   quebra: { toDOM: () => ["br"], parseDOM: [{ tag: "br" }] },
   nota: {
-    toDOM: no => ["aside", { class: "tome-involucro", "aria-label": `Nota ${no.attrs.rotulo}`, "data-tome-nota": no.attrs.rotulo }, 0],
+    // O número que aparece vem da composição (ordem das chamadas), não do rótulo do Markdown: o rótulo não vai no nome.
+    toDOM: no => ["aside", { class: "tome-involucro", "aria-label": "Nota de rodapé", "data-tome-nota": no.attrs.rotulo }, 0],
     parseDOM: [{ tag: "aside[data-tome-nota]", getAttrs: el => ({ rotulo: el.dataset.tomeNota }) }],
   },
   imagem: {

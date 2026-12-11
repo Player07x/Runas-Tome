@@ -34,7 +34,8 @@ type Comum = {
   quebraAntes?: "pagina" | "coluna" | "direita" | null
 }
 
-export type NotaRodape = { rotulo: string; blocos: BlocoTexto[] }
+/** `rotulo`: o número que se pinta. `naLinha`: nota escrita na chamada (`^[...]`), sem bloco próprio no documento. */
+export type NotaRodape = { rotulo: string; blocos: BlocoTexto[]; naLinha?: boolean }
 
 export type BlocoTexto = Comum & {
   tipo: "texto"

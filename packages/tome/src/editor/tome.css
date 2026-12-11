@@ -53,7 +53,6 @@
 .runas-tome fieldset.tome-acoes { margin: 0; padding: 0; border: 0; }
 .runas-tome .tome-acoes legend,
 .runas-tome .tome-inspetor-titulo { font-weight: 650; padding: 0; margin-bottom: 5px; }
-.runas-tome .tome-aba-status { margin: 3px 0; color: var(--tome-suave); }
 .runas-tome .tome-busca { display: grid; gap: 8px; padding: 10px; }
 .runas-tome .tome-busca-campos { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .runas-tome .tome-busca-campos label { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; }

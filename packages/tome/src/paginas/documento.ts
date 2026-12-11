@@ -51,7 +51,9 @@ type Contexto = {
 }
 const NORMAL: Contexto = { esquerda: 0, direita: 0 }
 type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | undefined)[]; bloco: BlocoTexto }
-type Notas = ReadonlyMap<string, NotaRodape>
+/** A nota de cada chamada: pelo rótulo do Markdown (`[^x]`) ou pelo próprio nó da chamada na linha (`^[...]`). */
+type Notas = ReadonlyMap<string | Node, NotaRodape>
+const RECUO_NOTA = mm(4)
 type OutroCache = { contexto: Contexto; dependeDe: readonly BlocoTexto[]; bloco: Bloco }
 
 const atributo = (n: Node, nome: string): unknown => n.attrs[nome]
@@ -80,6 +82,7 @@ export class ConversorDocumento {
   private molduras = new WeakMap<Node, Moldura>()
   private definicoes = new WeakMap<Node, NotaRodape>()
   private notasNaArvore = new WeakMap<Node, readonly Node[]>()
+  private chamadasNaArvore = new WeakMap<Node, readonly Node[]>()
   private outros = new WeakMap<Node, OutroCache[]>()
   private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem">>
   private origemEstilos: unknown = null
@@ -149,10 +152,15 @@ export class ConversorDocumento {
   }
 
   private blocosDosGrupos(grupos: readonly Node[]): Bloco[] {
-    const referencias = new Map<string, NotaRodape>()
-    for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) {
-      const nota = this.nota(no, cadeia(atributo(no, "rotulo")))
-      referencias.set(nota.rotulo, nota)
+    const definicoes = new Map<string, Node>()
+    for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) definicoes.set(cadeia(atributo(no, "rotulo")), no)
+    // Como no Obsidian, as notas são numeradas na ordem da primeira chamada, seja qual for o rótulo do Markdown.
+    const referencias = new Map<string | Node, NotaRodape>()
+    let numero = 0
+    for (const grupo of grupos) for (const chamada of this.chamadas(grupo)) {
+      const rotulo = cadeia(atributo(chamada, "rotulo")), inline = atributo(chamada, "texto")
+      if (typeof inline === "string") referencias.set(chamada, this.nota(chamada, String(++numero), inline))
+      else if (!referencias.has(rotulo) && definicoes.has(rotulo)) referencias.set(rotulo, this.nota(definicoes.get(rotulo)!, String(++numero)))
     }
     if (referencias.size !== this.notasAtivas.size ||
       [...referencias].some(([rotulo, nota]) => this.notasAtivas.get(rotulo) !== nota)) this.notasAtivas = referencias
@@ -199,6 +207,17 @@ export class ConversorDocumento {
     return resultado
   }
 
+  /** As chamadas de nota fora das definições, na ordem do texto. */
+  private chamadas(no: Node): readonly Node[] {
+    const pronto = this.chamadasNaArvore.get(no)
+    if (pronto) return pronto
+    let resultado: Node[] = []
+    if (no.type === nos.nota_ref) resultado = [no]
+    else if (no.type !== nos.nota && !no.isLeaf) no.forEach(filho => resultado.push(...this.chamadas(filho)))
+    if (!no.isLeaf) this.chamadasNaArvore.set(no, resultado)
+    return resultado
+  }
+
   private blocoGuardado(no: Node, contexto: Contexto, criar: () => Bloco, dependeDe: readonly BlocoTexto[] = []): Bloco {
     const anteriores = this.outros.get(no) ?? []
     const existente = anteriores.find(e => mesmoContexto(contexto, e.contexto) &&
@@ -211,11 +230,14 @@ export class ConversorDocumento {
 
   private nota(no: Node, rotulo: string, inline?: string): NotaRodape {
     let nota = this.definicoes.get(no)
-    if (nota) return nota
+    if (nota?.rotulo === rotulo) return nota
     const blocos: Bloco[] = []
     const doc = inline === undefined ? no : lerMarkdown(inline).doc
-    doc.forEach(filho => this.acrescentar(filho, { ...NORMAL, subtipo: "nota" }, new Map(), blocos))
+    // O número fica pendurado à esquerda da primeira linha, como o marcador de uma lista.
+    doc.forEach((filho, _o, i) => this.acrescentar(filho,
+      { ...NORMAL, subtipo: "nota", esquerda: RECUO_NOTA, marcador: i === 0 ? rotulo : undefined }, new Map(), blocos))
     nota = { rotulo, blocos: blocos.filter((b): b is BlocoTexto => b.tipo === "texto") }
+    if (inline !== undefined) nota.naLinha = true
     this.definicoes.set(no, nota)
     return nota
   }
@@ -324,8 +346,7 @@ export class ConversorDocumento {
     const chamadas = new Map<Node, NotaRodape | undefined>()
     no.forEach(filho => {
       if (filho.type !== nos.nota_ref) return
-      const rotulo = cadeia(atributo(filho, "rotulo")), inline = atributo(filho, "texto")
-      chamadas.set(filho, typeof inline === "string" ? this.nota(filho, rotulo || "*", inline) : notas.get(rotulo))
+      chamadas.set(filho, notas.get(typeof atributo(filho, "texto") === "string" ? filho : cadeia(atributo(filho, "rotulo"))))
     })
     const deps = [...chamadas.values()]
     const pronto = anteriores.find(e => mesmoContexto(c, e.contexto) && e.notas.length === deps.length && deps.every((v, i) => v === e.notas[i]))

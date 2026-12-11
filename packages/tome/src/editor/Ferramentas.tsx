@@ -4,6 +4,7 @@ import type { EstilosDocumento } from "../nucleo/estilos"
 import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
+import { alternarNota, inserirNota } from "./notas"
 import { alternarMarca, formatarParagrafo, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 // "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
@@ -63,7 +64,13 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <button type="button" disabled={formato?.paragrafo.alinhamento === undefined || formato.paragrafo.alinhamento === null}
         onClick={() => executar(formatarParagrafo("alinhamento", null))}>Padrão</button>
     </fieldset><EditarEstilos config={estilos} executar={executar} /><EditarTema config={estilos} executar={executar} /></div>,
-    <p key="referencias" className="tome-aba-status">Notas, sumário e referências estarão nesta aba.</p>,
+    <div key="referencias" className="tome-grupos-faixa"><fieldset className="tome-acoes">
+      <legend>Notas de rodapé</legend>
+      <button type="button" disabled={!formato?.nota.podeInserir} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
+        onClick={() => executar(inserirNota, true)}>Inserir nota de rodapé</button>
+      <button type="button" disabled={!formato?.nota.podeAlternar} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
+        onClick={() => executar(alternarNota, true)}>{formato?.nota.naNota ? "Voltar à chamada" : "Ir para a nota"}</button>
+    </fieldset></div>,
     <div key="revisao" className="tome-acoes">
       <button type="button" onClick={() => abrirBusca()}>Localizar</button>
       <button type="button" onClick={() => abrirBusca(true)}>Substituir</button>
@@ -86,7 +93,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
     </div>
     <div className="tome-paineis" data-expandida={expandida}>
       {paineis.slice(0, visiveis).map((painel, i) => <div key={ABAS[i]} role="tabpanel" id={id + "-painel-" + i}
-        aria-labelledby={id + "-aba-" + i} hidden={ativa !== i} tabIndex={i === 3 ? 0 : undefined}>{painel}</div>)}
+        aria-labelledby={id + "-aba-" + i} hidden={ativa !== i}>{painel}</div>)}
     </div>
   </div>
 }
