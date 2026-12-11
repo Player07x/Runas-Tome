@@ -33,6 +33,17 @@ com fontes locais e cores. Parágrafos e trechos guardam apenas o identificador 
 sendo títulos do Markdown. Os estilos decorativos e o tema são reaplicados ao reabrir o par ou o capítulo do `.tom`.
 A regra dos parágrafos gêmeos também vale para os identificadores de estilo.
 
+### Tabelas e células mescladas
+
+A tabela do `.md` é a do Markdown, com a primeira linha como cabeçalho e o alinhamento de cada coluna na linha
+`| :--- |`. O auxiliar guarda a mesclagem (`colspan` e `rowspan`) na célula onde ela começa. No `.md`, cada posição
+coberta por uma célula mesclada continua lá, vazia, e o texto da mesclada fica na primeira coluna dela: no Obsidian a
+tabela aparece sem mesclar, com todo o texto.
+
+Ao abrir, o Tome tira as posições cobertas. Se alguém escreveu numa delas fora do Tome, ou se a tabela mudou e a
+mesclagem passaria por cima de texto, a célula volta a ocupar uma posição só: o texto nunca some por causa do
+auxiliar.
+
 ### O id e a pasta dos auxiliares
 
 O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e

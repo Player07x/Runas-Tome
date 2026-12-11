@@ -67,7 +67,8 @@ export type BlocoImagem = Comum & {
   margem: number
 }
 
-export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean; fundo?: string | null }
+/** `coluna`: onde a célula começa na grade; sem ela, logo depois da anterior. `rowspan` desce pelas linhas de baixo. */
+export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; rowspan?: number; coluna?: number; cabecalho: boolean; fundo?: string | null }
 export type BlocoTabela = Comum & {
   tipo: "tabela"
   linhas: { celulas: CelulaTabela[] }[]

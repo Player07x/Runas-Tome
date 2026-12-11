@@ -1,10 +1,11 @@
 import type { Node } from "prosemirror-model"
 import { catalogoEstilos, lerEstilos, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
+import { grade } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
 import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
 import { mm, pt, type Medidor } from "./medir"
-import type { Bloco, BlocoImagem, BlocoTexto, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
+import type { Bloco, BlocoImagem, BlocoTexto, CelulaTabela, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
 
 const FAMILIA_CORPO = '"EB Garamond", Georgia, serif'
 const FAMILIA_TITULO = '"Cinzel", Georgia, serif'
@@ -266,22 +267,20 @@ export class ConversorDocumento {
     }
     if (no.type === nos.tabela) {
       const alinhamentos = atributo(no, "alinhamentos")
-      const linhas = [] as { celulas: { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean }[] }[]
+      const linhas = [] as { celulas: CelulaTabela[] }[]
       let cabecalhos = 0
-      no.forEach(linha => {
-        let i = 0
-        const celulas: (typeof linhas)[number]["celulas"] = []
-        linha.forEach(celula => {
+      // A grade diz em que coluna cada célula começa, contando as que descem de linhas de cima (rowspan).
+      for (const fila of grade(no).linhas) {
+        const celulas: CelulaTabela[] = []
+        for (const { celula, coluna, colspan, rowspan } of fila) {
           const cabecalho = celula.type === nos.cabecalho
-          const colspan = positivo(atributo(celula, "colspan")) ?? 1
-          const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[i]) : undefined
+          const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[coluna]) : undefined
           const p = this.texto(celula.firstChild!, { ...NORMAL, subtipo: cabecalho ? "cabecalho" : "celula", alinhamento }, notas)
-          celulas.push({ blocos: [p], colspan, cabecalho })
-          i += colspan
-        })
+          celulas.push({ blocos: [p], colspan, rowspan, coluna, cabecalho })
+        }
         if (cabecalhos === linhas.length && celulas.every(celula => celula.cabecalho)) cabecalhos++
         linhas.push({ celulas })
-      })
+      }
       const dependeDe = linhas.flatMap(l => l.celulas.flatMap(celula => celula.blocos))
       destino.push(this.blocoGuardado(no, c, () => ({
         ...comum, tipo: "tabela", linhas, cabecalhos, repetirCabecalho: true,

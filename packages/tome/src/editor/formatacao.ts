@@ -2,6 +2,7 @@ import { toggleMark } from "prosemirror-commands"
 import type { Mark, Node } from "prosemirror-model"
 import type { Command, EditorState } from "prosemirror-state"
 import { listaDoCursor } from "./listas"
+import { estadoTabela, type EstadoTabela } from "./tabelas"
 
 export const MARCAS = [
   { nome: "negrito", rotulo: "Negrito", atalho: "Mod-b" },
@@ -74,6 +75,8 @@ export type EstadoFormatacao = {
   estiloParagrafo: string
   estiloCaractere: string
   lista?: { numerada: boolean; marcador: string; inicio: number; separador: string; tarefa: boolean | null }
+  /** Presente com o cursor (ou a seleção) numa tabela. */
+  tabela?: EstadoTabela
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
@@ -112,6 +115,7 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     estiloCaractere: estiloCaractere ?? "",
     lista: f ? { numerada: f.no.type.name === "lista_numerada", marcador: f.no.attrs.marcadorVisual ?? "",
       inicio: f.no.attrs.inicio ?? 1, separador: f.no.attrs.separadorVisual ?? f.no.attrs.separador ?? ".", tarefa: f.item?.attrs.tarefa ?? null } : undefined,
+    tabela: estadoTabela(estado),
   }
 }
 
@@ -120,5 +124,7 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.estiloParagrafo === b.estiloParagrafo && a.estiloCaractere === b.estiloCaractere &&
     ATRIBUTOS.every(attr => a.paragrafo[attr] === b.paragrafo[attr]) &&
     a.lista?.numerada === b.lista?.numerada && a.lista?.marcador === b.lista?.marcador &&
-    a.lista?.inicio === b.lista?.inicio && a.lista?.separador === b.lista?.separador && a.lista?.tarefa === b.lista?.tarefa
+    a.lista?.inicio === b.lista?.inicio && a.lista?.separador === b.lista?.separador && a.lista?.tarefa === b.lista?.tarefa &&
+    !a.tabela === !b.tabela && a.tabela?.podeMesclar === b.tabela?.podeMesclar && a.tabela?.podeDividir === b.tabela?.podeDividir &&
+    a.tabela?.alinhamento === b.tabela?.alinhamento
 }

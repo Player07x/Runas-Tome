@@ -4,7 +4,7 @@ import { catalogoEstilos, FONTES_TEMA, fonteDoTema, type EstilosDocumento, type 
 import { aplicarEstiloCaractere, aplicarEstiloParagrafo, salvarEstilo, trocarTema } from "./estilos"
 import type { EstadoFormatacao } from "./formatacao"
 
-type Edicao = { config: EstilosDocumento; executar: (comando: Command) => void }
+type Edicao = { config: EstilosDocumento; executar: (comando: Command, focar?: boolean) => void }
 
 export function AplicarEstilos({ config, formato, executar }: Edicao & { formato: EstadoFormatacao | null }) {
   const paragrafos = catalogoEstilos(config, "paragrafo"), caracteres = catalogoEstilos(config, "caractere")

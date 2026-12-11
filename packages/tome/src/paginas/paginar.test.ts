@@ -147,6 +147,27 @@ describe("Paginação", () => {
     expect(r.paginas[1].bandas[0].colunas[0].tabela[0].largura).toBe(3)
   })
 
+  it("põe a célula que desce nas linhas de baixo e não separa essas linhas numa quebra", () => {
+    // Linha 1: "x" desce até a linha 2, que só tem a célula da segunda coluna. Três letras em "x" a forçam a crescer.
+    const t: BlocoTabela = {
+      chave: {}, tipo: "tabela", cabecalhos: 0, repetirCabecalho: false, larguraToda: false, preenchimento: 1, antes: 0, depois: 0,
+      linhas: [
+        { celulas: [{ blocos: [texto("a")], colspan: 1, cabecalho: false }, { blocos: [texto("b")], colspan: 1, cabecalho: false }] },
+        { celulas: [{ blocos: [texto(linha(3))], colspan: 1, rowspan: 2, coluna: 0, cabecalho: false }, { blocos: [texto("c")], colspan: 1, coluna: 1, cabecalho: false }] },
+        { celulas: [{ blocos: [texto("d")], colspan: 1, coluna: 1, cabecalho: false }] },
+      ],
+    }
+    const r = compor(secao([texto(linha(2)), t], { altura: 45 }))
+    const filas = r.paginas.map(p => p.bandas[0].colunas[0].tabela)
+    // 20 de texto + 12 da primeira linha: as duas ligadas (32 de altura) não cabem no resto da página.
+    expect(filas.map(f => f.map(l => l.indice))).toEqual([[0], [1, 2]])
+    const [l1, l2] = filas[1]
+    expect(l1.alcance).toBe(3)
+    expect(l1.celulas[0]).toMatchObject({ x: 0, altura: 32 })
+    expect(l1.altura + l2.altura).toBe(32)
+    expect(l2.celulas[0].x).toBe(l1.celulas[1].x)
+  })
+
   it("contorna a flutuante e põe a régua abaixo da exclusão", () => {
     const figura: Bloco = { tipo: "imagem", chave: {}, src: "", alt: "", largura: 3, altura: 15,
       alinhamento: "esquerda", flutua: "esquerda", antes: 0, depois: 0, margem: 1 }

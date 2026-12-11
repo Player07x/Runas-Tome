@@ -132,7 +132,9 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       const linhas = tabelas.linhas(b, caixa.largura)
       const n = Math.min(linhas.length, Math.max(0, b.cabecalhos))
       const linha = cursor.k
-      const ate = linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
+      let ate = linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
+      // Linhas ligadas por uma célula que desce (rowspan) vão juntas para a mesma coluna.
+      for (let k = linha; k < ate; k++) ate = Math.min(linhas.length, Math.max(ate, linhas[k].alcance))
       const repetidas = linha && b.repetirCabecalho && !fatias.length ? linhas.slice(0, n) : []
       const postas: LinhaTabelaPosta[] = []
       let fim = topo

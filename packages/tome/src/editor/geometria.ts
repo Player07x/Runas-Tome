@@ -7,10 +7,11 @@ import type { Peca } from "../paginas/linhas"
 import type { Composicao } from "../paginas/paginar"
 
 export const VAO = 16
-type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta }
+/** `celula`: o parágrafo de uma célula de tabela ocupa a célula inteira (para o clique e o realce da seleção). */
+type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta; celula?: boolean }
 type Folha = { pagina: Pagina; topo: number; base: number; partes: Map<Node, Parte>; fundo: string }
 type PartePosta = Parte & { folha: Folha }
-export type Caixa = { topo: number; esquerda: number; altura: number; partes: PartePosta[] }
+export type Caixa = { topo: number; esquerda: number; altura: number; largura?: number; partes: PartePosta[] }
 type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; redesenhar: Set<Node>; altura: number }
 const PARTES_DO_INDICE = 64
 
@@ -82,6 +83,13 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
       obter(regua.bloco.chave).objeto = regua
       base = Math.max(base, regua.y + regua.altura)
     }
+    for (const t of coluna.tabela) if (!t.repetida) for (const celula of t.celulas) {
+      const paragrafo = celula.celula.blocos[0]
+      if (!paragrafo) continue
+      const p = obter(paragrafo.chave)
+      p.objeto = { x: celula.x, y: celula.y, largura: celula.largura, altura: celula.altura }
+      p.celula = true
+    }
   }
   // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
   const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.modelo.corPapel, pagina.modelo.corTexto, pagina.cabecalho, pagina.rodape]
@@ -99,8 +107,9 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
 }
 
 function caixaDe(partes: PartePosta[]): Caixa {
-  let topo = Infinity, esquerda = Infinity, fim = 0
+  let topo = Infinity, esquerda = Infinity, fim = 0, largura: number | undefined
   for (const parte of partes) {
+    if (parte.celula && parte.objeto) largura = parte.objeto.largura
     const base = parte.folha.topo
     for (const linha of parte.linhas) {
       topo = Math.min(topo, base + linha.y)
@@ -113,7 +122,7 @@ function caixaDe(partes: PartePosta[]): Caixa {
       fim = Math.max(fim, base + parte.objeto.y + parte.objeto.altura)
     }
   }
-  return { topo, esquerda, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
+  return { topo, esquerda, altura: fim - topo, largura, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
 }
 
 // O paginador refaz cabeçalho e rodapé a cada composição; iguais, a folha anterior serve.
@@ -152,7 +161,8 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
     const caixa = partes.length ? caixaDe(partes) : undefined
     const mudouDesenho = caixa && antiga ? !mesmoDesenho(caixa, antiga) : caixa !== antiga
     if (mudouDesenho) redesenhar.add(no)
-    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.esquerda !== antiga?.esquerda || caixa?.altura !== antiga?.altura) mudaram.add(no)
+    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.esquerda !== antiga?.esquerda || caixa?.altura !== antiga?.altura ||
+      caixa?.largura !== antiga?.largura) mudaram.add(no)
     return caixa
   })
   return { folhas, caixas, mudaram, redesenhar, altura: topo }

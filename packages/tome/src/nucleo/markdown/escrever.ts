@@ -7,6 +7,7 @@
 import { Fragment, type Mark, type Node } from "prosemirror-model"
 import { atributosAux, esquema, marcaAux } from "../esquema"
 import { lerMarkdown, separarFrontmatter, type Fonte } from "./ler"
+import { linhasDoMarkdown } from "../tabelas"
 
 /** O nó sem o que é do auxiliar (atributos, marcas e o `id`): é o que o `.md` consegue guardar. */
 export function projetar(no: Node): Node {
@@ -349,11 +350,11 @@ export function escreverBloco(no: Node, anterior: string | null = null): string 
     }
     case "regua": return "---"
     case "tabela": {
-      const linhas = filhos(no)
-      const colunas = Math.max(a.alinhamentos.length, ...linhas.map(l => l.childCount))
-      const celula = (c: Node) => escreverLinha(c.firstChild!, "tabela")
-      const linha = (l: Node) => {
-        const cel = filhos(l).map(celula)
+      // As posições cobertas por uma célula mesclada saem vazias: a mesclagem fica no auxiliar.
+      const linhas = linhasDoMarkdown(no, a.alinhamentos.length)
+      const colunas = Math.max(1, ...linhas.map(l => l.length))
+      const linha = (l: (Node | null)[]) => {
+        const cel = l.map(c => c ? escreverLinha(c.firstChild!, "tabela") : "")
         while (cel.length < colunas) cel.push("")
         return `| ${cel.join(" | ")} |`
       }

@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest"
+import { EditorState, TextSelection, type Command } from "prosemirror-state"
+import { CellSelection, tableEditing } from "prosemirror-tables"
+import type { Node } from "prosemirror-model"
+import { abrirPar, salvarPar } from "../nucleo/par"
+import { DocumentoDaVista } from "./documento"
+import {
+  alinharColuna, apagarColuna, dividirCelula, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
+  proximaCelula,
+} from "./tabelas"
+
+function abrir(md: string) {
+  const par = abrirPar(md), vista = new DocumentoDaVista()
+  const estado = EditorState.create({ doc: vista.abrir(par.doc), plugins: [tableEditing()] })
+  return { par, vista, estado }
+}
+
+/** O início do texto de cada célula, por texto. */
+function celulas(doc: Node) {
+  const pontos = new Map<string, number>()
+  doc.descendants((no, pos) => { if (no.type.name === "celula" || no.type.name === "cabecalho") pontos.set(no.textContent, pos) })
+  return pontos
+}
+
+function cursor(estado: EditorState, texto: string) {
+  return estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, celulas(estado.doc).get(texto)! + 2)))
+}
+
+function celulasDe(estado: EditorState, de: string, ate: string) {
+  const c = celulas(estado.doc)
+  return estado.apply(estado.tr.setSelection(CellSelection.create(estado.doc, c.get(de)!, c.get(ate)!)))
+}
+
+function fazer(estado: EditorState, comando: Command) {
+  let novo = estado
+  expect(comando(estado, tr => { novo = estado.apply(tr) })).toBe(true)
+  expect(() => novo.doc.check()).not.toThrow()
+  return novo
+}
+
+function salvar(estado: EditorState, ctx: ReturnType<typeof abrir>) {
+  return salvarPar(ctx.vista.projetar(estado.doc).doc, ctx.par.fonte, ctx.par.aux)
+}
+
+const md = "| A | B | C |\n| --- | --- | ---: |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |\n"
+
+describe("tabelas editáveis", () => {
+  it("insere uma tabela com cabeçalho no parágrafo vazio e escreve a do Markdown", () => {
+    const ctx = abrir("Antes.\n\n\n\nDepois.")
+    let e = ctx.estado
+    let vazio = 0
+    e.doc.descendants((no, pos) => { if (no.type.name === "paragrafo" && !no.content.size && !vazio) vazio = pos + 1 })
+    // Sem parágrafo vazio solto, a tabela entra depois do bloco do cursor.
+    e = e.apply(e.tr.setSelection(TextSelection.create(e.doc, 2)))
+    e = fazer(e, inserirTabela(2, 2))
+    expect(e.selection.$from.parent.type.name).toBe("paragrafo")
+    expect(e.selection.$from.node(-1).type.name).toBe("cabecalho")
+    e = e.apply(e.tr.insertText("Nome"))
+    e = fazer(e, proximaCelula(1))
+    e = e.apply(e.tr.insertText("Valor"))
+    expect(salvar(e, ctx).md).toBe("Antes.\n\n| Nome | Valor |\n| --- | --- |\n|  |  |\n\nDepois.")
+    expect(vazio).toBe(0)
+  })
+
+  it("cria uma linha com Tab na última célula, e Shift+Tab volta", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "c2")
+    e = fazer(e, proximaCelula(1))
+    e = e.apply(e.tr.insertText("a3"))
+    e = fazer(e, proximaCelula(-1))
+    expect(e.selection.$from.parent.textContent).toBe("c2")
+    expect(salvar(e, ctx).md).toBe(md + "| a3 |  |  |\n")
+  })
+
+  it("leva o alinhamento junto com a coluna inserida ou apagada", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "b1")
+    e = fazer(e, inserirColunaEsquerda)
+    expect(e.doc.firstChild!.firstChild!.attrs.alinhamentos).toEqual([null, null, null, "direita"])
+    e = cursor(e, "b1")
+    e = fazer(e, alinharColuna("centro"))
+    expect(estadoTabela(e)?.alinhamento).toBe("centro")
+    e = cursor(e, "a1")
+    e = fazer(e, apagarColuna)
+    expect(salvar(e, ctx).md).toBe("|  | B | C |\n| --- | :---: | ---: |\n|  | b1 | c1 |\n|  | b2 | c2 |\n")
+  })
+
+  it("mescla juntando o texto e guarda a mesclagem no auxiliar; dividir devolve as células", () => {
+    const ctx = abrir(md)
+    let e = celulasDe(ctx.estado, "a1", "b2")
+    expect(estadoTabela(e)).toMatchObject({ podeMesclar: true, podeDividir: false })
+    e = fazer(e, mesclarCelulas)
+    const tabela = e.doc.firstChild!.firstChild!
+    expect(tabela.child(1).firstChild!.attrs).toMatchObject({ colspan: 2, rowspan: 2 })
+    expect(tabela.child(2).childCount).toBe(1)
+    expect(tabela.child(1).firstChild!.firstChild!.childCount).toBe(7) // a1 ↵ b1 ↵ a2 ↵ b2
+    const salvo = salvar(e, ctx)
+    expect(salvo.md).toBe("| A | B | C |\n| --- | --- | ---: |\n| a1<br>b1<br>a2<br>b2 |  | c1 |\n|  |  | c2 |\n")
+    const reaberto = abrirPar(salvo.md, salvo.aux).doc.firstChild!
+    expect(reaberto.child(1).firstChild!.attrs).toMatchObject({ colspan: 2, rowspan: 2 })
+    expect(reaberto.child(2).childCount).toBe(1)
+
+    e = cursor(e, "c1")
+    e = e.apply(e.tr.setSelection(CellSelection.create(e.doc, celulas(e.doc).get("a1b1a2b2")!)))
+    expect(estadoTabela(e)?.podeDividir).toBe(true)
+    e = fazer(e, dividirCelula)
+    expect(salvar(e, ctx).md).toBe("| A | B | C |\n| --- | --- | ---: |\n| a1<br>b1<br>a2<br>b2 |  | c1 |\n|  |  | c2 |\n")
+    expect(e.doc.firstChild!.firstChild!.child(2).childCount).toBe(3)
+  })
+
+  it("não mescla quando uma célula mesclada sai da seleção", () => {
+    const ctx = abrir(md)
+    let e = fazer(celulasDe(ctx.estado, "a1", "a2"), mesclarCelulas)
+    // Uma seleção que pega só parte da célula mesclada (A até b1 cobre a linha 1, mas a1a2 desce até a 2).
+    const c = celulas(e.doc)
+    e = e.apply(e.tr.setSelection(CellSelection.create(e.doc, c.get("A")!, c.get("b1")!)))
+    expect(mesclarCelulas(e)).toBe(false)
+    expect(estadoTabela(e)?.podeMesclar).toBe(false)
+    e = e.apply(e.tr.setSelection(CellSelection.create(e.doc, c.get("a1a2")!, c.get("b1")!)))
+    expect(mesclarCelulas(e)).toBe(true)
+  })
+})

@@ -1,6 +1,7 @@
 import { Mark, type Node } from "prosemirror-model"
 import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
-import { baseKeymap } from "prosemirror-commands"
+import { baseKeymap, chainCommands } from "prosemirror-commands"
+import { CellSelection, cellAround, inSameTable, tableEditing } from "prosemirror-tables"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
 import { ReplaceStep } from "prosemirror-transform"
@@ -15,6 +16,7 @@ import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
+import { proximaCelula } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -73,7 +75,7 @@ function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
 }
 
 function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["geometria"],
-  anterior?: Leiaute, tr?: Transaction): DecorationSet {
+  anterior?: Leiaute, tr?: Transaction, origem?: (no: Node) => Node | undefined): DecorationSet {
   if (!anterior) {
     const itens: Decoration[] = []
     for (const [no, caixa] of geo.caixas) {
@@ -84,7 +86,20 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
   }
   const mapeadas = tr?.docChanged ? anterior.decoracoes.map(tr.mapping, doc) : anterior.decoracoes
   const remover = new Set<Decoration>(), adicionar: Decoration[] = []
-  for (const no of geo.redesenhar) {
+  const refazer = new Set(geo.redesenhar)
+  // Um passo que troca um trecho apaga as decorações dele, mesmo que devolva os mesmos blocos (ao mesclar células ou
+  // ao desfazer): esses blocos têm a mesma caixa e não estariam em `redesenhar`.
+  if (tr?.docChanged && origem) tr.mapping.maps.forEach((mapa, i) => mapa.forEach((velhoDe, velhoAte, novoDe, novoAte) => {
+    if (velhoAte === velhoDe || novoAte === novoDe) return
+    const resto = tr.mapping.slice(i + 1)
+    doc.nodesBetween(resto.map(novoDe, -1), resto.map(novoAte, 1), no => {
+      if (!no.isTextblock) return true
+      const o = origem(no)
+      if (o) refazer.add(o)
+      return false
+    })
+  }))
+  for (const no of refazer) {
     const caixa = geo.caixas.get(no)
     const p = indice.localizar(no)
     if (!p) continue
@@ -356,12 +371,15 @@ class Janela {
       if (colocada?.topo !== caixa.topo) el.style.top = `calc(${caixa.topo}px - var(--tome-topo-grupo, 0px))`
       if (colocada?.esquerda !== caixa.esquerda) el.style.left = `${caixa.esquerda}px`
       if (colocada?.altura !== caixa.altura) el.style.height = `${caixa.altura}px`
+      // Só a célula de tabela tem largura: as outras caixas vão até a borda direita, para o clique ao lado do texto.
+      if (colocada?.largura !== caixa.largura) el.style.width = caixa.largura === undefined ? "" : `${caixa.largura}px`
       this.colocadas.set(el, caixa)
     } else {
       delete el.dataset.tomePosto
       el.style.top = ""
       el.style.left = ""
       el.style.height = ""
+      el.style.width = ""
       this.colocadas.delete(el)
     }
   }
@@ -538,7 +556,7 @@ export class EditorPaginado {
       const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
       const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       const geo = geometria(composto, anterior?.geometria)
-      return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
+      return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr, no => this.documento.origem(no)) }
     }
     const gruposDOM = new WeakMap<Node, HTMLElement>()
     const plugin = new Plugin<Leiaute>({
@@ -621,11 +639,12 @@ export class EditorPaginado {
           ...Object.fromEntries(MARCAS.map(({ nome, atalho }) => [atalho, alternarMarca(nome)])),
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
-          Tab: recuarLista, "Shift-Tab": diminuirRecuoLista, Enter: enterLista,
+          Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: enterLista,
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
+        tableEditing({ allowTableNodeSelection: false }),
         keymap(baseKeymap),
       ],
     })
@@ -733,6 +752,8 @@ export class EditorPaginado {
   private teclado(view: EditorView, e: KeyboardEvent): boolean {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) { this.posicaoVertical = null; return false }
     if (e.altKey || e.ctrlKey || e.metaKey || this.compondo) return false
+    // Com células selecionadas, o prosemirror-tables estende a seleção pela grade.
+    if (view.state.selection instanceof CellSelection) return false
     this.sincronizarLeiaute()
     const l = chave.getState(view.state)!
     const pos = view.state.doc.resolve(view.state.selection.head)
@@ -782,6 +803,14 @@ export class EditorPaginado {
     const destino = alvo && l.indice.localizar(alvo.chave as Node)
     if (!destino?.no.inlineContent || !alvo) return false
     const p = destino.offset + 1 + Math.min(alvo.deslocamento, destino.no.content.size)
+    if (e.shiftKey) {
+      // Estender a seleção de uma célula para outra da mesma tabela seleciona as células, como no Word.
+      const a = cellAround(view.state.doc.resolve(view.state.selection.anchor)), h = cellAround(view.state.doc.resolve(p))
+      if (a && h && a.pos !== h.pos && inSameTable(a, h)) {
+        view.dispatch(view.state.tr.setSelection(new CellSelection(a, h)).scrollIntoView())
+        return true
+      }
+    }
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, e.shiftKey ? view.state.selection.anchor : p, p)).scrollIntoView())
     return true
   }

@@ -3,7 +3,7 @@ import type { Command } from "prosemirror-state"
 import type { EstadoFormatacao } from "./formatacao"
 import { alternarTarefa, aplicarLista, configurarMarcador, configurarNumeracao, diminuirRecuoLista, MARCADORES_LISTA, recuarLista } from "./listas"
 
-type Props = { formato: EstadoFormatacao | null; executar: (comando: Command) => void }
+type Props = { formato: EstadoFormatacao | null; executar: (comando: Command, focar?: boolean) => void }
 const TIPOS = [
   { tipo: "marcadores", rotulo: "Marcadores" },
   { tipo: "numerada", rotulo: "Numeração" },

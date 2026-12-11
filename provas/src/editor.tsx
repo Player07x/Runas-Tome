@@ -23,6 +23,32 @@ ${Array.from({ length: 82 }, (_, i) =>
 A referência safira giratória aparece longe do começo.
 `
 
+// `?amostra=referencias`: tabelas, notas de rodapé, sumário e referências cruzadas, com texto escrito para o teste.
+const amostraReferencias = `# Manual de prova
+
+\`\`\`table-of-contents
+\`\`\`
+
+## Primeira parte
+
+Um parágrafo com uma nota de rodapé[^1] e outra nota no próprio texto^[Nota curta escrita na linha.].
+
+| Item | Peso | Preço |
+| :--- | :---: | ---: |
+| Corda | 2 | 10 |
+| Lanterna | 1 | 25 |
+
+${Array.from({ length: 30 }, (_, i) => `Parágrafo de passagem ${i + 1}, para a segunda parte cair noutra página.`).join("\n\n")}
+
+## Segunda parte
+
+### Uma subseção
+
+Um parágrafo com âncora no fim. ^alvo-teste
+
+[^1]: Texto da primeira nota.
+`
+
 function resumo(valores: number[]) {
   const s = [...valores].sort((a, b) => a - b)
   return { mediana: s[Math.floor(s.length * 0.5)], p95: s[Math.floor(s.length * 0.95)], max: s.at(-1) }
@@ -136,7 +162,9 @@ async function medir() {
 // grava como capítulo do cofre; com `?demora`, o salvamento leva 1,5 s, para digitar enquanto ele roda.
 function Anfitriao() {
   const busca = new URLSearchParams(location.search)
-  const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({ md: amostra })
+  const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({
+    md: busca.get("amostra") === "referencias" ? amostraReferencias : amostra,
+  })
   return <TomeApp anfitriao={busca.has("codex") ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
     aoSalvar={async par => {
       Object.assign(window, { provaEditorSalvo: par, provaEditorSalvamentos: ((window as { provaEditorSalvamentos?: number }).provaEditorSalvamentos ?? 0) + 1 })

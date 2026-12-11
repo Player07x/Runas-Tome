@@ -140,9 +140,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, idDeOutro, resolverIma
     setSubstituidas(feito.substituidas)
   }
 
-  function executar(comando: Command) {
+  function executar(comando: Command, focar = false) {
     const view = editor.current?.view
-    if (view && !view.composing) comando(view.state, view.dispatch, view)
+    if (!view || view.composing) return
+    // Com `focar`, o foco volta ao texto depois do comando, como no Word (Ctrl+Z, digitação e setas seguem dali).
+    if (comando(view.state, view.dispatch, view) && focar) view.focus()
   }
 
   function inserirQuebra() {

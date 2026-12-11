@@ -35,7 +35,7 @@ function celula(tag: "td" | "th"): Pick<NodeSpec, "toDOM" | "parseDOM"> {
   }
 }
 
-const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM">> = {
+const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM"> & { tableRole?: string }> = {
   paragrafo: bloco("p"),
   titulo: {
     toDOM: no => [`h${Math.min(6, Math.max(1, Number(no.attrs.nivel) || 1))}`, { class: "tome-bloco" }, 0],
@@ -76,10 +76,11 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM">> = {
     parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: el => ({ linguagem: el.dataset.tomeLinguagem ?? "" }) }],
   },
   regua: { toDOM: () => ["hr", { class: "tome-bloco" }], parseDOM: [{ tag: "hr" }] },
-  tabela: { toDOM: () => ["table", { class: "tome-involucro" }, ["tbody", 0]], parseDOM: [{ tag: "table" }] },
-  linha: invólucro("tr"),
-  celula: celula("td"),
-  cabecalho: celula("th"),
+  // `tableRole` é o que o prosemirror-tables procura para montar a grade.
+  tabela: { tableRole: "table", toDOM: () => ["table", { class: "tome-involucro" }, ["tbody", 0]], parseDOM: [{ tag: "table" }] },
+  linha: { tableRole: "row", ...invólucro("tr") },
+  celula: { tableRole: "cell", ...celula("td") },
+  cabecalho: { tableRole: "header_cell", ...celula("th") },
   quebra: { toDOM: () => ["br"], parseDOM: [{ tag: "br" }] },
   nota: {
     toDOM: no => ["aside", { class: "tome-involucro", "aria-label": `Nota ${no.attrs.rotulo}`, "data-tome-nota": no.attrs.rotulo }, 0],
