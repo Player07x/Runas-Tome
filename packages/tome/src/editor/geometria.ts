@@ -7,8 +7,11 @@ import type { Peca } from "../paginas/linhas"
 import type { Composicao } from "../paginas/paginar"
 
 export const VAO = 16
-/** `celula`: o parágrafo de uma célula de tabela ocupa a célula inteira (para o clique e o realce da seleção). */
-type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta; celula?: boolean }
+/**
+ * `ocupa`: o bloco tem a largura do objeto (o parágrafo da célula ocupa a célula; o sumário, a tabela dele), para o
+ * clique e o realce da seleção.
+ */
+type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta; ocupa?: boolean }
 type Folha = { pagina: Pagina; topo: number; base: number; partes: Map<Node, Parte>; fundo: string }
 type PartePosta = Parte & { folha: Folha }
 export type Caixa = { topo: number; esquerda: number; altura: number; largura?: number; partes: PartePosta[] }
@@ -67,10 +70,9 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     return parte
   }
   let base = pagina.modelo.altura
-  // A nota escrita na chamada (`^[...]`) não tem parágrafo no documento do editor: o papel pinta as linhas dela.
-  const naLinha = new Set(pagina.bandas.flatMap(b => b.colunas.flatMap(c => c.notas.filter(n => n.nota.naLinha).flatMap(n => n.nota.blocos))))
+  // O texto gerado (o sumário, a nota escrita na chamada) não tem parágrafo no documento do editor: o papel o pinta.
   for (const linha of linhasDaPagina(pagina)) {
-    if (!linha.repetida && !naLinha.has(linha.bloco)) {
+    if (!linha.repetida && !linha.bloco.gerado) {
       obter(linha.bloco.chave).linhas.push(linha)
       base = Math.max(base, linha.y + alturaPosta(linha))
     }
@@ -85,12 +87,21 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
       obter(regua.bloco.chave).objeto = regua
       base = Math.max(base, regua.y + regua.altura)
     }
+    for (const t of coluna.tabela) if (!t.repetida && t.bloco.semBordas) {
+      // O sumário: o bloco ocupa as linhas da tabela gerada.
+      const p = obter(t.bloco.chave), o = p.objeto
+      const fim = Math.max(o ? o.y + o.altura : 0, t.y + t.altura)
+      p.objeto = o ? { x: Math.min(o.x, t.x), y: Math.min(o.y, t.y), largura: Math.max(o.x + o.largura, t.x + t.largura) - Math.min(o.x, t.x), altura: fim - Math.min(o.y, t.y) }
+        : { x: t.x, y: t.y, largura: t.largura, altura: t.altura }
+      p.ocupa = true
+      base = Math.max(base, fim)
+    }
     for (const t of coluna.tabela) if (!t.repetida) for (const celula of t.celulas) {
       const paragrafo = celula.celula.blocos[0]
-      if (!paragrafo) continue
+      if (!paragrafo || paragrafo.gerado) continue
       const p = obter(paragrafo.chave)
       p.objeto = { x: celula.x, y: celula.y, largura: celula.largura, altura: celula.altura }
-      p.celula = true
+      p.ocupa = true
     }
   }
   // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
@@ -99,8 +110,8 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
     for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
     for (const t of c.tabela) for (const celula of t.celulas) {
-      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo)
-      if (t.repetida) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.pecas)
+      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo, t.bloco.semBordas)
+      if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     }
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
     for (const n of c.notas) if (n.nota.naLinha) for (const l of n.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
@@ -112,7 +123,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
 function caixaDe(partes: PartePosta[]): Caixa {
   let topo = Infinity, esquerda = Infinity, fim = 0, largura: number | undefined
   for (const parte of partes) {
-    if (parte.celula && parte.objeto) largura = parte.objeto.largura
+    if (parte.ocupa && parte.objeto) largura = parte.objeto.largura
     const base = parte.folha.topo
     for (const linha of parte.linhas) {
       topo = Math.min(topo, base + linha.y)
@@ -282,10 +293,12 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
       el.append(forma)
     }
     for (const t of coluna.tabela) for (const celula of t.celulas) {
-      const forma = retangulo(doc, celula, "tome-forma tome-celula")
-      if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
-      el.append(forma)
-      if (t.repetida) for (const l of celula.linhas) for (const p of l.linha.pecas) {
+      if (!t.bloco.semBordas || celula.celula.fundo) {
+        const forma = retangulo(doc, celula, t.bloco.semBordas ? "tome-forma" : "tome-forma tome-celula")
+        if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
+        el.append(forma)
+      }
+      if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) for (const p of l.linha.pecas) {
         const peca = doc.createElement("span")
         peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
         peca.style.cssText = estiloDaPeca(l, p, l.y)

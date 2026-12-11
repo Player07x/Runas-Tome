@@ -5,6 +5,7 @@
  */
 import { Fragment, type Node } from "prosemirror-model"
 import { TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state"
+import { inserirBloco } from "./comandos"
 import {
   CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow,
   deleteTable, goToNextCell, isInTable, selectedRect, splitCell,
@@ -85,20 +86,9 @@ export function inserirTabela(linhas: number, colunas: number): Command {
     const { tabela, linha, celula, cabecalho, paragrafo } = estado.schema.nodes
     const nova = tabela.create({ alinhamentos: Array(colunas).fill(null) }, Array.from({ length: linhas }, (_v, r) =>
       linha.create(null, Array.from({ length: colunas }, () => (r ? celula : cabecalho).create(null, paragrafo.create())))))
-    const { $from } = estado.selection
-    // Num parágrafo vazio solto, a tabela fica no lugar dele; senão, entra depois do bloco do cursor.
-    const vazio = $from.parent.type === paragrafo && !$from.parent.content.size && $from.depth === 2
-    const tr = estado.tr
-    let inicio: number
-    if (vazio) {
-      inicio = $from.before()
-      tr.replaceWith(inicio, $from.after(), nova)
-    } else {
-      inicio = $from.depth >= 2 ? $from.after(2) : $from.pos
-      tr.insert(inicio, nova)
-    }
-    if (tr.doc.nodeAt(inicio)?.type !== tabela) return false
-    if (dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, inicio + 4)).scrollIntoView())
+    const feito = inserirBloco(estado, nova)
+    if (!feito) return false
+    if (dispatch) dispatch(feito.tr.setSelection(TextSelection.create(feito.tr.doc, feito.inicio + 4)).scrollIntoView())
     return true
   }
 }

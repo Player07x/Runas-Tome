@@ -193,6 +193,12 @@
   pointer-events: none;
 }
 .runas-tome .tome-peca { white-space: pre; pointer-events: auto; }
+/* O sumário (e outro bloco gerado) selecionado inteiro. */
+.runas-tome .tome-superficie .ProseMirror-selectednode[data-tome-posto] {
+  background-color: color-mix(in srgb, Highlight 25%, transparent);
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
 /* Células selecionadas: a seleção do sistema fica escondida, e cada célula ganha o realce inteiro. */
 .runas-tome .tome-superficie .selectedCell > .tome-bloco[data-tome-posto] {
   background-color: color-mix(in srgb, Highlight 35%, transparent);

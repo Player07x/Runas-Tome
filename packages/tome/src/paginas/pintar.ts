@@ -165,7 +165,7 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
             retangulo(celula, { ...c, x: c.x - t.x, y: c.y - t.y })
             celula.setAttribute("role", c.celula.cabecalho ? "columnheader" : "cell")
             celula.style.boxSizing = "border-box"
-            celula.style.border = `0.5px solid ${t.bloco.borda ?? "var(--line, #bea56f)"}`
+            if (!t.bloco.semBordas) celula.style.border = `0.5px solid ${t.bloco.borda ?? "var(--line, #bea56f)"}`
             if (c.celula.fundo || t.bloco.listrada && t.indice % 2 === 1) celula.style.backgroundColor = c.celula.fundo ?? "var(--panel-2, #f0e5cc)"
             celula.append(...c.linhas.map(l => pintarLinha(doc, l, c, opcoes.imagem)))
             faixa.append(celula)

@@ -45,6 +45,11 @@ export type BlocoTexto = Comum & {
   posicoes?: readonly number[]
   estilo: EstiloParagrafo
   capitular?: Capitular | null
+  /**
+   * Texto que o Tome gera e que não está no documento (o sumário, a nota escrita na chamada): o editor o pinta no
+   * papel, sem cursor.
+   */
+  gerado?: boolean
   /** O marcador da lista, pintado na margem da primeira linha. */
   marcador?: { texto: string; fonte: string } | null
   /** Título do livro (vira o capítulo corrente do cabeçalho e o sumário). */
@@ -82,6 +87,8 @@ export type BlocoTabela = Comum & {
   depois: number
   borda?: string | null
   listrada?: boolean
+  /** Sem as linhas das células (o sumário). */
+  semBordas?: boolean
 }
 
 export type BlocoQuebra = Comum & { tipo: "quebra"; de: "pagina" | "coluna" }

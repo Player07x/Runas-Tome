@@ -1,5 +1,5 @@
 import { Mark, type Node } from "prosemirror-model"
-import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
+import { type Command, EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
 import { baseKeymap, chainCommands } from "prosemirror-commands"
 import { CellSelection, cellAround, inSameTable, tableEditing } from "prosemirror-tables"
 import { history, redo, undo } from "prosemirror-history"
@@ -579,7 +579,12 @@ export class EditorPaginado {
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
       const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
-      const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
+      let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
+      // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
+      for (let i = 0; i < 3 && this.conversor.atualizarPaginas(composto); i++) {
+        const refeito = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+        composto = this.paginador.recompor(refeito, composto)
+      }
       const geo = geometria(composto, anterior?.geometria)
       return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr, no => this.documento.origem(no)) }
     }
@@ -755,7 +760,18 @@ export class EditorPaginado {
     const y = e.clientY - r.top
     const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
     if (!folha) return false
-    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, e.clientX - r.left, y - folha.topo, this.medidor)
+    const x = e.clientX - r.left, naFolha = y - folha.topo
+    // O sumário é texto gerado, sem cursor: o clique nele seleciona o bloco inteiro (para apagar ou copiar).
+    for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
+      if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue
+      const s = l.indice.localizar(t.bloco.chave as Node)
+      if (!s) continue
+      view.focus()
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, s.offset)))
+      e.preventDefault()
+      return true
+    }
+    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, x, naFolha, this.medidor)
     if (!alvo) return false
     const p = l.indice.localizar(alvo.chave as Node)
     if (!p) return false
@@ -771,7 +787,7 @@ export class EditorPaginado {
 
   private linhasDaColuna(c: ColunaPosta): LinhaPosta[] {
     return [...c.linhas, ...c.tabela.flatMap(l => l.celulas.flatMap(celula => celula.linhas)),
-      ...c.notas.flatMap(n => n.linhas)].filter(l => !l.repetida).sort((a, b) => a.y - b.y || a.linha.x - b.linha.x)
+      ...c.notas.flatMap(n => n.linhas)].filter(l => !l.repetida && !l.bloco.gerado).sort((a, b) => a.y - b.y || a.linha.x - b.linha.x)
   }
 
   private colunasDaPagina(p: Pagina): ColunaPosta[] { return p.bandas.flatMap(b => b.colunas) }

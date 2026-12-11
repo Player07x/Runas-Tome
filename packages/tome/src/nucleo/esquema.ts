@@ -82,6 +82,11 @@ const nos: Record<string, NodeSpec> = {
     aux: ["colspan", "rowspan", "largura"],
   },
   matematica_bloco: { group: "bloco", atom: true, attrs: { tex: { default: "" } } },
+  /**
+   * Sumário dos títulos do capítulo: o bloco ```` ```table-of-contents ```` (ou ```` ```toc ````) do plugin Automatic
+   * Table of Contents, que o Codex também desenha. `opcoes` é o texto de dentro do bloco, guardado como está.
+   */
+  sumario: { group: "bloco", atom: true, attrs: { linguagem: { default: "table-of-contents" }, opcoes: { default: "" } } },
   /** Definição de nota de rodapé (`[^1]: texto`). */
   nota: { group: "bloco", content: "bloco+", attrs: { rotulo: { default: "1" } } },
   /**

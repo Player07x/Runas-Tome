@@ -41,3 +41,22 @@ export function dividirGrupos(trs: readonly Transaction[], estado: EditorState):
   }
   return tr
 }
+
+/**
+ * Põe um bloco no lugar do cursor: num parágrafo vazio solto, no lugar dele; senão, depois do bloco do grupo em que o
+ * cursor está. Devolve a transação e onde o bloco começa.
+ */
+export function inserirBloco(estado: EditorState, no: Node): { tr: Transaction; inicio: number } | null {
+  const { $from } = estado.selection
+  const vazio = $from.parent.type.name === "paragrafo" && !$from.parent.content.size && $from.depth === 2
+  const tr = estado.tr
+  let inicio: number
+  if (vazio) {
+    inicio = $from.before()
+    tr.replaceWith(inicio, $from.after(), no)
+  } else {
+    inicio = $from.depth >= 2 ? $from.after(2) : $from.pos
+    tr.insert(inicio, no)
+  }
+  return tr.doc.nodeAt(inicio)?.type === no.type ? { tr, inicio } : null
+}

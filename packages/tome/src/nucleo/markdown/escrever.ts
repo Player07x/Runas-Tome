@@ -342,8 +342,8 @@ export function escreverBloco(no: Node, anterior: string | null = null): string 
       })
       return itens.join(a.apertada ? "\n" : "\n\n")
     }
-    case "bloco_codigo": {
-      const t = no.textContent
+    case "bloco_codigo": case "sumario": {
+      const t = no.type.name === "sumario" ? String(a.opcoes ?? "") : no.textContent
       const maior = Math.max(2, ...(t.match(/^`{3,}/gm) ?? []).map(x => x.length))
       const cerca = "`".repeat(maior + 1)
       return `${cerca}${a.linguagem}\n${t}${t && !t.endsWith("\n") ? "\n" : ""}${cerca}`

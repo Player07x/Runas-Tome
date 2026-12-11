@@ -402,7 +402,11 @@ class Blocos {
       case "FencedCode": case "CodeBlock": {
         const info = no.getChild("CodeInfo")
         const texto = no.getChildren("CodeText").map(c => this.s(c)).join("")
-        return [n.bloco_codigo.create({ linguagem: info ? this.s(info) : "" }, texto ? esquema.text(texto) : undefined)]
+        const linguagem = info ? this.s(info) : ""
+        if (no.name === "FencedCode" && (linguagem === "table-of-contents" || linguagem === "toc")) {
+          return [n.sumario.create({ linguagem, opcoes: texto })]
+        }
+        return [n.bloco_codigo.create({ linguagem }, texto ? esquema.text(texto) : undefined)]
       }
       case "HorizontalRule": return [n.regua.create()]
       case "Table": return [this.tabela(no)]

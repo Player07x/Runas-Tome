@@ -5,6 +5,7 @@ import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { alternarNota, inserirNota } from "./notas"
+import { inserirSumario } from "./referencias"
 import { alternarMarca, formatarParagrafo, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 // "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
@@ -70,6 +71,10 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
         onClick={() => executar(inserirNota, true)}>Inserir nota de rodapé</button>
       <button type="button" disabled={!formato?.nota.podeAlternar} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
         onClick={() => executar(alternarNota, true)}>{formato?.nota.naNota ? "Voltar à chamada" : "Ir para a nota"}</button>
+    </fieldset><fieldset className="tome-acoes">
+      <legend>Sumário</legend>
+      <button type="button" disabled={!formato} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
+        onClick={() => executar(inserirSumario, true)}>Inserir sumário</button>
     </fieldset></div>,
     <div key="revisao" className="tome-acoes">
       <button type="button" onClick={() => abrirBusca()}>Localizar</button>

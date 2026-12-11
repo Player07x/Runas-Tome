@@ -44,6 +44,16 @@ Ao abrir, o Tome tira as posições cobertas. Se alguém escreveu numa delas for
 mesclagem passaria por cima de texto, a célula volta a ocupar uma posição só: o texto nunca some por causa do
 auxiliar.
 
+### Sumário e notas de rodapé
+
+O sumário é o bloco ```` ```table-of-contents ```` (ou ```` ```toc ````) do plugin Automatic Table of Contents, que o
+Codex também desenha. O texto de dentro do bloco fica como está; o Tome usa `title:`, `minLevel:` e `maxLevel:`. Sem
+`title:`, o título é "Sumário". O Tome lista os títulos do capítulo com a página de cada um.
+
+As notas de rodapé são as do Markdown: a chamada `[^rótulo]` no texto, a definição `[^rótulo]: texto` (o Tome põe as
+novas no fim do capítulo) e a nota escrita na chamada, `^[texto]`. Na página, as notas são numeradas na ordem das
+chamadas, seja qual for o rótulo, como o Obsidian mostra.
+
 ### O id e a pasta dos auxiliares
 
 O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e
