@@ -33,6 +33,11 @@ export type Composicao = {
 type Memoria = { plano: Plano; brutas: PaginaBruta[] }
 
 function preparar(livro: Livro): Plano {
+  if (livro.secoes.length === 1) {
+    const [secao] = livro.secoes
+    const blocos = secao.blocos.slice()
+    return { faixas: [{ secao, de: 0, ate: blocos.length }], blocos }
+  }
   const blocos: Bloco[] = []
   const faixas = livro.secoes.map(secao => {
     const de = blocos.length
@@ -82,7 +87,7 @@ export class Paginador {
     while (sufixo < novos.length - de && sufixo < velhos.length - de &&
       novos[novos.length - 1 - sufixo] === velhos[velhos.length - 1 - sufixo]) sufixo++
     if (de === novos.length && de === velhos.length) {
-      return this.concluir(livro, plano, memoria.brutas, 0)
+      return this.concluir(livro, plano, memoria.brutas, 0, anterior)
     }
 
     // O corte pode ter consultado uma fatia que acabou na página seguinte. A dependência inclui essa consulta.
@@ -99,16 +104,18 @@ export class Paginador {
       const candidata = memoria.brutas[indice]
       if (!candidata || !secoesNoSufixoIguais || entrada.cursor.i < corteNovo ||
         candidata.entrada.cursor.i < corteVelho || candidata.bandas.some(banda => banda.equilibrada)) return null
-      if (!mesmaEntrada(moverEntrada(candidata.entrada, delta), entrada)) return null
-      return memoria.brutas.slice(indice).map(p => delta === 0 ? p : {
+      if (!mesmaEntrada(delta ? moverEntrada(candidata.entrada, delta) : candidata.entrada, entrada)) return null
+      const resto = memoria.brutas.slice(indice)
+      if (!delta) return resto
+      return resto.map(p => ({
         ...p, entrada: moverEntrada(p.entrada, delta), proxima: moverEntrada(p.proxima, delta),
         consultouAte: p.consultouAte + delta,
-      })
-    })
+      }))
+    }, anterior)
   }
 
   private gerar(livro: Livro, plano: Plano, prefixo: PaginaBruta[] = [],
-    aproveitar?: (entrada: Entrada, indice: number) => PaginaBruta[] | null): Composicao {
+    aproveitar?: (entrada: Entrada, indice: number) => PaginaBruta[] | null, anterior?: Composicao): Composicao {
     const brutas = [...prefixo]
     let entrada: Entrada = prefixo.at(-1)?.proxima ?? { secao: 0, cursor: inicioDe(0) }
     let recompostas = 0
@@ -120,7 +127,7 @@ export class Paginador {
       recompostas++
       entrada = pagina.proxima
     }
-    return this.concluir(livro, plano, brutas, recompostas)
+    return this.concluir(livro, plano, brutas, recompostas, anterior)
   }
 
   private banda(plano: Plano, cursorInicial: Cursor, ate: number, modelo: ModeloPagina,
@@ -221,7 +228,7 @@ export class Paginador {
     return fechar({ secao: s, cursor })
   }
 
-  private concluir(livro: Livro, plano: Plano, brutas: PaginaBruta[], recompostas: number): Composicao {
+  private concluir(livro: Livro, plano: Plano, brutas: PaginaBruta[], recompostas: number, anterior?: Composicao): Composicao {
     let ultimaSecao = -1, numero = 0, capitulo = ""
     const paginas = brutas.map((p, indice): Pagina => {
       const { secao } = plano.faixas[p.entrada.secao], modelo = secao.modelo
@@ -237,6 +244,12 @@ export class Paginador {
         ultimaSecao = p.entrada.secao
       } else numero++
       const rotulo = formatarNumero(numero, secao.numeracao)
+      if (!modelo.cabecalho && !modelo.rodape) {
+        capitulo = p.titulos.at(-1) ?? capitulo
+        const pronta = anterior?.paginas[indice]
+        if (pronta?.bandas === p.bandas && pronta.modelo === modelo && pronta.rotulo === rotulo) return pronta
+        return { numero: fisico, rotulo, modelo, vazia: false, bandas: p.bandas, cabecalho: [], rodape: [] }
+      }
       const valores: Record<string, string> = {
         livro: livro.titulo ?? "", capitulo: p.titulos[0] ?? capitulo, pagina: rotulo, paginas: String(brutas.length),
       }

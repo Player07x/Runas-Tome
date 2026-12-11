@@ -1,6 +1,6 @@
 {
   "name": "@runas/tome",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Runas-Tome: editor de documentos e livros direto nas páginas. Pacote que o Runas-Codex e o app Runas-Tome usam.",
   "license": "MIT",
   "author": "João Antonio",
@@ -46,6 +46,12 @@
     "@lezer/markdown": "1.8.0",
     "fflate": "0.8.3",
     "hyphen": "1.14.1",
-    "prosemirror-model": "1.25.13"
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.2",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.7",
+    "prosemirror-view": "1.44.0"
   }
 }

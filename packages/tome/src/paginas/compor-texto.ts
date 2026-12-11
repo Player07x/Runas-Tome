@@ -4,11 +4,11 @@ import type { Medidor } from "./medir"
 import type { BlocoTexto } from "./modelo"
 import type { LinhaPosta } from "./resultado"
 
-type TextoPreparado = {
-  paragrafo: Paragrafo
-  analise: Analise
+type Variante = { paragrafo: Paragrafo; analise?: Analise }
+
+type TextoPreparado = Variante & {
   porLargura: Map<number, Linha[]>
-  ajustados: Map<number, { paragrafo: Paragrafo; analise: Analise }>
+  ajustados: Map<number, Variante>
   maiorImagem: number
 }
 
@@ -25,36 +25,44 @@ export class CompositorDeTexto {
       hifenizar: bloco.estilo.hifenizar, recuo: bloco.estilo.recuo, capitular: bloco.capitular,
     }
     const maiorImagem = bloco.trechos.reduce((w, t) => Math.max(w, t.imagem ? t.largura ?? 0 : 0), 0)
-    const item: TextoPreparado = { paragrafo, analise: analisar(paragrafo, this.medidor, this.hifenizador),
-      porLargura: new Map(), ajustados: new Map(), maiorImagem }
+    const item: TextoPreparado = { paragrafo, porLargura: new Map(), ajustados: new Map(), maiorImagem }
     this.preparados.set(bloco, item)
     return item
   }
 
-  private ajustar(pronto: TextoPreparado, largura: number) {
+  private ajustar(pronto: TextoPreparado, largura: number): Variante {
     if (pronto.maiorImagem <= largura) return pronto
     const existente = pronto.ajustados.get(largura)
     if (existente) return existente
     const paragrafo = { ...pronto.paragrafo, trechos: pronto.paragrafo.trechos.map(t =>
       t.imagem && t.largura !== undefined && t.largura > largura ? { ...t, largura } : t) }
-    const novo = { paragrafo, analise: analisar(paragrafo, this.medidor, this.hifenizador) }
+    const novo = { paragrafo }
     pronto.ajustados.set(largura, novo)
     return novo
   }
 
   linhas(bloco: BlocoTexto, largura: number, de = 0, k = 0): Linha[] {
     const pronto = this.preparar(bloco)
-    const { paragrafo, analise } = this.ajustar(pronto, largura)
     const { porLargura } = pronto
     let linhas = porLargura.get(largura)
     if (!linhas) {
-      linhas = quebrar(paragrafo, analise, this.medidor, () => ({ x: 0, largura }))
+      const { paragrafo, analise } = this.ajustar(pronto, largura)
+      // As linhas de largura fixa bastam para continuar na mesma largura.
+      linhas = quebrar(paragrafo, analise ?? analisar(paragrafo, this.medidor, this.hifenizador), this.medidor,
+        () => ({ x: 0, largura }))
       porLargura.set(largura, linhas)
     }
     if (de === 0 && k === 0) return linhas
     if (linhas[k]?.de === de) return linhas.slice(k)
-    // O parágrafo já pode ter passado por uma coluna de outra largura.
-    return quebrar(paragrafo, analise, this.medidor, () => ({ x: 0, largura }), de, k)
+    // Só as retomadas em outra largura e as exclusões reutilizam a análise completa.
+    const variacao = this.ajustar(pronto, largura)
+    return quebrar(variacao.paragrafo, this.analisarVariacao(variacao), this.medidor, () => ({ x: 0, largura }), de, k)
+  }
+
+  temLinhasRestantes(bloco: BlocoTexto, largura: number, de: number, k: number, minimo: number): boolean {
+    const linhas = this.linhas(bloco, largura)
+    if (linhas[k]?.de === de) return linhas.length - k >= minimo
+    return this.linhas(bloco, largura, de, k).length >= minimo
   }
 
   linhaEm(bloco: BlocoTexto, largura: number, de: number, k: number, faixa?: Faixa): Linha {
@@ -63,8 +71,12 @@ export class CompositorDeTexto {
       const linhas = pronto.porLargura.get(largura) ?? this.linhas(bloco, largura)
       if (linhas[k]?.de === de) return linhas[k]
     }
-    const { paragrafo, analise } = this.ajustar(pronto, faixa?.largura ?? largura)
-    return quebrar(paragrafo, analise, this.medidor, () => faixa ?? { x: 0, largura }, de, k, 1)[0]
+    const variacao = this.ajustar(pronto, faixa?.largura ?? largura)
+    return quebrar(variacao.paragrafo, this.analisarVariacao(variacao), this.medidor, () => faixa ?? { x: 0, largura }, de, k, 1)[0]
+  }
+
+  private analisarVariacao(variacao: Variante): Analise {
+    return variacao.analise ??= analisar(variacao.paragrafo, this.medidor, this.hifenizador)
   }
 
   /** Fluxo sem quebras de coluna, usado nas células e nas notas. */
@@ -85,9 +97,16 @@ export class CompositorDeTexto {
   }
 }
 
+// A mesma linha costuma voltar à mesma coluna nas recomposições de uma página.
+const linhasMovidas = new WeakMap<Linha, { x: number; linha: Linha }>()
+
 export function moverLinha(linha: Linha, x: number): Linha {
   if (!x) return linha
-  return { ...linha, x: linha.x + x, pecas: linha.pecas.map(peca => ({ ...peca, x: peca.x + x })) }
+  const pronta = linhasMovidas.get(linha)
+  if (pronta?.x === x) return pronta.linha
+  const movida = { ...linha, x: linha.x + x, pecas: linha.pecas.map(peca => ({ ...peca, x: peca.x + x })) }
+  linhasMovidas.set(linha, { x, linha: movida })
+  return movida
 }
 
 

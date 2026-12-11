@@ -1,4 +1,4 @@
-import { Fragment, Node } from "prosemirror-model"
+import { Fragment } from "prosemirror-model"
 import { Transform } from "prosemirror-transform"
 import { esquema } from "../../packages/tome/src/nucleo/esquema"
 import { lerMarkdown } from "../../packages/tome/src/nucleo/markdown/ler"
@@ -9,7 +9,7 @@ import { Paginador, type Composicao } from "../../packages/tome/src/paginas/pagi
 import { pintar } from "../../packages/tome/src/paginas/pintar"
 import { linhasDaPagina } from "../../packages/tome/src/paginas/resultado"
 import { carregar } from "./fontes"
-import { TEXTO_TESTE } from "./texto-teste"
+import { montarLivroSintetico } from "./livro-do-motor"
 
 const status = document.getElementById("resultado")!
 const raiz = document.getElementById("livro")!
@@ -35,28 +35,6 @@ function resumo(composto: Composicao) {
 function numeros(valores: number[]) {
   const v = [...valores].sort((a, b) => a - b)
   return { mediana: v[Math.floor(v.length / 2)], p95: v[Math.floor(v.length * 0.95)], max: v.at(-1) }
-}
-
-function montarLivroSintetico() {
-  const unico = lerMarkdown(TEXTO_TESTE).doc
-  // Cada bloco tem o próprio nó, como num livro editado no ProseMirror.
-  const tamanhos = [...Array(unico.childCount)].map((_, i) => unico.child(i).toJSON())
-  const paginasAlvo = 300
-  const medidor = medidorCanvas()
-  const ensaio = new Paginador(medidor), conversorDeEnsaio = new ConversorDocumento(medidor)
-  const amostra = Array.from({ length: 120 }, (_, i) => Node.fromJSON(esquema, tamanhos[i % tamanhos.length]))
-  const s = ensaio.compor({ secoes: [conversorDeEnsaio.secao(unico.copy(Fragment.fromArray(amostra)))] })
-  const total = Math.ceil(amostra.length * paginasAlvo / Math.max(1, s.paginas.length))
-  const blocos = Array.from({ length: Math.ceil(total * 1.2) }, (_, i) => Node.fromJSON(esquema, tamanhos[i % tamanhos.length]))
-  let de = 1, ate = blocos.length
-  while (de < ate) {
-    const meio = (de + ate) >>> 1
-    const teste = unico.copy(Fragment.fromArray(blocos.slice(0, meio)))
-    const resultado = ensaio.compor({ secoes: [conversorDeEnsaio.secao(teste)] })
-    if (resultado.paginas.length >= paginasAlvo) ate = meio
-    else de = meio + 1
-  }
-  return unico.copy(Fragment.fromArray(blocos.slice(0, de)))
 }
 
 async function sintetico() {

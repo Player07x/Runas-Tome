@@ -8,5 +8,5 @@
     "outDir": "dist/tipos",
     "types": []
   },
-  "include": ["src/index.ts"]
+  "include": ["src/index.ts", "src/paginas/hyphen-pt.d.ts"]
 }
