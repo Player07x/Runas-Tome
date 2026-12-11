@@ -83,7 +83,6 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
   return mapeadas.remove([...remover]).add(doc, adicionar)
 }
 
-/** Os limites dos grupos são da vista. A junção nos dois níveis mantém os comandos do editor nesses limites. */
 // Com o campo limitado ao grupo do cursor, o navegador não passa a seta para o grupo vizinho: o editor passa.
 function atravessarDivisa(dir: -1 | 1, estender: boolean): Command {
   return (estado, dispatch, view) => {
