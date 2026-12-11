@@ -22,6 +22,17 @@ desfaz o par. `vincularAuxiliar` põe a propriedade mexendo só nessa linha, e `
 | `gravarCapitulo(doc, par, { idDeOutro })` | O mesmo que `salvarPar`, já com a propriedade `tome` no `.md` e o caminho do auxiliar. É o que o Codex usa para gravar. |
 | `caminhoDoAuxiliar(id)` / `idDoCaminho(caminho)` | O caminho do auxiliar no cofre e o caminho de volta para o id. |
 
+### Listas, estilos e tema do documento
+
+O Markdown guarda a estrutura das listas, a numeração e o estado das tarefas. O auxiliar guarda o marcador visual
+e, quando necessário, o separador de numeração que o editor deve mostrar. O Markdown pode usar outro separador
+para manter duas listas vizinhas distintas.
+
+A chave `tomeEstilos` do auxiliar guarda o catálogo de estilos de parágrafo e de caractere e o tema do documento,
+com fontes locais e cores. Parágrafos e trechos guardam apenas o identificador do estilo. Os títulos continuam
+sendo títulos do Markdown. Os estilos decorativos e o tema são reaplicados ao reabrir o par ou o capítulo do `.tom`.
+A regra dos parágrafos gêmeos também vale para os identificadores de estilo.
+
 ### O id e a pasta dos auxiliares
 
 O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e

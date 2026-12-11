@@ -111,6 +111,23 @@
 }
 .runas-tome .tome-inspetor[hidden] { display: none; }
 .runas-tome .tome-inspetor label { display: grid; gap: 4px; }
+.runas-tome .tome-grupos-faixa,
+.runas-tome .tome-ferramentas-lista { display: grid; gap: 8px; min-width: 0; }
+.runas-tome .tome-configuracao { padding-top: 6px; border-top: 1px solid var(--tome-linha); }
+.runas-tome .tome-configuracao summary {
+  width: fit-content;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 8px;
+  box-sizing: border-box;
+  cursor: pointer;
+  font-weight: 650;
+}
+.runas-tome .tome-configuracao summary:focus-visible { outline: 2px solid var(--tome-foco); outline-offset: 2px; }
+.runas-tome .tome-campos { align-items: end; }
+.runas-tome .tome-campos label,
+.runas-tome .tome-escolher-marcador { display: grid; gap: 4px; flex: 0 1 180px; min-width: 0; max-width: 100%; }
+.runas-tome .tome-escolher-marcador { width: 180px; }
 @container tome (max-width: 680px) {
   .runas-tome .tome-faixa-topo { justify-content: flex-start; }
   .runas-tome .tome-faixa-alterna { display: inline-block; }

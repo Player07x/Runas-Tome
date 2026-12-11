@@ -84,7 +84,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     }
   }
   // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
-  const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.cabecalho, pagina.rodape]
+  const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.modelo.corPapel, pagina.modelo.corTexto, pagina.cabecalho, pagina.rodape]
   for (const banda of pagina.bandas) for (const [i, c] of banda.colunas.entries()) {
     if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
     for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
@@ -244,6 +244,8 @@ function retangulo(doc: Document, r: Retangulo, classe: string): HTMLElement {
 export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
   const { pagina } = folha
   const el = retangulo(doc, { x: 0, y: folha.topo, largura: pagina.modelo.largura, altura: pagina.modelo.altura }, "tome-papel")
+  if (pagina.modelo.corPapel) el.style.backgroundColor = pagina.modelo.corPapel
+  if (pagina.modelo.corTexto) el.style.color = pagina.modelo.corTexto
   for (const banda of pagina.bandas) for (const [i, coluna] of banda.colunas.entries()) {
     if (i > 0 && banda.fio) {
       const a = banda.colunas[i - 1]

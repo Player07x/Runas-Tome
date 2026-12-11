@@ -92,6 +92,8 @@ export type Faixas = { esquerda?: string; centro?: string; direita?: string }
 export type Margens = { cima: number; baixo: number; interna: number; externa: number }
 
 export type ModeloPagina = {
+  corPapel?: string
+  corTexto?: string
   largura: number
   altura: number
   margens: Margens

@@ -1,5 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import type { Command } from "prosemirror-state"
+import type { EstilosDocumento } from "../nucleo/estilos"
+import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
+import { FerramentasLista } from "./FerramentasLista"
 import { alternarMarca, formatarParagrafo, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 const ABAS = ["Início", "Inserir", "Layout", "Referências", "Revisão"] as const
@@ -10,6 +13,7 @@ const ALINHAMENTOS = [
 
 type FaixaProps = {
   formato: EstadoFormatacao | null
+  estilos: EstilosDocumento
   executar: (comando: Command) => void
   inserirQuebra: () => void
   abrirBusca: (substituir?: boolean) => void
@@ -17,7 +21,7 @@ type FaixaProps = {
   salvar?: ReactNode
 }
 
-export function Faixa({ formato, executar, inserirQuebra, abrirBusca, inspetor, salvar }: FaixaProps) {
+export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, salvar }: FaixaProps) {
   const id = useId()
   const abas = useRef<(HTMLButtonElement | null)[]>([])
   const [ativa, setAtiva] = useState(0)
@@ -32,15 +36,17 @@ export function Faixa({ formato, executar, inserirQuebra, abrirBusca, inspetor, 
     abas.current[destino]?.focus()
   }
   const paineis = [
-    <fieldset key="texto" className="tome-acoes">
+    <div key="texto" className="tome-grupos-faixa"><fieldset className="tome-acoes">
       <legend>Formatação de texto</legend>
       {MARCAS.map(({ nome, rotulo, atalho }, i) => <button type="button" data-tome-formato={nome} key={nome}
         title={rotulo + " (" + atalho.replace("Mod", "Ctrl/⌘").replace("-Shift", "+Shift").replace(/-([a-z])$/, (_, letra: string) => "+" + letra.toUpperCase()) + ")"}
         aria-pressed={formato?.marcas[i] ?? false} disabled={!formato?.permiteMarcas}
         onMouseDown={e => { if (e.button === 0) e.preventDefault() }} onClick={() => executar(alternarMarca(nome))}>{rotulo}</button>)}
-    </fieldset>,
+    </fieldset><FerramentasLista formato={formato} executar={executar} />
+      <AplicarEstilos config={estilos} formato={formato} executar={executar} />
+    </div>,
     <div key="inserir" className="tome-acoes"><button type="button" onClick={inserirQuebra}>Quebra de linha</button></div>,
-    <fieldset key="alinhamento" className="tome-acoes">
+    <div key="alinhamento" className="tome-grupos-faixa"><fieldset className="tome-acoes">
       <legend>Alinhamento do parágrafo</legend>
       {ALINHAMENTOS.map(({ valor, rotulo }) => <button key={valor} type="button"
         aria-pressed={formato?.paragrafo.alinhamento === valor} disabled={formato?.paragrafo.alinhamento === undefined}
@@ -48,7 +54,7 @@ export function Faixa({ formato, executar, inserirQuebra, abrirBusca, inspetor, 
         onClick={() => executar(formatarParagrafo("alinhamento", valor))}>{rotulo}</button>)}
       <button type="button" disabled={formato?.paragrafo.alinhamento === undefined || formato.paragrafo.alinhamento === null}
         onClick={() => executar(formatarParagrafo("alinhamento", null))}>Padrão</button>
-    </fieldset>,
+    </fieldset><EditarEstilos config={estilos} executar={executar} /><EditarTema config={estilos} executar={executar} /></div>,
     <p key="referencias" className="tome-aba-status">Notas, sumário e referências estarão nesta aba.</p>,
     <div key="revisao" className="tome-acoes">
       <button type="button" onClick={() => abrirBusca()}>Localizar</button>

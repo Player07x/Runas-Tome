@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import type { Command, EditorState } from "prosemirror-state"
+import { lerEstilos } from "../nucleo/estilos"
 import { gravarCapitulo } from "../nucleo/cofre"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { VERSAO } from "../versao"
@@ -54,6 +55,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, idDeOutro, resolverIma
   const inspetorId = useId()
   const [formato, setFormato] = useState<EstadoFormatacao | null>(null)
   const formatoAtual = useRef<EstadoFormatacao | null>(null)
+  const origemEstilos = useRef<unknown>(null)
+  const [estilos, setEstilos] = useState(() => lerEstilos(null))
   const [termo, setTermo] = useState("")
   const [resultado, setResultado] = useState<ResultadoBusca | null>(null)
   const [sujo, setSujo] = useState(false)
@@ -74,6 +77,10 @@ export function TomeApp({ anfitriao, documento, aoSalvar, idDeOutro, resolverIma
   }
 
   function atualizarFormato(estado: EditorState) {
+    if (origemEstilos.current !== estado.doc.attrs.tomeEstilos) {
+      origemEstilos.current = estado.doc.attrs.tomeEstilos
+      setEstilos(lerEstilos(origemEstilos.current))
+    }
     const novo = estadoFormatacao(estado)
     if (!mesmaFormatacao(formatoAtual.current, novo)) {
       formatoAtual.current = novo
@@ -185,7 +192,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, idDeOutro, resolverIma
         encontrar(undefined, e.shiftKey ? -1 : 1)
       }
     }}>
-      <Faixa formato={formato} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
+      <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
         salvar={aoSalvar && <button type="button" disabled={!sujo || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
       {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>

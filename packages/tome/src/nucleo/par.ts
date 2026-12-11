@@ -17,6 +17,7 @@ import {
   type BlocoAux,
   type Perda,
 } from "./auxiliar"
+import { lerEstilos } from "./estilos"
 import { escreverMarkdown } from "./markdown/escrever"
 import { lerMarkdown, separarFrontmatter, type Fonte } from "./markdown/ler"
 import { blocosDeTexto, hash, textoDoBloco } from "./texto"
@@ -85,6 +86,11 @@ export function garantirIds(doc: Node): Node {
   return mudou ? novo : doc
 }
 
+function aplicarEstilos(doc: Node, aux: Auxiliar): Node {
+  if (!aux.tomeEstilos) return doc
+  return doc.type.create({ ...doc.attrs, tomeEstilos: lerEstilos(aux.tomeEstilos) }, doc.content)
+}
+
 /** Abre um capítulo: o `.md` e, se houver, o texto do auxiliar. */
 export function abrirPar(md: string, auxTexto?: string | null): Par {
   const { doc, fonte } = lerMarkdown(md)
@@ -97,11 +103,11 @@ export function abrirPar(md: string, auxTexto?: string | null): Par {
     return { doc: comIds, fonte, aux, perdas: [], reancorado: false }
   }
   if (anterior.md === hash(md) && anterior.blocos.length === textos.length && anterior.blocos.every((b, i) => b.hash === hash(textoDoBloco(textos[i])))) {
-    return { doc: aplicarAuxiliar(doc, anterior.blocos), fonte, aux: anterior, perdas: [], reancorado: false }
+    return { doc: aplicarEstilos(aplicarAuxiliar(doc, anterior.blocos), anterior), fonte, aux: anterior, perdas: [], reancorado: false }
   }
   const r = reancorar(anterior, doc)
   const aux = { ...r.aux, md: hash(md) }
-  return { doc: aplicarAuxiliar(doc, aux.blocos), fonte, aux, perdas: r.perdas, reancorado: true }
+  return { doc: aplicarEstilos(aplicarAuxiliar(doc, aux.blocos), aux), fonte, aux, perdas: r.perdas, reancorado: true }
 }
 
 /** Maior subsequência comum entre dois textos de blocos. */
@@ -151,7 +157,8 @@ export function salvarPar(doc: Node, fonte?: Fonte, anterior?: Auxiliar): Salvo 
   })
   const { formato: _f, md: _m, blocos: _b, ...extra } = anterior ?? ({} as Partial<Auxiliar>)
   const aux: Auxiliar = { ...extra, formato: FORMATO, md: hash(md), blocos }
-  return { md, aux: escreverAuxiliar(aux), doc: aplicarAuxiliar(relido.doc, blocos), fonte: relido.fonte }
+  if (doc.attrs.tomeEstilos) aux.tomeEstilos = lerEstilos(doc.attrs.tomeEstilos)
+  return { md, aux: escreverAuxiliar(aux), doc: aplicarEstilos(aplicarAuxiliar(relido.doc, blocos), aux), fonte: relido.fonte }
 }
 
 // ---------- o vínculo no frontmatter ----------

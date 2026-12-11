@@ -14,6 +14,7 @@ import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "
 import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
+import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -53,11 +54,14 @@ export function modeloEditavel(espaco: number): ModeloPagina {
 
 function mudouFormatacao(antes: EditorState, depois: EditorState) {
   const a = antes.selection, b = depois.selection
-  if (a.empty !== b.empty) return true
+  if (antes.doc.attrs.tomeEstilos !== depois.doc.attrs.tomeEstilos || a.empty !== b.empty) return true
   if (!b.empty) return !a.eq(b) || antes.doc !== depois.doc
   const x = a.$from, y = b.$from
-  return x.start() !== y.start() || x.depth !== y.depth || !x.parent.sameMarkup(y.parent) ||
-    !Mark.sameSet(antes.storedMarks ?? x.marks(), depois.storedMarks ?? y.marks())
+  if (x.start() !== y.start() || x.depth !== y.depth || !x.parent.sameMarkup(y.parent) ||
+    !Mark.sameSet(antes.storedMarks ?? x.marks(), depois.storedMarks ?? y.marks())) return true
+  // Os atributos da lista e da tarefa ficam nos pais do parágrafo.
+  for (let d = x.depth - 1; d > 1; d--) if (!x.node(d).sameMarkup(y.node(d))) return true
+  return false
 }
 
 function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
@@ -510,7 +514,7 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
-      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo })] }
+      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
       const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       const geo = geometria(composto, anterior?.geometria)
       return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
@@ -596,6 +600,7 @@ export class EditorPaginado {
           ...Object.fromEntries(MARCAS.map(({ nome, atalho }) => [atalho, alternarMarca(nome)])),
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
+          Tab: recuarLista, "Shift-Tab": diminuirRecuoLista, Enter: enterLista,
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),

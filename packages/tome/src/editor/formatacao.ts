@@ -1,6 +1,7 @@
 import { toggleMark } from "prosemirror-commands"
 import type { Mark, Node } from "prosemirror-model"
 import type { Command, EditorState } from "prosemirror-state"
+import { listaDoCursor } from "./listas"
 
 export const MARCAS = [
   { nome: "negrito", rotulo: "Negrito", atalho: "Mod-b" },
@@ -23,7 +24,7 @@ export function alternarMarca(nome: NomeMarca): Command {
   return (estado, dispatch) => toggleMark(estado.schema.marks[nome])(estado, dispatch)
 }
 
-function blocosSelecionados(estado: EditorState, visitar: (no: Node, pos: number) => void) {
+export function blocosSelecionados(estado: EditorState, visitar: (no: Node, pos: number) => void) {
   const { doc, selection: { from, to, empty, $from } } = estado
   if (empty) {
     if ($from.depth && $from.parent.isTextblock) visitar($from.parent, $from.before())
@@ -70,13 +71,19 @@ export type EstadoFormatacao = {
   marcas: readonly (boolean | "mixed")[]
   permiteMarcas: boolean
   paragrafo: Partial<Record<AtributoParagrafo, Valor>>
+  estiloParagrafo: string
+  estiloCaractere: string
+  lista?: { numerada: boolean; marcador: string; inicio: number; separador: string; tarefa: boolean | null }
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
   const { from, to, empty, $from } = estado.selection
   const comMarca = MARCAS.map(() => false), semMarca = MARCAS.map(() => false)
   let permiteMarcas = false
+  let estiloCaractere: string | undefined
   const contar = (marcas: readonly Mark[], bloco: Node) => {
+    const nome = estado.schema.marks.estilo_nome.isInSet(marcas)?.attrs.id as string | undefined
+    estiloCaractere = estiloCaractere === undefined ? nome ?? "" : estiloCaractere === (nome ?? "") ? estiloCaractere : ""
     MARCAS.forEach(({ nome }, i) => {
       const tipo = estado.schema.marks[nome]
       if (!bloco.type.allowsMarkType(tipo)) return
@@ -97,10 +104,21 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
       else if (paragrafo[attr] !== no.attrs[attr]) paragrafo[attr] = ""
     }
   })
-  return { marcas: comMarca.map((sim, i) => sim && (semMarca[i] ? "mixed" : true)), permiteMarcas, paragrafo }
+  const f = listaDoCursor(estado)
+  const estiloParagrafo = $from.parent.attrs.estilo as string | undefined
+  return {
+    marcas: comMarca.map((sim, i) => sim && (semMarca[i] ? "mixed" : true)), permiteMarcas, paragrafo,
+    estiloParagrafo: estiloParagrafo || ($from.parent.type.name === "titulo" ? "titulo-" + $from.parent.attrs.nivel : "normal"),
+    estiloCaractere: estiloCaractere ?? "",
+    lista: f ? { numerada: f.no.type.name === "lista_numerada", marcador: f.no.attrs.marcadorVisual ?? "",
+      inicio: f.no.attrs.inicio ?? 1, separador: f.no.attrs.separadorVisual ?? f.no.attrs.separador ?? ".", tarefa: f.item?.attrs.tarefa ?? null } : undefined,
+  }
 }
 
 export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao) {
   return !!a && a.permiteMarcas === b.permiteMarcas && a.marcas.every((v, i) => v === b.marcas[i]) &&
-    ATRIBUTOS.every(attr => a.paragrafo[attr] === b.paragrafo[attr])
+    a.estiloParagrafo === b.estiloParagrafo && a.estiloCaractere === b.estiloCaractere &&
+    ATRIBUTOS.every(attr => a.paragrafo[attr] === b.paragrafo[attr]) &&
+    a.lista?.numerada === b.lista?.numerada && a.lista?.marcador === b.lista?.marcador &&
+    a.lista?.inicio === b.lista?.inicio && a.lista?.separador === b.lista?.separador && a.lista?.tarefa === b.lista?.tarefa
 }

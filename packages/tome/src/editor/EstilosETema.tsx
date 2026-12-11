@@ -1,0 +1,133 @@
+import { useEffect, useState, type FormEvent } from "react"
+import type { Command } from "prosemirror-state"
+import { catalogoEstilos, FONTES_TEMA, fonteDoTema, type EstilosDocumento, type TemaDocumento, type TipoEstilo } from "../nucleo/estilos"
+import { aplicarEstiloCaractere, aplicarEstiloParagrafo, salvarEstilo, trocarTema } from "./estilos"
+import type { EstadoFormatacao } from "./formatacao"
+
+type Edicao = { config: EstilosDocumento; executar: (comando: Command) => void }
+
+export function AplicarEstilos({ config, formato, executar }: Edicao & { formato: EstadoFormatacao | null }) {
+  const paragrafos = catalogoEstilos(config, "paragrafo"), caracteres = catalogoEstilos(config, "caractere")
+  const p = formato?.estiloParagrafo
+  const c = formato?.estiloCaractere
+  return <fieldset className="tome-acoes tome-campos">
+    <legend>Estilos</legend>
+    <label>Estilo de parágrafo
+      <select value={paragrafos.some(e => e.id === p) ? p : "normal"} disabled={!formato || formato.paragrafo.alinhamento === undefined}
+        onChange={e => executar(aplicarEstiloParagrafo(e.currentTarget.value))}>
+        {paragrafos.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+      </select>
+    </label>
+    <label>Estilo de caractere
+      <select value={caracteres.some(e => e.id === c) ? c : ""} disabled={!formato?.permiteMarcas}
+        onChange={e => executar(aplicarEstiloCaractere(e.currentTarget.value || null))}>
+        <option value="">Sem estilo</option>
+        {caracteres.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+      </select>
+    </label>
+  </fieldset>
+}
+
+function OpcoesFonte() {
+  return <><option value="">Padrão</option>{FONTES_TEMA.map(f => <option key={f} value={f}>{f}</option>)}</>
+}
+
+export function EditarEstilos({ config, executar }: Edicao) {
+  const [tipo, setTipo] = useState<TipoEstilo>("paragrafo")
+  const [id, setId] = useState("normal")
+  const [erro, setErro] = useState("")
+  const [mensagem, setMensagem] = useState("")
+  const catalogo = catalogoEstilos(config, tipo)
+  const atual = catalogo.find(e => e.id === id)
+  const [nome, setNome] = useState("")
+  const [fonte, setFonte] = useState("")
+  const [tamanho, setTamanho] = useState("")
+  const [cor, setCor] = useState("")
+  const [negrito, setNegrito] = useState("")
+  const [italico, setItalico] = useState("")
+  useEffect(() => {
+    setNome(atual?.nome ?? "")
+    setFonte(atual?.fonte ?? "")
+    setTamanho(atual?.tamanho?.toString() ?? "")
+    setCor(atual?.cor ?? "")
+    setNegrito(atual?.negrito?.toString() ?? "")
+    setItalico(atual?.italico?.toString() ?? "")
+    setErro("")
+  }, [atual, tipo])
+
+  function salvar(ev: FormEvent) {
+    ev.preventDefault()
+    const nomeLimpo = nome.trim()
+    if (!nomeLimpo) { setErro("Informe o nome do estilo."); return }
+    if (catalogo.some(e => e.id !== id && e.nome.toLocaleLowerCase("pt-BR") === nomeLimpo.toLocaleLowerCase("pt-BR"))) {
+      setErro("Já existe um estilo com esse nome.")
+      return
+    }
+    const chave = id || "estilo-" + crypto.getRandomValues(new Uint32Array(2)).join("-")
+    executar(salvarEstilo(tipo, {
+      id: chave, nome: nomeLimpo, fonte, tamanho: tamanho ? Number(tamanho) : undefined, cor,
+      negrito: negrito ? negrito === "true" : undefined, italico: italico ? italico === "true" : undefined,
+    }))
+    setId(chave)
+    setErro("")
+    setMensagem("Estilo salvo no documento.")
+  }
+
+  return <details className="tome-configuracao">
+    <summary>Editar estilos</summary>
+    <form className="tome-acoes tome-campos" onSubmit={salvar}>
+      <label>Tipo de estilo
+        <select value={tipo} onChange={e => {
+          const t = e.currentTarget.value === "caractere" ? "caractere" : "paragrafo"
+          setTipo(t); setId(t === "paragrafo" ? "normal" : "enfase"); setMensagem("")
+        }}><option value="paragrafo">Parágrafo</option><option value="caractere">Caractere</option></select>
+      </label>
+      <label>Estilo a editar
+        <select value={id} onChange={e => { setId(e.currentTarget.value); setMensagem("") }}>
+          <option value="">Novo estilo</option>
+          {catalogo.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+        </select>
+      </label>
+      <label>Nome do estilo<input required maxLength={64} value={nome} onChange={e => setNome(e.currentTarget.value)} /></label>
+      <label>Fonte do estilo<select value={fonte} onChange={e => setFonte(e.currentTarget.value)}><OpcoesFonte /></select></label>
+      <label>Tamanho do estilo (pt)<input type="number" min={6} max={48} step="any" value={tamanho} onChange={e => setTamanho(e.currentTarget.value)} /></label>
+      <label>Cor do estilo<input value={cor} pattern="#[0-9A-Fa-f]{6}" placeholder="#334466" onChange={e => setCor(e.currentTarget.value)} /></label>
+      <label>Peso do estilo<select value={negrito} onChange={e => setNegrito(e.currentTarget.value)}>
+        <option value="">Padrão</option><option value="true">Negrito</option><option value="false">Regular</option>
+      </select></label>
+      <label>Inclinação do estilo<select value={italico} onChange={e => setItalico(e.currentTarget.value)}>
+        <option value="">Padrão</option><option value="true">Itálico</option><option value="false">Regular</option>
+      </select></label>
+      <button type="submit">Salvar estilo</button>
+      <span role="status" aria-atomic="true">{erro || mensagem}</span>
+    </form>
+  </details>
+}
+
+export function EditarTema({ config, executar }: Edicao) {
+  const [tema, setTema] = useState<TemaDocumento>(config.tema)
+  const [mensagem, setMensagem] = useState("")
+  useEffect(() => { setTema(config.tema) }, [config.tema])
+  return <details className="tome-configuracao">
+    <summary>Tema do documento</summary>
+    <form className="tome-acoes tome-campos" onSubmit={e => {
+      e.preventDefault()
+      executar(trocarTema(tema))
+      setMensagem("Tema aplicado ao documento.")
+    }}>
+      <label>Fonte do corpo<select value={tema.corpo ?? ""} onChange={e => { const corpo = fonteDoTema(e.currentTarget.value); setTema(t => ({ ...t, corpo })) }}>
+        <OpcoesFonte />
+      </select></label>
+      <label>Fonte dos títulos<select value={tema.titulos ?? ""} onChange={e => { const titulos = fonteDoTema(e.currentTarget.value); setTema(t => ({ ...t, titulos })) }}>
+        <OpcoesFonte />
+      </select></label>
+      <label>Cor do texto<input value={tema.texto ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#334466"
+        onChange={e => { const texto = e.currentTarget.value; setTema(t => ({ ...t, texto })) }} /></label>
+      <label>Cor do papel<input value={tema.papel ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#F5F1E8"
+        onChange={e => { const papel = e.currentTarget.value; setTema(t => ({ ...t, papel })) }} /></label>
+      <button type="submit">Aplicar tema</button>
+      <button type="button" onClick={() => { executar(trocarTema({})); setMensagem("Tema padrão aplicado.") }}>Tema padrão</button>
+      <span role="status" aria-atomic="true">{mensagem}</span>
+    </form>
+  </details>
+}

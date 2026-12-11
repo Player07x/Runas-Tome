@@ -22,7 +22,7 @@ const ID = { id: { default: null }, ancora: { default: null } }
 export type AlinhamentoColuna = "esquerda" | "centro" | "direita" | null
 
 const nos: Record<string, NodeSpec> = {
-  doc: { content: "bloco+" },
+  doc: { content: "bloco+", attrs: { tomeEstilos: { default: null } } },
 
   paragrafo: {
     group: "bloco",
@@ -47,11 +47,15 @@ const nos: Record<string, NodeSpec> = {
   },
   /** O título da caixa, na primeira linha (`[!tipo] título`). Vazio quando o `.md` não tem título. */
   caixa_titulo: { content: "inline*", attrs: { ...ID }, defining: true },
-  lista: { group: "bloco", content: "item+", attrs: { apertada: { default: true }, marcador: { default: "-" } } },
+  lista: {
+    group: "bloco", content: "item+", aux: ["marcadorVisual"],
+    attrs: { apertada: { default: true }, marcador: { default: "-" }, marcadorVisual: { default: null } },
+  },
   lista_numerada: {
     group: "bloco",
     content: "item+",
-    attrs: { apertada: { default: true }, inicio: { default: 1 }, separador: { default: "." } },
+    aux: ["separadorVisual"],
+    attrs: { apertada: { default: true }, inicio: { default: 1 }, separador: { default: "." }, separadorVisual: { default: null } },
   },
   item: { content: "paragrafo bloco*", defining: true, attrs: { tarefa: { default: null } } },
   bloco_codigo: {
@@ -128,6 +132,7 @@ const marcas: Record<string, MarkSpec> = {
   sublinhado: { aux: true },
   sobrescrito: { aux: true, excludes: "subscrito" },
   subscrito: { aux: true, excludes: "sobrescrito" },
+  estilo_nome: { aux: true, attrs: { id: { default: "" } } },
   /** Cor, tamanho, fonte e versalete do trecho (no Codex de hoje, `<span style>`). */
   estilo_texto: {
     aux: true,

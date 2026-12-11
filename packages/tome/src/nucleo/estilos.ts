@@ -1,0 +1,78 @@
+export const FONTES_TEMA = ["EB Garamond", "Cinzel", "Georgia", "Arial", "Geist", "Source Serif 4", "Atkinson Hyperlegible Next"] as const
+export type FonteTema = typeof FONTES_TEMA[number]
+
+export type EstiloNomeado = {
+  id: string
+  nome: string
+  fonte?: FonteTema
+  tamanho?: number
+  cor?: string
+  negrito?: boolean
+  italico?: boolean
+}
+
+export type TemaDocumento = { corpo?: FonteTema; titulos?: FonteTema; texto?: string; papel?: string }
+export type EstilosDocumento = { paragrafo: EstiloNomeado[]; caractere: EstiloNomeado[]; tema: TemaDocumento }
+export type TipoEstilo = "paragrafo" | "caractere"
+
+const PADROES: Record<TipoEstilo, readonly EstiloNomeado[]> = {
+  paragrafo: [
+    { id: "normal", nome: "Normal" },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: "titulo-" + (i + 1), nome: "Título " + (i + 1) })),
+    { id: "citacao", nome: "Citação", italico: true },
+    { id: "legenda", nome: "Legenda", tamanho: 9, italico: true },
+  ],
+  caractere: [
+    { id: "enfase", nome: "Ênfase", italico: true },
+    { id: "forte", nome: "Forte", negrito: true },
+  ],
+}
+
+const VAZIO: EstilosDocumento = { paragrafo: [], caractere: [], tema: {} }
+const objeto = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {}
+export function fonteDoTema(v: unknown): FonteTema | undefined {
+  return FONTES_TEMA.find(fonte => fonte === v)
+}
+export function corDoTema(v: unknown): string | undefined {
+  if (typeof v === "string" && /^#[\da-f]{6}$/i.test(v)) return v.toLowerCase()
+}
+
+export function lerEstilo(v: unknown): EstiloNomeado | undefined {
+  const a = objeto(v)
+  if (typeof a.id !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(a.id) || typeof a.nome !== "string" || !a.nome.trim()) return
+  const e: EstiloNomeado = { id: a.id, nome: a.nome.trim().slice(0, 64) }
+  const fonte = fonteDoTema(a.fonte), cor = corDoTema(a.cor)
+  if (fonte) e.fonte = fonte
+  if (cor) e.cor = cor
+  if (typeof a.tamanho === "number" && a.tamanho >= 6 && a.tamanho <= 48) e.tamanho = a.tamanho
+  if (typeof a.negrito === "boolean") e.negrito = a.negrito
+  if (typeof a.italico === "boolean") e.italico = a.italico
+  return e
+}
+
+function lerCatalogo(v: unknown): EstiloNomeado[] {
+  if (!Array.isArray(v)) return []
+  const resultado = new Map<string, EstiloNomeado>()
+  for (const valor of v) {
+    const estilo = lerEstilo(valor)
+    if (estilo) resultado.set(estilo.id, estilo)
+  }
+  return [...resultado.values()]
+}
+
+export function lerEstilos(v: unknown): EstilosDocumento {
+  if (!v) return VAZIO
+  const a = objeto(v), t = objeto(a.tema), tema: TemaDocumento = {}
+  const corpo = fonteDoTema(t.corpo), titulos = fonteDoTema(t.titulos), texto = corDoTema(t.texto), papel = corDoTema(t.papel)
+  if (corpo) tema.corpo = corpo
+  if (titulos) tema.titulos = titulos
+  if (texto) tema.texto = texto
+  if (papel) tema.papel = papel
+  return { paragrafo: lerCatalogo(a.paragrafo), caractere: lerCatalogo(a.caractere), tema }
+}
+
+export function catalogoEstilos(config: EstilosDocumento, tipo: TipoEstilo): EstiloNomeado[] {
+  const resultado = new Map(PADROES[tipo].map(e => [e.id, e]))
+  for (const e of config[tipo]) resultado.set(e.id, e)
+  return [...resultado.values()]
+}

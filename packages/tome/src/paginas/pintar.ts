@@ -86,7 +86,7 @@ function margem(doc: Document, trecho: FaixaPosta): HTMLElement {
 const FOLHA = `
 .runas-tome .tome-paginas { overflow: auto; max-inline-size: 100%; }
 .runas-tome .tome-pagina { position: relative; box-sizing: content-box; color: var(--text, #30251e); background: var(--panel, #fffdf8); margin: 0 auto 16px; }
-.runas-tome .tome-faixa { position: absolute; white-space: pre; }
+.runas-tome .tome-pagina > .tome-faixa { position: absolute; white-space: pre; }
 .runas-tome .tome-peca { white-space: pre; }
 .runas-tome .tome-com-hifen::after { content: "-"; }
 .runas-tome .tome-imagem-ausente { display: grid; place-items: center; background: var(--panel-2, #f0e5cc); overflow: hidden; }
@@ -101,6 +101,8 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
   const origem: Retangulo = { x: 0, y: 0, altura: 0, largura: 0 }
   for (const pagina of composicao.paginas) {
     const folha = elemento(doc, "section", "tome-pagina")
+    if (pagina.modelo.corPapel) folha.style.backgroundColor = pagina.modelo.corPapel
+    if (pagina.modelo.corTexto) folha.style.color = pagina.modelo.corTexto
     folha.setAttribute("aria-label", pagina.vazia ? `Página ${pagina.numero} em branco` : `Página ${pagina.rotulo}`)
     folha.style.width = px(pagina.modelo.largura)
     folha.style.height = px(pagina.modelo.altura)

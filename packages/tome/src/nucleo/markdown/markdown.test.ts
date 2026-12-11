@@ -196,7 +196,7 @@ describe("ler e escrever o Markdown", () => {
     expect(doc.child(12).firstChild!.childCount).toBe(0)
     expect(doc.child(3).child(2).attrs.tarefa).toBe(false)
     expect(doc.child(3).child(3).attrs.tarefa).toBe(true)
-    expect(doc.child(4).attrs).toEqual({ apertada: true, inicio: 1, separador: ")" })
+    expect(doc.child(4).attrs).toEqual({ apertada: true, inicio: 1, separador: ")", separadorVisual: null })
     expect(doc.child(6).attrs.apertada).toBe(false)
     expect(doc.child(9).attrs.alinhamentos).toEqual(["esquerda", "centro", "direita"])
     expect(doc.child(9).child(1).child(2).textContent).toBe("Fogo | calor")
