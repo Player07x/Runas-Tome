@@ -199,3 +199,13 @@ export function estadoTabela(estado: EditorState): EstadoTabela | undefined {
     alinhamento: lista.every(a => a === lista[0]) ? lista[0] : "",
   }
 }
+
+/** Enter numa célula: a célula tem um parágrafo só, então a linha nova é uma quebra (`<br>` no `.md`). */
+export const quebraNaCelula: Command = (estado, dispatch) => {
+  const { $from } = estado.selection
+  if (!(estado.selection instanceof TextSelection) || $from.depth < 2) return false
+  const celula = $from.node(-1).type.spec.tableRole
+  if (celula !== "cell" && celula !== "header_cell") return false
+  dispatch?.(estado.tr.replaceSelectionWith(estado.schema.nodes.quebra.create()).scrollIntoView())
+  return true
+}

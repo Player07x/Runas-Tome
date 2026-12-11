@@ -6,7 +6,7 @@ import { abrirPar, salvarPar } from "../nucleo/par"
 import { DocumentoDaVista } from "./documento"
 import {
   alinharColuna, apagarColuna, dividirCelula, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
-  proximaCelula,
+  proximaCelula, quebraNaCelula,
 } from "./tabelas"
 
 function abrir(md: string) {
@@ -70,6 +70,16 @@ describe("tabelas editáveis", () => {
     e = fazer(e, proximaCelula(-1))
     expect(e.selection.$from.parent.textContent).toBe("c2")
     expect(salvar(e, ctx).md).toBe(md + "| a3 |  |  |\n")
+  })
+
+  it("Enter numa célula quebra a linha dentro dela", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "b1")
+    e = e.apply(e.tr.setSelection(TextSelection.create(e.doc, e.selection.from + 2)))
+    e = fazer(e, quebraNaCelula)
+    e = e.apply(e.tr.insertText("x"))
+    expect(salvar(e, ctx).md).toBe("| A | B | C |\n| --- | --- | ---: |\n| a1 | b1<br>x | c1 |\n| a2 | b2 | c2 |\n")
+    expect(quebraNaCelula(abrir("Fora.").estado)).toBe(false)
   })
 
   it("leva o alinhamento junto com a coluna inserida ou apagada", () => {

@@ -17,7 +17,7 @@ import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
 import { pluginNotas } from "./notas"
-import { proximaCelula } from "./tabelas"
+import { proximaCelula, quebraNaCelula } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -673,7 +673,7 @@ export class EditorPaginado {
           ...Object.fromEntries(MARCAS.map(({ nome, atalho }) => [atalho, alternarMarca(nome)])),
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
-          Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: enterLista,
+          Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: chainCommands(quebraNaCelula, enterLista),
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
