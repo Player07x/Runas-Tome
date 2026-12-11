@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { EditorState, TextSelection } from "prosemirror-state"
 import { TomeApp } from "../../packages/tome/src/index"
@@ -125,7 +126,19 @@ async function medir() {
   Object.assign(window, { provaEditor: { editor, abrir, paginas, digitacao, salto, saltoDigitacao } })
 }
 
+// Como o Codex fará: o par salvo volta ao estado do anfitrião e desce de novo nas props. Com `?codex`, o editor
+// grava como capítulo do cofre; com `?demora`, o salvamento leva 1,5 s, para digitar enquanto ele roda.
+function Anfitriao() {
+  const busca = new URLSearchParams(location.search)
+  const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({ md: amostra })
+  return <TomeApp anfitriao={busca.has("codex") ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
+    aoSalvar={async par => {
+      Object.assign(window, { provaEditorSalvo: par, provaEditorSalvamentos: ((window as { provaEditorSalvamentos?: number }).provaEditorSalvamentos ?? 0) + 1 })
+      setDocumento({ md: par.md, aux: par.aux })
+      if (busca.has("demora")) await new Promise(r => setTimeout(r, 1500))
+    }} />
+}
+
 await carregar()
 if (new URLSearchParams(location.search).has("medicao")) await medir()
-else createRoot(app).render(<TomeApp anfitriao="sozinho" documento={{ md: amostra }}
-  aoSalvar={par => { Object.assign(window, { provaEditorSalvo: par }) }} />)
+else createRoot(app).render(<Anfitriao />)
