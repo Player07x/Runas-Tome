@@ -19,6 +19,24 @@ desfaz o par. `vincularAuxiliar` põe a propriedade mexendo só nessa linha, e `
 | --- | --- |
 | `abrirPar(md, aux)` | Abre o capítulo. Sem auxiliar, ou com um estragado, abre só com o `.md`. |
 | `salvarPar(doc, fonte, aux)` | Devolve o `.md` e o auxiliar para gravar. Quem grava compara e só grava o que mudou. |
+| `gravarCapitulo(doc, par, { idDeOutro })` | O mesmo que `salvarPar`, já com a propriedade `tome` no `.md` e o caminho do auxiliar. É o que o Codex usa para gravar. |
+| `caminhoDoAuxiliar(id)` / `idDoCaminho(caminho)` | O caminho do auxiliar no cofre e o caminho de volta para o id. |
+
+### O id e a pasta dos auxiliares
+
+O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e
+algarismos sorteados, então dois aparelhos que criam capítulos ao mesmo tempo não escolhem o mesmo.
+
+`.runas/tome/` só tem auxiliares, um por capítulo, sem subpastas. `idDoCaminho` diz o que é auxiliar: uma cópia de
+conflito (`<id>.sync-conflict-….json`) ou um arquivo numa subpasta não é. A sincronização do Codex leva só o que é.
+
+Quem copia um capítulo no gerenciador de arquivos copia a propriedade `tome` junto, e os dois `.md` passariam a gravar
+o mesmo auxiliar. Por isso `gravarCapitulo` recebe `idDeOutro`: se outro `.md` do cofre já usa o id, a cópia ganha um
+id só dela ao salvar, e leva a formatação junto.
+
+Renomear uma nota do cofre reescreve os links dos capítulos (`[[Velha]]` vira `[[Nova]]`), e o texto do bloco muda
+quando o link não tem texto próprio. A formatação se reencontra pela citação, então nada se perde, inclusive quando a
+nota é renomeada num aparelho e o capítulo é formatado em outro.
 
 ### O `.md` não muda à toa
 
