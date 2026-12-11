@@ -256,6 +256,8 @@ class Leitor {
         const barra = dentro.indexOf("|")
         const alvo = barra < 0 ? dentro : dentro.slice(0, barra)
         const mostrado = barra < 0 ? dentro : dentro.slice(barra + 1)
+        // Sem apelido e para o próprio capítulo, é uma referência cruzada (o Tome escreve o texto dela).
+        if (barra < 0 && /^#\^?[^#\s^]/.test(alvo)) { this.atomo(n.referencia.create({ alvo })); return }
         if (mostrado) { this.saida.push(esquema.text(literal(mostrado), Mark_sort([...marcas, ...this.marcasHtml(), m.link_cofre.create({ alvo })]))); this.inicioLinha = false }
         else this.atomo(n.html.create({ md: this.s(c) }))
         return

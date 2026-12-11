@@ -5,6 +5,7 @@ import { gravarCapitulo } from "../nucleo/cofre"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { VERSAO } from "../versao"
 import { Faixa, Inspetor } from "./Ferramentas"
+import { listarDestinos } from "./referencias"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
 import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista"
 
@@ -196,6 +197,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, idDeOutro, resolverIma
     }}>
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []}
         salvar={aoSalvar && <button type="button" disabled={!sujo || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
       {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
         <div className="tome-busca-campos">

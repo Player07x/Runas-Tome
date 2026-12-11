@@ -68,7 +68,8 @@ export function opcoesDoSumario(texto: string): { titulo: string; min: number; m
   if (o.max < o.min) o.max = o.min
   return o
 }
-type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | undefined)[]; bloco: BlocoTexto }
+/** `notas`: do que o bloco depende além do nó: a nota de cada chamada e o texto de cada referência. */
+type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | string | undefined)[]; bloco: BlocoTexto }
 /** A nota de cada chamada: pelo rótulo do Markdown (`[^x]`) ou pelo próprio nó da chamada na linha (`^[...]`). */
 type Notas = ReadonlyMap<string | Node, NotaRodape>
 const RECUO_NOTA = mm(4)
@@ -101,14 +102,18 @@ export class ConversorDocumento {
   private definicoes = new WeakMap<Node, NotaRodape>()
   private notasNaArvore = new WeakMap<Node, readonly Node[]>()
   private chamadasNaArvore = new WeakMap<Node, readonly Node[]>()
-  private titulosNaArvore = new WeakMap<Node, readonly Node[]>()
-  private sumarioNaArvore = new WeakMap<Node, boolean>()
+  /** Os títulos e os blocos com âncora (`^id`), na ordem do texto: os destinos do sumário e das referências. */
+  private marcosNaArvore = new WeakMap<Node, readonly Node[]>()
+  private geradoNaArvore = new WeakMap<Node, boolean>()
   /** Os títulos do capítulo, para o sumário, e a página de cada um na última composição. */
   private titulosAtivos: readonly Node[] = []
-  private paginasDosTitulos: ReadonlyMap<Node, string> = new Map()
-  private temSumario = false
+  private marcosAtivos: readonly Node[] = []
+  /** O destino de cada referência (pelo alvo do link), refeito quando os marcos mudam. */
+  private destinos = new Map<string, { no: Node; titulo: string } | null>()
+  private paginasDosAlvos: ReadonlyMap<Node, string> = new Map()
+  private temGerado = false
   /** Troca quando o sumário precisa ser refeito (títulos ou páginas mudaram). */
-  private estadoSumario = {}
+  private estadoGerado = {}
   private sumarios = new WeakMap<Node, { estado: object; contexto: Contexto; blocos: Bloco[]; ficticios: Map<string, Node> }>()
   private outros = new WeakMap<Node, OutroCache[]>()
   private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem">>
@@ -180,17 +185,19 @@ export class ConversorDocumento {
   }
 
   private blocosDosGrupos(grupos: readonly Node[]): Bloco[] {
-    const titulos: Node[] = []
-    let temSumario = false
+    const marcos: Node[] = []
+    let temGerado = false
     for (const grupo of grupos) {
-      for (const titulo of this.titulos(grupo)) titulos.push(titulo)
-      if (this.contemSumario(grupo)) temSumario = true
+      for (const marco of this.marcos(grupo)) marcos.push(marco)
+      if (this.contemGerado(grupo)) temGerado = true
     }
-    if (titulos.length !== this.titulosAtivos.length || titulos.some((t, i) => t !== this.titulosAtivos[i])) {
-      this.titulosAtivos = titulos
-      this.estadoSumario = {}
+    if (marcos.length !== this.marcosAtivos.length || marcos.some((t, i) => t !== this.marcosAtivos[i])) {
+      this.marcosAtivos = marcos
+      this.titulosAtivos = marcos.filter(m => m.type === nos.titulo)
+      this.destinos = new Map()
+      this.estadoGerado = {}
     }
-    this.temSumario = temSumario
+    this.temGerado = temGerado
     const definicoes = new Map<string, Node>()
     for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) definicoes.set(cadeia(atributo(no, "rotulo")), no)
     // Como no Obsidian, as notas são numeradas na ordem da primeira chamada, seja qual for o rótulo do Markdown.
@@ -216,13 +223,13 @@ export class ConversorDocumento {
 
   private blocosDoGrupo(doc: Node, inicial: boolean, notas: Notas) {
     const guardado = this.grupos.get(doc)
-    const sumario = this.contemSumario(doc) ? this.estadoSumario : null
+    const sumario = this.contemGerado(doc) ? this.estadoGerado : null
     if (guardado?.inicial === inicial && guardado.notas === notas && guardado.sumario === sumario) return guardado
     const entradaInicial = inicial
     const resultado: Bloco[] = []
     doc.forEach(no => {
       let pronto = this.topo.get(no)
-      if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas || no.type === nos.sumario) {
+      if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas || this.contemGerado(no)) {
         const blocos: Bloco[] = []
         this.acrescentar(no, inicial ? { ...NORMAL, inicial: true } : NORMAL, notas, blocos)
         pronto = { inicial, notas, blocos }
@@ -258,25 +265,60 @@ export class ConversorDocumento {
     return resultado
   }
 
-  private titulos(no: Node): readonly Node[] {
-    if (no.type === nos.titulo) return [no]
-    if (no.isTextblock || no.isLeaf) return []
-    const pronto = this.titulosNaArvore.get(no)
+  private marcos(no: Node): readonly Node[] {
+    if (no.isTextblock) return no.type === nos.titulo || atributo(no, "ancora") ? [no] : []
+    if (no.isLeaf) return []
+    const pronto = this.marcosNaArvore.get(no)
     if (pronto) return pronto
     const resultado: Node[] = []
-    if (no.type !== nos.nota) no.forEach(filho => resultado.push(...this.titulos(filho)))
-    this.titulosNaArvore.set(no, resultado)
+    if (no.type !== nos.nota) no.forEach(filho => resultado.push(...this.marcos(filho)))
+    this.marcosNaArvore.set(no, resultado)
     return resultado
   }
 
-  private contemSumario(no: Node): boolean {
-    if (no.type === nos.sumario) return true
-    if (no.isTextblock || no.isLeaf) return false
-    let pronto = this.sumarioNaArvore.get(no)
+  /** O lugar a que o alvo de uma referência leva: um título (`#Título`, ou `#A#B`) ou um bloco com âncora (`#^id`). */
+  private destino(alvo: string): { no: Node; titulo: string } | null {
+    let pronto = this.destinos.get(alvo)
+    if (pronto !== undefined) return pronto
+    pronto = null
+    const normal = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("pt-BR")
+    if (alvo.startsWith("#^")) {
+      const id = alvo.slice(2)
+      let secao: Node | null = null
+      for (const m of this.marcosAtivos) {
+        if (m.type === nos.titulo) secao = m
+        if (atributo(m, "ancora") === id) {
+          pronto = { no: m, titulo: (m.type === nos.titulo ? m : secao)?.textContent ?? id }
+          break
+        }
+      }
+    } else {
+      const nome = normal(alvo.slice(1).split("#").at(-1) ?? "")
+      const t = this.titulosAtivos.find(t => normal(t.textContent) === nome)
+      if (t) pronto = { no: t, titulo: t.textContent }
+    }
+    this.destinos.set(alvo, pronto)
+    return pronto
+  }
+
+  /** O texto que a referência mostra: o título do destino, a página ou os dois. */
+  private textoDaReferencia(no: Node): string {
+    const alvo = cadeia(atributo(no, "alvo")), d = this.destino(alvo)
+    const titulo = d?.titulo || alvo.replace(/^#\^?/, "")
+    const pagina = (d && this.paginasDosAlvos.get(d.no)) || "?"
+    const mostrar = atributo(no, "mostrar")
+    return mostrar === "pagina" ? pagina : mostrar === "ambos" ? `${titulo}, p. ${pagina}` : titulo
+  }
+
+  /** Se há ali um sumário ou uma referência: o que muda quando os títulos ou as páginas mudam. */
+  private contemGerado(no: Node): boolean {
+    if (no.type === nos.sumario || no.type === nos.referencia) return true
+    if (no.isLeaf) return false
+    let pronto = this.geradoNaArvore.get(no)
     if (pronto === undefined) {
       pronto = false
-      no.forEach(filho => { if (!pronto && this.contemSumario(filho)) pronto = true })
-      this.sumarioNaArvore.set(no, pronto)
+      no.forEach(filho => { if (!pronto && this.contemGerado(filho)) pronto = true })
+      this.geradoNaArvore.set(no, pronto)
     }
     return pronto
   }
@@ -286,16 +328,16 @@ export class ConversorDocumento {
    * sumário só muda o número, então o resto da composição se repete e o recompor para logo).
    */
   atualizarPaginas(composto: { paginas: readonly Pagina[] }): boolean {
-    if (!this.temSumario) return false
-    const alvo = new Set(this.titulosAtivos), paginas = new Map<Node, string>()
+    if (!this.temGerado) return false
+    const alvo = new Set(this.marcosAtivos), paginas = new Map<Node, string>()
     for (const pagina of composto.paginas) for (const l of linhasDaPagina(pagina)) {
       const chave = l.bloco.chave as Node
       if (alvo.has(chave) && !paginas.has(chave)) paginas.set(chave, pagina.rotulo)
     }
-    const antes = this.paginasDosTitulos
+    const antes = this.paginasDosAlvos
     if (paginas.size === antes.size && [...paginas].every(([t, p]) => antes.get(t) === p)) return false
-    this.paginasDosTitulos = paginas
-    this.estadoSumario = {}
+    this.paginasDosAlvos = paginas
+    this.estadoGerado = {}
     return true
   }
 
@@ -312,7 +354,7 @@ export class ConversorDocumento {
 
   private sumario(no: Node, c: Contexto): Bloco[] {
     const guardado = this.sumarios.get(no)
-    if (guardado?.estado === this.estadoSumario && mesmoContexto(guardado.contexto, c)) return guardado.blocos
+    if (guardado?.estado === this.estadoGerado && mesmoContexto(guardado.contexto, c)) return guardado.blocos
     const { titulo, min, max } = opcoesDoSumario(cadeia(atributo(no, "opcoes")))
     const usados = new Map<string, Node>()
     const gerar = (texto: string, contexto: Contexto) => {
@@ -327,14 +369,14 @@ export class ConversorDocumento {
       if (nivel < min || nivel > max) continue
       linhas.push({ celulas: [
         { blocos: [gerar(t.textContent, { ...NORMAL, alinhamento: "esquerda", esquerda: (nivel - min) * RECUO_SUMARIO })], colspan: 1, cabecalho: false },
-        { blocos: [gerar(this.paginasDosTitulos.get(t) ?? "", { ...NORMAL, alinhamento: "direita" })], colspan: 1, cabecalho: false },
+        { blocos: [gerar(this.paginasDosAlvos.get(t) ?? "", { ...NORMAL, alinhamento: "direita" })], colspan: 1, cabecalho: false },
       ] })
     }
     const blocos: Bloco[] = [{
       chave: no, largo: c.largo, moldura: c.moldura, tipo: "tabela", linhas, cabecalhos: 0, repetirCabecalho: false,
       larguraToda: true, preenchimento: mm(0.8), antes: mm(2), depois: mm(2), semBordas: true,
     }]
-    this.sumarios.set(no, { estado: this.estadoSumario, contexto: c, blocos, ficticios: usados })
+    this.sumarios.set(no, { estado: this.estadoGerado, contexto: c, blocos, ficticios: usados })
     return blocos
   }
 
@@ -467,8 +509,9 @@ export class ConversorDocumento {
     const anteriores = this.cache.get(no) ?? []
     const semChamadas = anteriores.find(e => e.notas.length === 0 && mesmoContexto(c, e.contexto))
     if (semChamadas) return semChamadas.bloco
-    const chamadas = new Map<Node, NotaRodape | undefined>()
+    const chamadas = new Map<Node, NotaRodape | string | undefined>()
     no.forEach(filho => {
+      if (filho.type === nos.referencia) chamadas.set(filho, this.textoDaReferencia(filho))
       if (filho.type !== nos.nota_ref) return
       chamadas.set(filho, notas.get(typeof atributo(filho, "texto") === "string" ? filho : cadeia(atributo(filho, "rotulo"))))
     })
@@ -537,8 +580,9 @@ export class ConversorDocumento {
         deslocamento: sobrescrito ? -tamanho * 0.35 : subscrito ? tamanho * 0.2 : 0 }
       if (filho.isText) incluir(filho.text ?? "", posicao, ate, aparencia)
       else if (filho.type === nos.quebra) incluir("\n", posicao, ate, aparencia)
+      else if (filho.type === nos.referencia) incluir(ATOMO, posicao, ate, { ...aparencia, rotulo: String(chamadas.get(filho) ?? "") })
       else if (filho.type === nos.nota_ref) {
-        const nota = chamadas.get(filho)
+        const nota = chamadas.get(filho) as NotaRodape | undefined
         if (nota) {
           referencias ??= new Map()
           referencias.set(texto.length, nota)

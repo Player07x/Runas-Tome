@@ -103,6 +103,7 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM"> & { tableRole
   html: atomico("html", no => String(no.attrs.md)),
   comentario: atomico("comentario", () => ""),
   nota_ref: atomico("nota_ref", no => String(no.attrs.rotulo ?? "*")),
+  referencia: atomico("referencia", no => String(no.attrs.alvo ?? "").replace(/^#\^?/, "")),
 }
 
 function marcaDOM(nome: string): Pick<MarkSpec, "toDOM" | "parseDOM"> {

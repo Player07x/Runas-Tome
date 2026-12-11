@@ -150,20 +150,22 @@ class BlocoVista implements NodeView {
   }
 }
 
-// A chamada da nota mostra o número que a composição deu (na ordem do texto), não o rótulo do Markdown.
-class ChamadaVista implements NodeView {
+// A chamada da nota e a referência cruzada mostram o texto que a composição deu (o número da nota na ordem do texto;
+// o título ou a página do destino), não o que está no Markdown.
+class RotuloVista implements NodeView {
   dom: HTMLElement
   constructor(private no: Node, documento: Document, decoracoes: readonly Decoration[]) {
     this.dom = documento.createElement("span")
     this.dom.className = "tome-atomo"
-    this.dom.dataset.tomeAtomo = "nota_ref"
-    this.dom.setAttribute("role", "doc-noteref")
+    this.dom.dataset.tomeAtomo = no.type.name
+    if (no.type.name === "nota_ref") this.dom.setAttribute("role", "doc-noteref")
     this.pintar(decoracoes)
   }
   private pintar(decoracoes: readonly Decoration[]) {
-    const rotulo = decoracoes.map(d => d.spec.rotulo as unknown).find(r => typeof r === "string") ?? (String(this.no.attrs.rotulo ?? "") || "*")
+    const reserva = this.no.type.name === "nota_ref" ? String(this.no.attrs.rotulo ?? "") || "*" : String(this.no.attrs.alvo ?? "").replace(/^#\^?/, "")
+    const rotulo = decoracoes.map(d => d.spec.rotulo as unknown).find(r => typeof r === "string") ?? reserva
     if (this.dom.textContent !== rotulo) this.dom.textContent = rotulo
-    this.dom.setAttribute("aria-label", "Nota " + rotulo)
+    if (this.no.type.name === "nota_ref") this.dom.setAttribute("aria-label", "Nota " + rotulo)
   }
   update(no: Node, decoracoes: readonly Decoration[]): boolean {
     if (no.type !== this.no.type) return false
@@ -613,7 +615,8 @@ export class EditorPaginado {
           titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           bloco_codigo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           caixa_titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
-          nota_ref: (n, v, _p, decoracoes) => new ChamadaVista(n, v.dom.ownerDocument, decoracoes),
+          nota_ref: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
+          referencia: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
           imagem: (n, v) => {
             const host = opcoes.resolverImagem?.(String(n.attrs.src))
             const url = host?.url ?? String(n.attrs.src)

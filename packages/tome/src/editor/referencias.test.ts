@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest"
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { ConversorDocumento, opcoesDoSumario } from "../paginas/documento"
-import type { BlocoTabela, ModeloPagina } from "../paginas/modelo"
+import type { BlocoTabela, BlocoTexto, ModeloPagina } from "../paginas/modelo"
+import { Fragment } from "prosemirror-model"
 import { Paginador } from "../paginas/paginar"
 import { linhasDaPagina } from "../paginas/resultado"
 import { DocumentoDaVista } from "./documento"
-import { inserirSumario } from "./referencias"
+import { criarAncora, estadoReferencia, inserirReferencia, inserirSumario, listarDestinos, mostrarReferencia } from "./referencias"
 
 const medidor = { largura: (t: string) => t.length * 5, metricas: () => ({ ascendente: 7, descendente: 3 }) }
 const modelo: ModeloPagina = {
@@ -60,5 +61,74 @@ describe("sumário", () => {
     expect(inserirSumario(e, tr => { e = e.apply(tr) })).toBe(true)
     expect(e.selection).toBeInstanceOf(NodeSelection)
     expect(salvarPar(vista.projetar(e.doc).doc, par.fonte, par.aux).md).toBe("# Título\n\n```table-of-contents\n```\n\nTexto.")
+  })
+})
+
+describe("referências cruzadas", () => {
+  const md = "# Livro\n\n## Parte um\n\nVeja [[#Parte dois]] e [[#^alvo]] e [[#Parte dois|apelido]].\n\n## Parte dois\n\nUm bloco marcado. ^alvo"
+
+  it("lê o link sem apelido para o próprio capítulo como referência, e o com apelido como link", () => {
+    const par = abrirPar(md)
+    const p = par.doc.child(2)
+    const refs: string[] = []
+    p.forEach(f => { if (f.type.name === "referencia") refs.push(f.attrs.alvo) })
+    expect(refs).toEqual(["#Parte dois", "#^alvo"])
+    expect(p.textContent).toContain("apelido")
+    expect(salvarPar(par.doc, par.fonte, par.aux).md).toBe(md)
+  })
+
+  it("guarda no auxiliar o que a referência mostra, sem mudar o .md", () => {
+    const par = abrirPar(md), vista = new DocumentoDaVista()
+    let e = EditorState.create({ doc: vista.abrir(par.doc) })
+    let pos = -1
+    e.doc.descendants((n, p) => { if (pos < 0 && n.type.name === "referencia") pos = p; return pos < 0 })
+    e = e.apply(e.tr.setSelection(NodeSelection.create(e.doc, pos)))
+    expect(estadoReferencia(e).mostrar).toBe("titulo")
+    expect(mostrarReferencia("ambos")(e, tr => { e = e.apply(tr) })).toBe(true)
+    const salvo = salvarPar(vista.projetar(e.doc).doc, par.fonte, par.aux)
+    expect(salvo.md).toBe(md)
+    let reaberta: string | undefined
+    abrirPar(salvo.md, salvo.aux).doc.descendants(n => { if (!reaberta && n.type.name === "referencia") reaberta = n.attrs.mostrar; return true })
+    expect(reaberta).toBe("ambos")
+  })
+
+  it("mostra o título, a página ou os dois, com a página da composição", () => {
+    const texto = "## Parte um\n\nVeja [[#Parte dois]], [[#^alvo]] e [[#Sumida]].\n\n" + "Texto.\n\n".repeat(12) + "## Parte dois\n\nUm bloco marcado. ^alvo"
+    const { doc } = abrirPar(texto)
+    const comMostrar = (mostrar: string) => {
+      const p = doc.child(1), filhos: import("prosemirror-model").Node[] = []
+      p.forEach(f => filhos.push(f.type.name === "referencia" ? f.type.create({ ...f.attrs, mostrar }) : f))
+      return doc.copy(doc.content.replaceChild(1, p.copy(Fragment.fromArray(filhos))))
+    }
+    const rotulos = (d: typeof doc) => {
+      const conversor = new ConversorDocumento(medidor), paginador = new Paginador(medidor)
+      let composto = paginador.compor({ secoes: [conversor.secao(d, { modelo })] })
+      while (conversor.atualizarPaginas(composto)) composto = paginador.recompor({ secoes: [conversor.secao(d, { modelo })] }, composto)
+      const pagina = composto.paginas.find(p => linhasDaPagina(p).some(l => l.bloco.texto === "Parte dois"))!.rotulo
+      const p = conversor.blocos(d)[1] as BlocoTexto
+      return { pagina, rotulos: p.trechos.filter(t => t.rotulo !== undefined).map(t => t.rotulo) }
+    }
+    expect(rotulos(doc).rotulos).toEqual(["Parte dois", "Parte dois", "Sumida"])
+    const { pagina, rotulos: soPagina } = rotulos(comMostrar("pagina"))
+    expect(pagina).not.toBe("1")
+    expect(soPagina).toEqual([pagina, pagina, "?"])
+    expect(rotulos(comMostrar("ambos")).rotulos[0]).toBe(`Parte dois, p. ${pagina}`)
+  })
+
+  it("insere [[#Título]] e, para título repetido ou com caractere do link, cria uma âncora", () => {
+    const par = abrirPar("## Mesmo\n\nTexto aqui.\n\n## Mesmo\n\n## Com # dentro"), vista = new DocumentoDaVista()
+    let e = EditorState.create({ doc: vista.abrir(par.doc) })
+    const destinos = listarDestinos(e)
+    expect(destinos.map(d => d.texto)).toEqual(["Mesmo", "Mesmo", "Com # dentro"])
+    const noTexto = () => { let p = -1; e.doc.descendants((n, q) => { if (p < 0 && n.textContent === "Texto aqui." && n.isTextblock) p = q + 1 + 5; return p < 0 }); return p }
+    for (const d of [destinos[1], destinos[2]]) {
+      e = e.apply(e.tr.setSelection(TextSelection.create(e.doc, noTexto())))
+      expect(inserirReferencia(listarDestinos(e).find(x => x.pos >= d.pos && x.texto === d.texto)!, "titulo")(e, tr => { e = e.apply(tr) })).toBe(true)
+    }
+    const salvo = salvarPar(vista.projetar(e.doc).doc, par.fonte, par.aux).md
+    expect(salvo).toMatch(/^## Mesmo\n\nTexto\[\[#\^ref-[a-z0-9]+\]\]\[\[#\^ref-[a-z0-9]+\]\] aqui\.\n\n## Mesmo \^ref-[a-z0-9]+\n\n## Com # dentro \^ref-[a-z0-9]+$/)
+    e = e.apply(e.tr.setSelection(TextSelection.create(e.doc, noTexto())))
+    expect(criarAncora(e, tr => { e = e.apply(tr) })).toBe(true)
+    expect(criarAncora(e)).toBe(false)
   })
 })

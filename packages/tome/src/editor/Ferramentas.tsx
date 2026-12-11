@@ -4,8 +4,8 @@ import type { EstilosDocumento } from "../nucleo/estilos"
 import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
-import { alternarNota, inserirNota } from "./notas"
-import { inserirSumario } from "./referencias"
+import { FerramentasReferencias } from "./FerramentasReferencias"
+import type { Destino } from "./referencias"
 import { alternarMarca, formatarParagrafo, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 // "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
@@ -22,10 +22,11 @@ type FaixaProps = {
   inserirQuebra: () => void
   abrirBusca: (substituir?: boolean) => void
   inspetor: { id: string; aberto: boolean; alternar: () => void }
+  destinos: () => Destino[]
   salvar?: ReactNode
 }
 
-export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, salvar }: FaixaProps) {
+export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar }: FaixaProps) {
   const id = useId()
   const abas = useRef<(HTMLButtonElement | null)[]>([])
   const [escolhida, setAtiva] = useState(0)
@@ -65,17 +66,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <button type="button" disabled={formato?.paragrafo.alinhamento === undefined || formato.paragrafo.alinhamento === null}
         onClick={() => executar(formatarParagrafo("alinhamento", null))}>Padrão</button>
     </fieldset><EditarEstilos config={estilos} executar={executar} /><EditarTema config={estilos} executar={executar} /></div>,
-    <div key="referencias" className="tome-grupos-faixa"><fieldset className="tome-acoes">
-      <legend>Notas de rodapé</legend>
-      <button type="button" disabled={!formato?.nota.podeInserir} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
-        onClick={() => executar(inserirNota, true)}>Inserir nota de rodapé</button>
-      <button type="button" disabled={!formato?.nota.podeAlternar} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
-        onClick={() => executar(alternarNota, true)}>{formato?.nota.naNota ? "Voltar à chamada" : "Ir para a nota"}</button>
-    </fieldset><fieldset className="tome-acoes">
-      <legend>Sumário</legend>
-      <button type="button" disabled={!formato} onMouseDown={e => { if (e.button === 0) e.preventDefault() }}
-        onClick={() => executar(inserirSumario, true)}>Inserir sumário</button>
-    </fieldset></div>,
+    <FerramentasReferencias key="referencias" formato={formato} executar={executar} destinos={destinos} />,
     <div key="revisao" className="tome-acoes">
       <button type="button" onClick={() => abrirBusca()}>Localizar</button>
       <button type="button" onClick={() => abrirBusca(true)}>Substituir</button>

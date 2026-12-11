@@ -38,6 +38,8 @@ Um parágrafo com uma nota de rodapé[^1] e outra nota no próprio texto^[Nota c
 | Corda | 2 | 10 |
 | Lanterna | 1 | 25 |
 
+A segunda parte começa em [[#Segunda parte]], e o parágrafo com âncora está em [[#^alvo-teste]].
+
 ${Array.from({ length: 30 }, (_, i) => `Parágrafo de passagem ${i + 1}, para a segunda parte cair noutra página.`).join("\n\n")}
 
 ## Segunda parte

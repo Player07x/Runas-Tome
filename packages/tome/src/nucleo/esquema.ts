@@ -117,6 +117,15 @@ const nos: Record<string, NodeSpec> = {
   /** Nota ou trecho de nota embutido (`![[Nota#Seção]]`). */
   inclusao: { group: "inline", inline: true, atom: true, attrs: { alvo: { default: "" } } },
   matematica: { group: "inline", inline: true, atom: true, attrs: { tex: { default: "" } } },
+  /**
+   * Referência cruzada: o link do Obsidian para um lugar do próprio capítulo, sem apelido (`[[#Título]]` ou
+   * `[[#^bloco]]`). No Tome mostra o título, a página ou os dois (`mostrar`, no auxiliar).
+   */
+  referencia: {
+    group: "inline", inline: true, atom: true,
+    attrs: { alvo: { default: "" }, mostrar: { default: null } },
+    aux: ["mostrar"],
+  },
   /** Chamada de nota de rodapé (`[^1]`) ou nota no próprio texto (`^[texto]`). */
   nota_ref: { group: "inline", inline: true, atom: true, attrs: { rotulo: { default: "1" }, texto: { default: null } } },
   /** Comentário do Obsidian (`%%texto%%`): não aparece no livro. */

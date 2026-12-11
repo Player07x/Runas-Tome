@@ -54,6 +54,16 @@ As notas de rodapé são as do Markdown: a chamada `[^rótulo]` no texto, a defi
 novas no fim do capítulo) e a nota escrita na chamada, `^[texto]`. Na página, as notas são numeradas na ordem das
 chamadas, seja qual for o rótulo, como o Obsidian mostra.
 
+### Referências cruzadas
+
+Uma referência cruzada é o link do Obsidian para um lugar do próprio capítulo, sem apelido: `[[#Título]]` (ou
+`[[#Título#Subtítulo]]`) e `[[#^id]]`, para um bloco com âncora (`^id` no fim do bloco). No Obsidian é um link; no
+Tome mostra o título do destino, o número da página dele ou os dois. Essa escolha (`mostrar`) fica no auxiliar: o
+`.md` não muda quando a página muda. Com apelido (`[[#Título|texto]]`) é um link comum.
+
+Quando o nome do título não serve de alvo (repetido no capítulo, ou com `#`, `|`, `^`, `[` ou `]`), o Tome dá ao
+título uma âncora e usa `[[#^id]]`.
+
 ### O id e a pasta dos auxiliares
 
 O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e

@@ -107,6 +107,7 @@ function atomo(no: Node): string {
     case "inclusao": return `![[${a.alvo}]]`
     case "matematica": return `$${a.tex}$`
     case "nota_ref": return a.texto != null ? `^[${a.texto}]` : `[^${a.rotulo}]`
+    case "referencia": return `[[${a.alvo}]]`
     case "comentario": return `%%${a.texto}%%`
     case "html": return a.md
     // os espaços da quebra saem como ESPACO, para não virarem &#32; junto com os espaços do texto no fim da linha
