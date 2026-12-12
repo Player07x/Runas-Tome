@@ -27,6 +27,8 @@ type Opcoes = {
   abrirBusca?: (substituir?: boolean) => void
   aoMudarSelecao?: (estado: EditorState) => void
   aoEditar?: () => void
+  /** Plugins de quem abre o editor; vêm antes dos do motor, para tratar o clique e as teclas primeiro. */
+  extras?: Plugin[]
 }
 type Leiaute = {
   doc: Node
@@ -666,7 +668,7 @@ export class EditorPaginado {
     const state = EditorState.create({
       doc: this.documento.abrir(doc),
       plugins: [
-        history(), plugin,
+        ...opcoes.extras ?? [], history(), plugin,
         new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
