@@ -1,0 +1,197 @@
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron"
+import { IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
+import { comExtensao, gravarComSeguranca, lerLivro, livroDaLinhaDeComando, nomeDoLivro } from "./arquivos"
+import { attachContextMenu, configureSpellchecker, installDictionary, spellcheckPassed, spellcheckReport } from "./ortografia"
+import { Recentes } from "./recentes"
+import { BloqueioDeRede } from "./rede"
+import { conferirArquivo, livroDeTeste, passou, roteiro } from "./smoke"
+
+// Instalado ou em desenvolvimento, o perfil fica na mesma pasta: %APPDATA%\runas-tome ou ~/.config/runas-tome.
+if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", join(app.getPath("appData"), "runas-tome"))
+
+const smoke = process.argv.includes("--smoke")
+if (!smoke && !app.requestSingleInstanceLock()) app.exit(0)
+
+installDictionary()
+
+/** Cada janela tem um livro. `inicial` é o arquivo com que ela abre; `caminho`, onde ela grava. */
+type Janela = { janela: BrowserWindow; inicial: string | null; caminho: string | null; sujo: boolean; podeFechar: boolean }
+const janelas = new Map<number, Janela>()
+const recentes = new Recentes(app.getPath("userData"))
+const rede = new BloqueioDeRede()
+const FILTRO = [{ name: "Livro do Runas-Tome", extensions: ["tom"] }]
+
+function janelaDe(evento: IpcMainInvokeEvent | Electron.IpcMainEvent): Janela {
+  const j = janelas.get(evento.sender.id)
+  if (!j || evento.senderFrame !== j.janela.webContents.mainFrame) throw new Error("Origem não autorizada.")
+  return j
+}
+
+function handle(canal: string, fn: (j: Janela, ...args: unknown[]) => unknown) {
+  ipcMain.handle(canal, (evento, ...args) => fn(janelaDe(evento), ...args))
+}
+
+const texto = (v: unknown, nome: string): string => {
+  if (typeof v !== "string") throw new Error(`Parâmetro inválido: ${nome}.`)
+  return v
+}
+
+/** A janela que já tem este arquivo aberto (o mesmo livro em duas janelas gravaria por cima um do outro). */
+function janelaComArquivo(caminho: string): Janela | undefined {
+  for (const j of janelas.values()) if (j.caminho === caminho || (!j.caminho && j.inicial === caminho)) return j
+}
+
+function mostrar(j: Janela) {
+  if (j.janela.isMinimized()) j.janela.restore()
+  j.janela.show()
+  j.janela.focus()
+}
+
+async function lembrar(caminho: string) {
+  await recentes.lembrar(caminho)
+  app.addRecentDocument(caminho)
+}
+
+/** Lê o arquivo para esta janela, ou abre outra janela com ele. */
+async function abrirCaminho(caminho: string, origem: Janela | null, aqui: boolean): Promise<Aberto | null> {
+  const outra = janelaComArquivo(caminho)
+  if (outra && outra !== origem) { mostrar(outra); return null }
+  if (!origem || !aqui) { criarJanela(caminho); return null }
+  const bytes = await lerLivro(caminho)
+  origem.caminho = caminho
+  origem.inicial = null
+  await lembrar(caminho)
+  return { caminho, nome: nomeDoLivro(caminho), bytes }
+}
+
+function registrarIpc() {
+  handle(IPC.versao, () => app.getVersion())
+  handle(IPC.inicial, async j => {
+    if (!j.inicial) return null
+    const caminho = j.inicial
+    const bytes = await lerLivro(caminho)
+    j.caminho = caminho
+    j.inicial = null
+    if (!smoke) await lembrar(caminho)
+    return { caminho, nome: nomeDoLivro(caminho), bytes } satisfies Aberto
+  })
+  handle(IPC.abrir, async (j, aqui) => {
+    const escolha = await dialog.showOpenDialog(j.janela, { properties: ["openFile"], filters: FILTRO, defaultPath: app.getPath("documents") })
+    if (escolha.canceled || !escolha.filePaths[0]) return null
+    return abrirCaminho(escolha.filePaths[0], j, aqui === true)
+  })
+  handle(IPC.abrirRecente, async (j, caminho, aqui) => {
+    const c = texto(caminho, "caminho")
+    if (!await recentes.contem(c)) throw new Error("Esse livro não está na lista de recentes.")
+    return abrirCaminho(c, j, aqui === true)
+  })
+  handle(IPC.recentes, () => recentes.listar())
+  handle(IPC.esquecerRecente, (_j, caminho) => recentes.esquecer(texto(caminho, "caminho")))
+  handle(IPC.gravar, async (j, bytes, como, nome): Promise<Gravado | null> => {
+    if (!(bytes instanceof Uint8Array)) throw new Error("Parâmetro inválido: conteúdo.")
+    let caminho = como === true ? null : j.caminho
+    if (!caminho) {
+      const sugerido = texto(nome, "nome").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "Livro"
+      const escolha = await dialog.showSaveDialog(j.janela, { defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), sugerido + ".tom"), filters: FILTRO })
+      if (escolha.canceled || !escolha.filePath) return null
+      caminho = comExtensao(escolha.filePath)
+      const outra = janelaComArquivo(caminho)
+      if (outra && outra !== j) throw new Error("Esse arquivo está aberto em outra janela.")
+    }
+    await gravarComSeguranca(caminho, bytes)
+    j.caminho = caminho
+    if (!smoke) await lembrar(caminho)
+    return { caminho, nome: nomeDoLivro(caminho) }
+  })
+  handle(IPC.novaJanela, () => { criarJanela(null) })
+  ipcMain.on(IPC.estado, (evento, sujo) => { janelaDe(evento).sujo = sujo === true })
+  ipcMain.on(IPC.fechar, evento => {
+    const j = janelaDe(evento)
+    j.podeFechar = true
+    j.janela.close()
+  })
+}
+
+function criarJanela(inicial: string | null): BrowserWindow {
+  const janela = new BrowserWindow({
+    width: 1360, height: 900, minWidth: 360, minHeight: 560,
+    backgroundColor: "#11131a", title: "Runas-Tome", show: !smoke,
+    webPreferences: { preload: join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+  })
+  const j: Janela = { janela, inicial, caminho: null, sujo: false, podeFechar: false }
+  const id = janela.webContents.id
+  janelas.set(id, j)
+  janela.on("closed", () => janelas.delete(id))
+
+  // O app nunca abre outras páginas: links http(s) vão para o navegador do sistema, e só com o clique do usuário.
+  janela.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: "deny" }
+  })
+  janela.webContents.on("will-navigate", (e, url) => {
+    if (url.split("#")[0] !== janela.webContents.getURL().split("#")[0]) e.preventDefault()
+  })
+  attachContextMenu(janela)
+
+  janela.on("close", e => {
+    if (!j.sujo || j.podeFechar || smoke) return
+    e.preventDefault()
+    const resposta = dialog.showMessageBoxSync(janela, {
+      type: "question", buttons: ["Salvar", "Não salvar", "Cancelar"], defaultId: 0, cancelId: 2, noLink: true,
+      title: "Runas-Tome", message: "Salvar as mudanças antes de fechar?",
+      detail: "As mudanças que não forem salvas se perdem.",
+    })
+    if (resposta === 0) janela.webContents.send(IPC.salvarEFechar)
+    else if (resposta === 1) { j.podeFechar = true; janela.close() }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void janela.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void janela.loadFile(join(__dirname, "../renderer/index.html"))
+  return janela
+}
+
+async function rodarSmoke() {
+  let ok = false
+  try {
+    const escrever = process.argv.includes("--write")
+    const caminho = await livroDeTeste()
+    const janela = criarJanela(caminho)
+    await new Promise<void>(r => janela.webContents.once("did-finish-load", () => r()))
+    const r = await janela.webContents.executeJavaScript(roteiro(escrever)) as Record<string, unknown>
+    if (escrever) r.arquivo = await conferirArquivo(caminho)
+    // `--shot=<arquivo.png>`: guarda como a janela ficou, para conferir o visual.
+    const shot = process.argv.find(a => a.startsWith("--shot="))?.slice(7)
+    if (shot) await writeFile(shot, (await janela.webContents.capturePage()).toPNG())
+    r.rede = { bloqueados: rede.bloqueados }
+    r.ortografia = spellcheckPassed(spellcheckReport())
+    console.log(JSON.stringify(r, null, 2))
+    ok = passou(r)
+  } catch (erro) {
+    console.error(erro)
+  }
+  app.exit(ok ? 0 : 1)
+}
+
+app.on("second-instance", (_e, argv, pasta) => {
+  const caminho = livroDaLinhaDeComando(argv, pasta)
+  if (caminho) void abrirCaminho(caminho, null, false)
+  else {
+    const qualquer = janelas.values().next().value
+    if (qualquer) mostrar(qualquer)
+  }
+})
+
+void app.whenReady().then(() => {
+  // Sem menu: os atalhos (Ctrl+S, Ctrl+O…) são da janela, e recarregar a página perderia o que não foi salvo.
+  Menu.setApplicationMenu(null)
+  configureSpellchecker()
+  rede.ligar(session.defaultSession)
+  registrarIpc()
+  if (smoke) { void rodarSmoke(); return }
+  criarJanela(livroDaLinhaDeComando(process.argv))
+  app.on("activate", () => { if (!janelas.size) criarJanela(null) })
+})
+
+app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit() })
