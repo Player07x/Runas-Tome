@@ -1,6 +1,7 @@
 name: Release
 
-# Uma tag vX.Y.Z na main publica a Release com o pacote do Tome (docs/lancamentos.md).
+# Uma tag vX.Y.Z na main publica a Release com o pacote do Tome e, depois, os instaladores do app sozinho no PC
+# (docs/lancamentos.md). Os instaladores só se somam à Release: nenhum arquivo dela é trocado.
 on:
   push:
     tags: ["v*"]
@@ -38,3 +39,63 @@ jobs:
           case "$versao" in 0.*|*-*) previa="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" "$arquivo" "$arquivo.sha256" \
             --title "Runas-Tome $versao" --notes-file pacote/notas.md --verify-tag $previa
+
+  instaladores-linux:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Gerar o .deb e o AppImage
+        working-directory: apps/desktop
+        run: npm run dist:linux
+      - name: Smoke no app empacotado
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox
+          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox --write
+      - name: Anexar à Release
+        working-directory: apps/desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for arquivo in Runas-Tome-*-linux-amd64.deb Runas-Tome-*-linux-x86_64.AppImage; do sha256sum "$arquivo" > "$arquivo.sha256"; done
+          gh release upload "$GITHUB_REF_NAME" Runas-Tome-*-linux-amd64.deb* Runas-Tome-*-linux-x86_64.AppImage*
+
+  instaladores-windows:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Gerar o instalador
+        working-directory: apps/desktop
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Smoke no app empacotado
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          release/win-unpacked/Runas-Tome.exe --smoke
+          release/win-unpacked/Runas-Tome.exe --smoke --write
+      - name: Anexar à Release
+        working-directory: apps/desktop/release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          arquivo="$(ls Runas-Tome-Setup-*.exe)"
+          sha256sum "$arquivo" > "$arquivo.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$arquivo" "$arquivo.sha256"

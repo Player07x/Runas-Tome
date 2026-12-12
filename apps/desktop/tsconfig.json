@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@runas/tome": ["../../packages/tome/src/index.ts"],
+      "@tome-fonte/*": ["../../packages/tome/src/*"]
+    }
+  },
+  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts", "../../packages/tome/src/paginas/hyphen-pt.d.ts"]
+}

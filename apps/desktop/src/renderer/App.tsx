@@ -1,0 +1,265 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { escreverTom, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
+import { chaveDoDestino, destinosDoLivro, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "./livro"
+
+declare global { interface Window { tome: PonteTome } }
+const ponte = window.tome
+
+type Livro = {
+  tom: Tom
+  nome: string
+  /** Já tem arquivo (senão, o primeiro Salvar pergunta onde). */
+  noDisco: boolean
+  /** Capítulos novos, renomeados, movidos, apagados ou trocados com texto ainda não gravado. */
+  alterado: boolean
+}
+
+export function App() {
+  const [livro, setLivro] = useState<Livro | null>(null)
+  const [atual, setAtual] = useState(0)
+  const [editorSujo, setEditorSujo] = useState(false)
+  const [aviso, setAviso] = useState("")
+  const [recentes, setRecentes] = useState<Recente[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [renomear, setRenomear] = useState<{ nome: string; erro: string } | null>(null)
+  const [versao, setVersao] = useState("")
+  const controle = useRef<ControleTome>(null)
+  const destino = useRef<string | null>(null)
+  const salvarComo = useRef(false)
+  const dialogo = useRef<HTMLDialogElement>(null)
+  const livroAtual = useRef(livro)
+  livroAtual.current = livro
+
+  const sujo = !!livro && (livro.alterado || editorSujo)
+  const livre = !livro || (!livro.noDisco && !sujo)
+
+  useEffect(() => { ponte.estado(sujo) }, [sujo])
+  useEffect(() => {
+    document.title = livro ? `${livro.nome}${sujo ? " •" : ""} — Runas-Tome` : "Runas-Tome"
+  }, [livro, sujo])
+
+  const carregar = useCallback((a: Aberto) => {
+    try {
+      const tom = lerTom(a.bytes)
+      if (!tom.capitulos.length) tom.capitulos.push(novoCapitulo(tom))
+      setLivro({ tom, nome: a.nome, noDisco: true, alterado: false })
+      setAtual(0)
+      setEditorSujo(false)
+      setAviso("")
+    } catch (erro) {
+      setAviso(`Não foi possível abrir “${a.nome}”: ${erro instanceof Error ? erro.message : String(erro)}`)
+    }
+  }, [])
+
+  const atualizarRecentes = useCallback(() => { void ponte.recentes().then(setRecentes) }, [])
+
+  useEffect(() => {
+    void ponte.versao().then(setVersao)
+    void ponte.inicial().then(a => { if (a) carregar(a) }, e => setAviso(String(e?.message ?? e))).finally(() => setCarregando(false))
+    atualizarRecentes()
+  }, [carregar, atualizarRecentes])
+
+  /** Leva o texto do editor para o livro em memória, sem gravar no disco. */
+  function guardarCapitulo(): Livro | null {
+    const l = livroAtual.current
+    if (!l || !editorSujo) return l
+    const doc = controle.current?.documento()
+    if (!doc) return l
+    const capitulos = l.tom.capitulos.map((c, i) => i === atual ? { ...c, md: doc.md, aux: doc.aux } : c)
+    const novo = { ...l, tom: { ...l.tom, capitulos }, alterado: true }
+    setLivro(novo)
+    setEditorSujo(false)
+    return novo
+  }
+
+  function irParaCapitulo(i: number, titulo?: string) {
+    if (!livro) return
+    if (i === atual) {
+      if (titulo) controle.current?.irPara(titulo)
+      return
+    }
+    guardarCapitulo()
+    destino.current = titulo ?? null
+    setAtual(i)
+  }
+
+  useEffect(() => {
+    if (destino.current) controle.current?.irPara(destino.current)
+    destino.current = null
+  }, [atual, livro?.tom])
+
+  async function aoSalvar(doc: DocumentoSalvo): Promise<boolean> {
+    const l = livroAtual.current
+    if (!l) return false
+    const como = salvarComo.current
+    salvarComo.current = false
+    const capitulos = l.tom.capitulos.map((c, i) => i === atual ? { ...c, md: doc.md, aux: doc.aux } : c)
+    const tom = { ...l.tom, capitulos }
+    const gravado = await ponte.gravar(escreverTom(tom), como || !l.noDisco, l.nome)
+    if (!gravado) return false
+    setLivro({ tom, nome: gravado.nome, noDisco: true, alterado: false })
+    atualizarRecentes()
+    return true
+  }
+
+  async function salvar(como = false): Promise<boolean> {
+    salvarComo.current = como
+    const ok = await controle.current?.salvar() ?? false
+    salvarComo.current = false
+    return ok
+  }
+
+  useEffect(() => {
+    ponte.aoPedirSalvarEFechar(() => { void salvar().then(ok => { if (ok) ponte.fechar() }) })
+  }, [])
+
+  async function abrir(recente?: string) {
+    try {
+      const a = recente ? await ponte.abrirRecente(recente, livre) : await ponte.abrir(livre)
+      if (a) carregar(a)
+    } catch (erro) {
+      setAviso(erro instanceof Error ? erro.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(erro))
+    }
+  }
+
+  function novo() {
+    if (!livre) { void ponte.novaJanela(); return }
+    setLivro({ tom: livroNovo(), nome: "Livro sem título", noDisco: false, alterado: false })
+    setAtual(0)
+    setEditorSujo(false)
+  }
+
+  function mudarEstrutura(f: (tom: Tom) => { capitulos: CapituloTom[]; atual: number }) {
+    const l = guardarCapitulo()
+    if (!l) return
+    const r = f(l.tom)
+    setLivro({ ...l, tom: { ...l.tom, capitulos: r.capitulos }, alterado: true })
+    setAtual(r.atual)
+  }
+
+  function confirmarNome(e: FormEvent) {
+    e.preventDefault()
+    if (!livro || !renomear) return
+    const cap = livro.tom.capitulos[atual]
+    const erro = problemaNoNome(livro.tom, renomear.nome, cap.id)
+    if (erro) { setRenomear({ ...renomear, erro }); return }
+    const nome = renomear.nome.trim()
+    dialogo.current?.close()
+    setRenomear(null)
+    if (nome !== cap.nome) mudarEstrutura(tom => ({ capitulos: tom.capitulos.map((c, i) => i === atual ? { ...c, nome } : c), atual }))
+  }
+
+  useEffect(() => { if (renomear && !dialogo.current?.open) dialogo.current?.showModal() }, [renomear])
+
+  // Atalhos do app; Ctrl+S é do editor (que chama o aoSalvar).
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return
+      const k = e.key.toLowerCase()
+      if (k === "o" && !e.shiftKey) { e.preventDefault(); void abrir() }
+      else if (k === "n" && !e.shiftKey) { e.preventDefault(); novo() }
+      else if (k === "s" && e.shiftKey && livro) { e.preventDefault(); void salvar(true) }
+    }
+    window.addEventListener("keydown", tecla)
+    return () => window.removeEventListener("keydown", tecla)
+  })
+
+  const capitulos = livro?.tom.capitulos ?? []
+  const destinos = useMemo(() => destinosDoLivro(capitulos, atual), [capitulos, atual])
+  const links = useMemo(() => ({
+    nomes: [...destinos.values()].map(d => d.nome),
+    abrir: (nome: string) => {
+      const d = destinos.get(chaveDoDestino(nome))
+      if (d) irParaCapitulo(d.indice, d.titulo)
+    },
+  }), [destinos, atual, editorSujo, livro])
+  const imagens = useMemo(() => livro ? resolverImagens(livro.tom.imagens) : null, [livro?.tom.imagens])
+  useEffect(() => () => imagens?.liberar(), [imagens])
+
+  if (carregando) return <main className="app-inicio" aria-busy="true"><p>Abrindo…</p></main>
+
+  if (!livro) {
+    return (
+      <main className="app-inicio">
+        <h1>Runas-Tome</h1>
+        <p className="app-suave">Livros direto nas páginas, sem internet. Um livro é um arquivo <code>.tom</code>.</p>
+        <div className="app-acoes">
+          <button type="button" className="app-principal" onClick={novo}>Novo livro</button>
+          <button type="button" onClick={() => void abrir()}>Abrir livro…</button>
+        </div>
+        {aviso && <p className="app-aviso" role="alert">{aviso}</p>}
+        <section aria-labelledby="recentes-titulo" className="app-recentes">
+          <h2 id="recentes-titulo">Abertos por último</h2>
+          {recentes.length ? <ul>
+            {recentes.map(r => <li key={r.caminho}>
+              <button type="button" disabled={!r.existe} onClick={() => void abrir(r.caminho)}>
+                <span>{r.nome}</span><span className="app-suave">{r.existe ? r.caminho : "Arquivo não encontrado"}</span>
+              </button>
+              <button type="button" className="app-discreto" onClick={() => void ponte.esquecerRecente(r.caminho).then(atualizarRecentes)}
+                aria-label={`Tirar “${r.nome}” da lista`}>Tirar da lista</button>
+            </li>)}
+          </ul> : <p className="app-suave">Nenhum livro ainda.</p>}
+        </section>
+        <footer className="app-suave">Runas-Tome {versao}</footer>
+      </main>
+    )
+  }
+
+  const cap = capitulos[atual]
+  return (
+    <div className="app-livro">
+      <header className="app-topo">
+        <h1>{livro.nome}{sujo && <span className="app-suave"> · não salvo</span>}</h1>
+        <div className="app-acoes">
+          <button type="button" onClick={novo} title="Ctrl+N">Novo livro</button>
+          <button type="button" onClick={() => void abrir()} title="Ctrl+O">Abrir…</button>
+          <button type="button" onClick={() => void salvar(true)} title="Ctrl+Shift+S">Salvar como…</button>
+        </div>
+      </header>
+      {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
+      <div className="app-corpo">
+        <nav className="app-estrutura" aria-label="Capítulos do livro">
+          <h2>Capítulos</h2>
+          <ol>
+            {capitulos.map((c, i) => <li key={c.id}>
+              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>{c.nome}</button>
+              {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
+                {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 10}px` }}>
+                  <button type="button" className="app-titulo" onClick={() => irParaCapitulo(i, t.texto)}>{t.texto}</button>
+                </li>)}
+              </ul>}
+            </li>)}
+          </ol>
+          <div className="app-ferramentas" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
+            <button type="button" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>Novo capítulo</button>
+            <button type="button" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}>Renomear</button>
+            <button type="button" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}>Subir</button>
+            <button type="button" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}>Descer</button>
+            <button type="button" disabled={capitulos.length === 1} onClick={() => {
+              if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
+                mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
+              }
+            }}>Excluir</button>
+          </div>
+        </nav>
+        <main className="app-editor">
+          <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+            alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} />
+        </main>
+      </div>
+      <dialog ref={dialogo} className="app-dialogo" aria-labelledby="renomear-titulo" onClose={() => setRenomear(null)}>
+        {renomear && <form onSubmit={confirmarNome}>
+          <h2 id="renomear-titulo">Renomear capítulo</h2>
+          <label>Nome do capítulo<input autoFocus value={renomear.nome} aria-invalid={!!renomear.erro} aria-describedby="renomear-erro"
+            onChange={e => setRenomear({ nome: e.target.value, erro: "" })} /></label>
+          <p id="renomear-erro" className="app-aviso" role="alert">{renomear.erro}</p>
+          <div className="app-acoes">
+            <button type="submit" className="app-principal">Renomear</button>
+            <button type="button" onClick={() => dialogo.current?.close()}>Cancelar</button>
+          </div>
+        </form>}
+      </dialog>
+    </div>
+  )
+}

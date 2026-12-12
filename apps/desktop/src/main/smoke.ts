@@ -1,0 +1,89 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { escreverTom, lerTom } from "@tome-fonte/nucleo/tom"
+import { vincularAuxiliar } from "@tome-fonte/nucleo/par"
+
+/** Um livro de teste com dois capítulos que se citam pelos títulos (texto escrito para o teste). */
+export const CAPITULOS = [
+  { id: "smokeum01", nome: "1. Os Nove Mundos", md: vincularAuxiliar("# Os Nove Mundos\n\nA viagem termina na Forja de Brokk, no fundo da montanha.\n", "smokeum01"), aux: null },
+  { id: "smokedois2", nome: "2. A Forja de Brokk", md: vincularAuxiliar("# A Forja de Brokk\n\nQuem volta conta histórias dos Nove Mundos.\n", "smokedois2"), aux: null },
+]
+
+export async function livroDeTeste(): Promise<string> {
+  const pasta = await mkdtemp(join(tmpdir(), "runas-tome-smoke-"))
+  const caminho = join(pasta, "Livro de teste.tom")
+  await writeFile(caminho, escreverTom({ livro: {}, capitulos: CAPITULOS, imagens: new Map(), fontes: new Map(), outros: new Map() }))
+  return caminho
+}
+
+/** Roda na janela: confere a tela, os links automáticos e, com `escrever`, digita e salva com Ctrl+S. */
+export const roteiro = (escrever: boolean) => `(async () => {
+  const esperar = async (f, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = f(); if (v) return v; await new Promise(r => setTimeout(r, 50)) } return null }
+  const r = { escrever: ${escrever} }
+  const superficie = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
+  r.editor = !!superficie
+  if (!superficie) return r
+  r.titulo = document.title
+  r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.textContent.trim())
+  r.realceSuportado = !!(globalThis.CSS && CSS.highlights)
+  r.realces = await esperar(() => CSS.highlights?.get("tome-link-auto")?.size) ?? 0
+  // Alt+Enter no meio de "Forja de Brokk" abre o outro capítulo.
+  const texto = await esperar(() => { const w = document.createTreeWalker(superficie, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Brokk")) return n; return null })
+  superficie.focus()
+  document.getSelection().collapse(texto, texto.data.indexOf("Brokk") + 2)
+  await new Promise(r => setTimeout(r, 200))
+  r.dica = document.querySelector(".tome-dica-link")?.textContent ?? null
+  superficie.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", altKey: true, bubbles: true, cancelable: true }))
+  r.abriu = (await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja") && document.querySelector("[data-capitulo][aria-current=true]").textContent.trim())) ?? null
+  // Ctrl + clique em "Nove Mundos" volta ao primeiro capítulo.
+  const volta = await esperar(() => { const w = document.createTreeWalker(document.querySelector(".runas-tome .tome-superficie"), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Mundos")) return n; return null })
+  if (volta) {
+    const faixa = document.createRange()
+    faixa.setStart(volta, volta.data.indexOf("Mundos") + 1)
+    faixa.setEnd(volta, volta.data.indexOf("Mundos") + 2)
+    const q = faixa.getBoundingClientRect()
+    const x = q.left + q.width / 2, y = q.top + q.height / 2
+    document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, ctrlKey: true, detail: 1, bubbles: true, cancelable: true }))
+    r.cliqueAbriu = (await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Nove") && document.querySelector("[data-capitulo][aria-current=true]").textContent.trim())) ?? null
+    // e o Alt+Enter leva de novo ao segundo, onde o smoke escreve
+    const sup = document.querySelector(".runas-tome .tome-superficie")
+    const t = await esperar(() => { const w = document.createTreeWalker(sup, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Brokk")) return n; return null })
+    sup.focus()
+    document.getSelection().collapse(t, t.data.indexOf("Brokk") + 2)
+    await new Promise(r => setTimeout(r, 200))
+    sup.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", altKey: true, bubbles: true, cancelable: true }))
+    await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja"))
+  }
+  if (!${escrever}) return r
+  const nova = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
+  const primeiro = await esperar(() => { const w = document.createTreeWalker(nova, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Quem")) return n; return null })
+  nova.focus()
+  document.getSelection().collapse(primeiro, 0)
+  await new Promise(r => setTimeout(r, 200))
+  document.execCommand("insertText", false, "Teste do smoke. ")
+  await new Promise(r => setTimeout(r, 300))
+  r.sujo = document.title.includes("•")
+  nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
+  r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
+  return r
+})()`
+
+export type ResultadoSmoke = Record<string, unknown>
+
+/** Depois do Ctrl+S: o capítulo editado tem o texto novo, e o outro continua igual, byte a byte. */
+export async function conferirArquivo(caminho: string): Promise<{ editado: boolean; intacto: boolean }> {
+  const tom = lerTom(new Uint8Array(await readFile(caminho)))
+  const editado = tom.capitulos.find(c => c.id === "smokedois2")?.md.includes("Teste do smoke.") ?? false
+  const intacto = tom.capitulos.find(c => c.id === "smokeum01")?.md === CAPITULOS[0].md
+  return { editado, intacto }
+}
+
+export function passou(r: ResultadoSmoke): boolean {
+  const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
+    (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
+    r.ortografia === true
+  if (!r.escrever) return base
+  const arquivo = r.arquivo as { editado: boolean; intacto: boolean } | undefined
+  return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true
+}

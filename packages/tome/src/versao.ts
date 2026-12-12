@@ -1,2 +1,2 @@
 /** A versão do pacote, igual à do package.json (o teste confere). */
-export const VERSAO = "0.4.0"
+export const VERSAO = "0.5.0"

@@ -1,0 +1,136 @@
+{
+  "name": "@runas/tome-app",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Runas-Tome: editor de livros direto nas páginas, offline",
+  "main": "out/main/index.js",
+  "author": "João Antonio",
+  "license": "MIT",
+  "homepage": "https://github.com/Player07x/Runas-Tome",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "smoke": "electron-vite build && electron . --smoke",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dist:linux": "electron-vite build && electron-builder --linux deb AppImage --publish never",
+    "dist:win": "electron-vite build && electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "dev.runas.tome",
+    "productName": "Runas-Tome",
+    "copyright": "Runas Suite",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "npmRebuild": false,
+    "asar": true,
+    "extraResources": [
+      {
+        "from": "resources/dicionarios",
+        "to": "dicionarios"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "tom",
+        "name": "Livro do Runas-Tome",
+        "description": "Livro do Runas-Tome",
+        "mimeType": "application/vnd.runas.tome",
+        "role": "Editor",
+        "icon": "build/icon.png"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Runas-Tome-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Runas-Tome",
+      "uninstallDisplayName": "Runas-Tome",
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "executableName": "runas-tome",
+      "maintainer": "João Antonio",
+      "synopsis": "Editor de livros direto nas páginas, offline",
+      "artifactName": "Runas-Tome-${version}-linux-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "Runas-Tome",
+          "StartupWMClass": "runas-tome"
+        }
+      }
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2t64 | libasound2"
+      ]
+    }
+  },
+  "desktopName": "runas-tome.desktop",
+  "devDependencies": {
+    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+    "@fontsource/cinzel": "5.3.0",
+    "@fontsource/eb-garamond": "5.3.0",
+    "@fontsource/geist": "5.3.0",
+    "@fontsource/source-serif-4": "5.3.0",
+    "@types/node": "24.13.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "44.10.1",
+    "electron-builder": "26.15.3",
+    "electron-vite": "5.0.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "5.0.4"
+  }
+}

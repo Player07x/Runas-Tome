@@ -26,3 +26,63 @@ jobs:
         with:
           name: pacote
           path: pacote/
+
+  # O app sozinho no PC: os instaladores e o smoke no app já empacotado (com a CSP e dentro do asar). Os instaladores
+  # ficam nos artefatos do PR por 14 dias, para testar antes da Release.
+  app-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Gerar o .deb e o AppImage
+        working-directory: apps/desktop
+        run: npm run dist:linux
+      # O runner não tem tela: o Xvfb entrega uma. `--no-sandbox` vale só aqui (o runner restringe namespaces de
+      # usuário); o app instalado não usa a flag.
+      - name: Smoke no app empacotado
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox
+          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox --write
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Runas-Tome-linux
+          path: |
+            apps/desktop/release/Runas-Tome-*-linux-amd64.deb
+            apps/desktop/release/Runas-Tome-*-linux-x86_64.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+  app-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Gerar o instalador
+        working-directory: apps/desktop
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Smoke no app empacotado
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          release/win-unpacked/Runas-Tome.exe --smoke
+          release/win-unpacked/Runas-Tome.exe --smoke --write
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Runas-Tome-windows
+          path: apps/desktop/release/Runas-Tome-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14

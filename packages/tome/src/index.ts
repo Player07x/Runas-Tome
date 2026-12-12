@@ -2,7 +2,8 @@
  * O que o Runas-Codex e o app Runas-Tome usam do Tome. Tudo o que sai daqui é a interface pública do pacote: mudar
  * ou tirar algo é mudança que quebra, e pede versão maior (docs/lancamentos.md).
  */
-export { TomeApp, type Anfitriao, type DocumentoSalvo, type TomeAppProps } from "./editor/TomeApp"
+export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type TomeAppProps } from "./editor/TomeApp"
+export type { LinksAutomaticos } from "./editor/links-automaticos"
 export { VERSAO } from "./versao"
 
 // O núcleo do documento (fase 2): o par .md + auxiliar, o arquivo .tom e a fusão para a sincronização.

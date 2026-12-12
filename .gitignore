@@ -8,3 +8,6 @@ provas/saida/
 # Build e pacote da Release (o CI gera de novo)
 packages/*/dist/
 pacote/
+# App sozinho: build do Electron e instaladores
+apps/desktop/out/
+apps/desktop/release/
