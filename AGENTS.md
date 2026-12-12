@@ -27,7 +27,8 @@ O formato do capítulo (`.md` + auxiliar), do `.tom` e da fusão está em [`docs
 
 ## Ambiente e comandos
 
-- Node 24. `npm ci` na raiz instala os workspaces: `packages/tome` (o pacote) e `provas` (as provas da fase 0).
+- Node 24. `npm ci` na raiz instala os workspaces: `packages/tome` (o pacote), `apps/desktop` (o app sozinho no PC,
+  [docs/app.md](docs/app.md)) e `provas` (as provas da fase 0).
 - Antes de abrir o PR, tudo isto precisa passar:
 
   ```bash

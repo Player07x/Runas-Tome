@@ -3,8 +3,9 @@
 Editor de documentos e livros direto nas páginas, como o Word, gratuito, offline e integrado ao
 [Runas-Codex](https://github.com/Player07x/Runas-Codex): links automáticos, wiki e fichas de RPG dentro do livro.
 
-**Estado:** versão 0.1, a fundação. O pacote `@runas/tome` já instala no Runas-Codex pela Release, mas por enquanto
-só mostra uma tela vazia. O editor nas páginas vem nas próximas fases.
+**Estado:** versão 0.5. O editor nas páginas já abre os capítulos dentro do Runas-Codex, e o app Runas-Tome sozinho
+abre e salva livros `.tom` no Linux e no Windows (instaladores em cada Release). Exportar, o celular e o resto do
+editor vêm nas próximas fases.
 
 ## Como vai funcionar
 
@@ -18,6 +19,7 @@ só mostra uma tela vazia. O editor nas páginas vem nas próximas fases.
 ## Pastas
 
 - `packages/tome`: o pacote `@runas/tome`, que o Codex e o app Runas-Tome instalam.
+- `apps/desktop`: o app Runas-Tome sozinho no PC (Electron), que abre e salva `.tom` ([como é montado](docs/app.md)).
 - `provas`: as provas técnicas da fase 0 ([resultados](docs/fase-0.md)).
 - `docs`: [lançamentos](docs/lancamentos.md) e notas de cada versão.
 
@@ -30,6 +32,7 @@ npm ci
 npm run typecheck
 npm test
 npm run pacote
+npm run app        # o app sozinho em desenvolvimento
 ```
 
 As regras para quem programa aqui estão no [AGENTS.md](AGENTS.md).

@@ -1,0 +1,77 @@
+/* As cores do Órbita, as mesmas do Codex: o editor do Tome lê --bg, --panel, --text, --muted e --line. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f0f2fa, #11131a);
+  --deep: light-dark(#e5e8f4, #0c0f15);
+  --panel: light-dark(#ffffff, #191d27);
+  --panel-2: light-dark(#e9edf8, #242936);
+  --panel-hover: light-dark(#e2e7f7, #2c3242);
+  --text: light-dark(#222a42, #f0f2fa);
+  --muted: light-dark(#53617c, #b0b8cd);
+  --line: light-dark(#cbd3e6, #303747);
+  --line-strong: light-dark(#68799a, #69799c);
+  --cyan: light-dark(#454e9c, #bec6ff);
+  --on: light-dark(#ffffff, #1a2040);
+  --red: light-dark(#a54433, #ffa48e);
+  --font-sans: "Geist", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body, #raiz { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 var(--font-sans); }
+h1, h2 { margin: 0; font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 32px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--panel); cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--panel-hover); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+.app-suave { color: var(--muted); }
+.app-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-principal { background: var(--cyan); color: var(--on); border-color: var(--cyan); }
+.app-principal:hover:not(:disabled) { background: var(--cyan); filter: brightness(1.08); }
+.app-discreto { border-color: transparent; background: transparent; color: var(--muted); }
+.app-aviso { color: var(--red); margin: 8px 0; }
+.app-aviso:empty { display: none; }
+
+.app-inicio { max-width: 720px; margin: 0 auto; padding: 56px 24px; display: grid; gap: 18px; align-content: start; }
+.app-inicio h1 { font: 600 40px/1.1 "EB Garamond", Georgia, serif; }
+.app-inicio .app-acoes button { min-height: 44px; padding-inline: 18px; }
+.app-recentes { display: grid; gap: 8px; }
+.app-recentes h2 { font-size: 17px; }
+.app-recentes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.app-recentes li { display: flex; gap: 6px; align-items: stretch; }
+.app-recentes li > button:first-child { flex: 1; display: grid; text-align: start; padding: 8px 12px; min-width: 0; }
+.app-recentes li > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-recentes li > button:first-child span + span { font-size: 13px; }
+
+.app-livro { height: 100%; display: grid; grid-template-rows: auto auto 1fr; }
+.app-topo { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--deep); border-bottom: 1px solid var(--line); }
+.app-topo h1 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-livro > .app-aviso { padding: 0 14px; }
+.app-corpo { min-height: 0; display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); }
+.app-estrutura { min-height: 0; overflow: auto; padding: 12px 10px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.app-estrutura h2 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-inline: 6px; }
+.app-estrutura ol, .app-estrutura ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.app-estrutura li > button { width: 100%; text-align: start; border-color: transparent; background: transparent; overflow-wrap: anywhere; }
+.app-estrutura button[aria-current="true"] { background: color-mix(in srgb, var(--cyan) 18%, transparent); font-weight: 600; }
+.app-estrutura .app-titulo { font-size: 13px; color: var(--muted); min-height: 28px; padding-block: 2px; }
+.app-ferramentas { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.app-ferramentas button { font-size: 13px; padding-inline: 9px; }
+.app-editor { min-height: 0; overflow: auto; }
+.app-editor > .runas-tome { min-height: 100%; }
+
+.app-dialogo { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; width: min(420px, 92vw); }
+.app-dialogo::backdrop { background: rgb(0 0 0 / .45); }
+.app-dialogo form { display: grid; gap: 12px; }
+.app-dialogo h2 { font-size: 17px; }
+.app-dialogo label { display: grid; gap: 4px; }
+.app-dialogo input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); }
+
+@media (max-width: 720px) {
+  .app-corpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .app-estrutura { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }

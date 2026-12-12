@@ -215,3 +215,9 @@
 }
 .runas-tome :is([data-tome-marca="link"], [data-tome-marca="link_cofre"]) { text-decoration: underline; }
 .runas-tome .tome-contexto { padding: 8px; color: var(--muted, #6d655c); }
+
+/* Links automáticos: um realce do CSS, para não partir as peças de linha (links-automaticos.ts). */
+.runas-tome ::highlight(tome-link-auto) {
+  text-decoration: underline dotted var(--tome-link-auto, #6f79c4);
+  text-decoration-thickness: 1.5px;
+}
