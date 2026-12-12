@@ -608,11 +608,11 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
-      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+      const livro = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
       let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
       for (let i = 0; i < 3 && this.conversor.atualizarPaginas(composto); i++) {
-        const refeito = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+        const refeito = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
         composto = this.paginador.recompor(refeito, composto)
       }
       const geo = geometria(composto, anterior?.geometria)

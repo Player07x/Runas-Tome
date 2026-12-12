@@ -5,9 +5,14 @@ import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { FerramentasReferencias } from "./FerramentasReferencias"
+import { MenuColunas, MenuQuebras } from "./FerramentasPagina"
 import { Icone, type NomeIcone } from "./icones"
+import { BotaoGrande, Suspenso } from "./Menus"
+import { inserirQuebraDe } from "./quebras"
+import { aplicarColunas } from "./colunas"
+import { MAX_COLUNAS } from "../nucleo/estilos"
 import type { Destino } from "./referencias"
-import { alternarMarca, formatarParagrafo, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
+import { alternarMarca, formatarParagrafo, limparFormatacao, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 // "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
 const ABAS = ["Início", "Inserir", "Layout", "Referências", "Revisão", "Tabela"] as const
@@ -56,6 +61,8 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
         {MARCAS.map(({ nome, rotulo, atalho }, i) => <button type="button" data-tome-formato={nome} key={nome}
           aria-label={rotulo} title={dica(rotulo, atalho)} aria-pressed={formato?.marcas[i] ?? false} disabled={!formato?.permiteMarcas}
           onMouseDown={segurar} onClick={() => executar(alternarMarca(nome))}>{nome === "codigo" ? <Icone nome="codigo" /> : SINAL[nome]}</button>)}
+        <button type="button" aria-label="Limpar formatação" title="Limpar formatação da seleção" disabled={!formato?.permiteMarcas}
+          onMouseDown={segurar} onClick={() => executar(limparFormatacao)}><Icone nome="limpar" /></button>
       </div>
       <span className="tome-separador" aria-hidden="true" />
       <div className="tome-icones" role="group" aria-label="Alinhamento do parágrafo">
@@ -69,15 +76,28 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <button type="button" className="tome-icone-so" aria-label="Localizar e substituir" title="Localizar e substituir (Ctrl+F)"
         onClick={() => abrirBusca()}><Icone nome="localizar" /></button>
     </div>,
-    <div key="inserir" className="tome-grupos-faixa">
-      <div className="tome-acoes"><button type="button" onClick={inserirQuebra}>Quebra de linha</button></div>
+    <div key="inserir" className="tome-linha-faixa">
       <InserirTabela formato={formato} executar={executar} />
+      <span className="tome-separador" aria-hidden="true" />
+      <BotaoGrande rotulo="Quebra de página" icone="quebraPagina" dica="O texto depois do cursor começa na página seguinte"
+        desativado={formato?.quebra === undefined} onClick={() => executar(inserirQuebraDe("pagina"), true)} />
+      <MenuQuebras formato={formato} executar={executar} inserirQuebraLinha={inserirQuebra} />
     </div>,
-    <div key="layout" className="tome-grupos-faixa"><EditarEstilos config={estilos} executar={executar} /><EditarTema config={estilos} executar={executar} /></div>,
+    <div key="layout" className="tome-linha-faixa">
+      <MenuColunas formato={formato} executar={executar} />
+      <MenuQuebras formato={formato} executar={executar} inserirQuebraLinha={inserirQuebra} />
+      <span className="tome-separador" aria-hidden="true" />
+      <Suspenso rotulo="Estilos" icone="estilos" papel="dialog" dica="Criar e editar os estilos de parágrafo e de caractere">
+        {() => <EditarEstilos config={estilos} executar={executar} />}
+      </Suspenso>
+      <Suspenso rotulo="Tema" icone="tema" papel="dialog" dica="Fontes e cores do documento">
+        {() => <EditarTema config={estilos} executar={executar} />}
+      </Suspenso>
+    </div>,
     <FerramentasReferencias key="referencias" formato={formato} executar={executar} destinos={destinos} />,
-    <div key="revisao" className="tome-acoes">
-      <button type="button" onClick={() => abrirBusca()}>Localizar</button>
-      <button type="button" onClick={() => abrirBusca(true)}>Substituir</button>
+    <div key="revisao" className="tome-linha-faixa">
+      <BotaoGrande rotulo="Localizar" icone="localizar" dica="Localizar (Ctrl+F)" onClick={() => abrirBusca()} />
+      <BotaoGrande rotulo="Substituir" icone="substituir" dica="Localizar e substituir (Ctrl+H)" onClick={() => abrirBusca(true)} />
     </div>,
     <FerramentasTabela key="tabela" formato={formato} executar={executar} />,
   ]
@@ -140,5 +160,14 @@ export function Inspetor({ id, aberto, formato, executar }: {
     })}
     <button type="button" aria-pressed={capitular === "" ? "mixed" : capitular === true} disabled={capitular === undefined}
       onClick={() => executar(formatarParagrafo("capitular", capitular !== true))}>Capitular</button>
+    {formato && <>
+      <div className="tome-inspetor-titulo tome-inspetor-secao">{formato.colunas.temSelecao ? "Texto selecionado" : "Seção"}</div>
+      <label>Colunas
+        <select value={formato.colunas.colunas.n} disabled={formato.colunas.temSelecao && !formato.colunas.podeMarcar}
+          onChange={e => executar(aplicarColunas({ ...formato.colunas.colunas, n: Number(e.currentTarget.value) }, formato.colunas.temSelecao ? "selecao" : "secao"))}>
+          {Array.from({ length: MAX_COLUNAS }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? "Uma" : n === 2 ? "Duas" : n === 3 ? "Três" : n}</option>)}
+        </select>
+      </label>
+    </>}
   </aside>
 }

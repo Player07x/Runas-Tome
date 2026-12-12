@@ -1,5 +1,5 @@
 import type { Node } from "prosemirror-model"
-import { catalogoEstilos, lerEstilos, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
+import { catalogoEstilos, lerColunas, lerEstilos, type Colunas, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
 import { grade } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
@@ -25,6 +25,10 @@ export const modeloManual: ModeloPagina = {
   fonteCabecalho: `400 ${pt(9)}px ${FAMILIA_TITULO}`,
   fonteRodape: `400 ${pt(9)}px ${FAMILIA_CORPO}`,
 }
+
+/** As colunas de quem não escolheu nenhuma: as do modelo do manual (no editor estreito, sempre uma). */
+export const COLUNAS_PADRAO: Colunas = { n: modeloManual.colunas, vao: 6, fio: true }
+const FIO_COLUNAS = modeloManual.linhaEntreColunas ?? "var(--line, #bea56f)"
 
 export type EstiloDocumento = {
   corpoPt?: number
@@ -98,6 +102,9 @@ export class ConversorDocumento {
   private grupos = new WeakMap<Node, { inicial: boolean; restaInicial: boolean; notas: Notas; sumario: object | null; blocos: Bloco[] }>()
   private notasAtivas: Notas = new Map()
   private chaveDaSecao = {}
+  /** As chaves das seções depois da primeira, pela ordem: estáveis entre composições para o paginador reaproveitar. */
+  private chavesSecoes: object[] = []
+  private modelosColunas = new WeakMap<ModeloPagina, Map<string, ModeloPagina>>()
   private molduras = new WeakMap<Node, Moldura>()
   private definicoes = new WeakMap<Node, NotaRodape>()
   private notasNaArvore = new WeakMap<Node, readonly Node[]>()
@@ -151,6 +158,51 @@ export class ConversorDocumento {
       semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes,
       modelo: this.modeloDoTema(modelo), blocos: this.blocosDosGrupos(grupos),
     }
+  }
+
+  /**
+   * Como `secaoDeGrupos`, mas dividido nas seções de colunas: as colunas do tema do documento valem do começo, e cada
+   * bloco do topo com `secao` abre uma seção contínua com as colunas dele. `umaColuna`: o editor estreito ignora as
+   * colunas (mas não as seções).
+   */
+  secoesDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {},
+    preferencias: unknown = grupos[0]?.attrs.tomeEstilos, umaColuna = false): Secao[] {
+    const base = this.secaoDeGrupos(grupos, opcoes, preferencias)
+    const modelo = (c: Colunas | undefined) => this.modeloComColunas(base.modelo, umaColuna ? { n: 1 } : c)
+    const marcas = new Map<object, Colunas>()
+    for (const grupo of grupos) grupo.forEach(no => {
+      const c = lerColunas(no.attrs.secao)
+      if (c) marcas.set(no, c)
+    })
+    if (!marcas.size) return [{ ...base, modelo: modelo(this.tema.colunas) }]
+    const partes: { colunas: Colunas | undefined; blocos: Bloco[] }[] = [{ colunas: this.tema.colunas, blocos: [] }]
+    for (const bloco of base.blocos) {
+      const c = marcas.get(bloco.chave)
+      if (c) {
+        marcas.delete(bloco.chave)
+        if (partes.at(-1)!.blocos.length) partes.push({ colunas: c, blocos: [] })
+        else partes.at(-1)!.colunas = c
+      }
+      partes.at(-1)!.blocos.push(bloco)
+    }
+    return partes.map((p, i) => i === 0 ? { ...base, modelo: modelo(p.colunas), blocos: p.blocos } : {
+      ...base, chave: this.chavesSecoes[i - 1] ??= {}, comeca: "continua", semCabecalhoNaPrimeira: false,
+      numeracao: base.numeracao ? { formato: base.numeracao.formato } : null, modelo: modelo(p.colunas), blocos: p.blocos,
+    })
+  }
+
+  private modeloComColunas(modelo: ModeloPagina, c: Colunas | undefined): ModeloPagina {
+    if (!c) return modelo
+    let mapa = this.modelosColunas.get(modelo)
+    if (!mapa) this.modelosColunas.set(modelo, mapa = new Map())
+    const k = c.n + "|" + (c.vao ?? "") + "|" + (c.fio ?? "")
+    let pronto = mapa.get(k)
+    if (!pronto) {
+      pronto = { ...modelo, colunas: c.n, vao: c.vao === undefined ? modelo.vao : mm(c.vao),
+        linhaEntreColunas: c.fio === undefined ? modelo.linhaEntreColunas : c.fio ? modelo.linhaEntreColunas ?? FIO_COLUNAS : null }
+      mapa.set(k, pronto)
+    }
+    return pronto
   }
 
   blocos(doc: Node): Bloco[] {

@@ -9,6 +9,7 @@ import { Faixa, Inspetor } from "./Ferramentas"
 import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
+import { BarraSelecao } from "./BarraSelecao"
 import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista"
 import { contarPalavras } from "./contar"
 import { Icone } from "./icones"
@@ -380,6 +381,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       </form>}
       {mensagem && <div className="tome-mensagem" role="status">{mensagem}</div>}
       {linkAtual && <div className="tome-mensagem tome-dica-link" role="status">“{linkAtual}”: Alt+Enter ou Ctrl + clique abre.</div>}
+      <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <div className="tome-area-editor" data-inspetor={inspetor}>
         <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} />
         <div className="tome-viewport">

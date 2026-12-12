@@ -89,8 +89,6 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-aviso-versao { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 0 10px; border: 1px solid var(--acc); border-radius: 13px; background: var(--acc-fundo); color: light-dark(#5c4200, #ffd166); font-size: 12.5px; }
 .app-ponto { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
 .app-estrutura .app-titulo { font-size: 13px; color: var(--muted); min-height: 28px; padding-block: 2px; }
-.app-ferramentas { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-.app-ferramentas button { font-size: 13px; padding-inline: 9px; }
 .app-editor { min-height: 0; overflow: auto; }
 .app-editor > .runas-tome { min-height: 100%; }
 
@@ -106,3 +104,13 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
   .app-estrutura { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* Ações do capítulo aberto: "Novo capítulo" com nome; as outras só com ícone (o nome vai na dica e no leitor de tela). */
+.app-ferramentas { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.app-ferramentas button { min-height: 34px; border-color: transparent; background: transparent; }
+.app-ferramentas button:hover:not(:disabled) { background: var(--panel-2); }
+.app-novo-capitulo { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; padding-inline: 8px 10px; font-size: 13px; }
+.app-so-icone { display: inline-grid; place-items: center; inline-size: 34px; min-width: 34px; padding: 0; }
+.app-ferramentas .tome-icone { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.app-ferramentas { flex-wrap: wrap; }
+.app-novo-capitulo { flex: 1 1 100%; white-space: nowrap; margin-inline-end: 0; }

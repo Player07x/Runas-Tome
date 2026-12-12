@@ -15,6 +15,42 @@ const CAMINHOS = {
   salvar: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
   menos: "M5 12h14",
   mais: "M12 5v14M5 12h14",
+  abaixo: "M7 10l5 5 5-5",
+  // Inserir e Layout
+  tabela: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14M15 5v14",
+  quebraPagina: "M6 3v5h12V3M6 21v-5h12v5M3 12h2.5M8.5 12h3M14.5 12h3M20.5 12H21",
+  quebraColuna: "M4 5h6M4 9h6M4 13h6M4 17h3M14 5h6M14 9h6M14 13h6M14 17h6M9.5 20l2-2-2-2",
+  quebraDireita: "M6 3v5h12V3M14 21v-5h4v5M3 12h2.5M8.5 12h3M14.5 12h3M20.5 12H21",
+  quebraLinha: "M19 5v6a3 3 0 0 1-3 3H6M9.5 10.5L6 14l3.5 3.5",
+  semQuebra: "M6 3v5h12V3M6 21v-5h12v5M9 10l6 4M15 10l-6 4",
+  colunas1: "M6 4h12v16H6zM9 8h6M9 11.5h6M9 15h6",
+  colunas2: "M4 4h7v16H4zM13 4h7v16h-7z",
+  colunas3: "M3 4h4.5v16H3zM9.75 4h4.5v16h-4.5zM16.5 4H21v16h-4.5z",
+  colunasMais: "M4 4h7v16H4zM13 4h7v7h-7zM16.5 14.5v6M13.5 17.5h6",
+  estilos: "M3 19L8 5l5 14M5 14h6M15.5 13a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM18 11v8",
+  tema: "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-1-.9-1.5-.9-2.5s.8-1.7 1.7-1.7H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3zM7.5 11.5h.01M9.5 7.5h.01M14.5 7.5h.01",
+  // Referências e Revisão
+  nota: "M4 5h16M4 9h16M4 13h8M4 19h7M16 15l2-1.5V20",
+  irNota: "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14",
+  voltarChamada: "M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4h14",
+  sumario: "M4 6h9M4 11h9M4 16h9M17 6h3M17 11h3M17 16h3",
+  referencia: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  ancora: "M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 8v13M5 13a7 7 0 0 0 14 0M8.5 11.5h7",
+  substituir: "M4 7.5h12M13 4.5l3 3-3 3M20 16.5H8M11 13.5l-3 3 3 3",
+  limpar: "M4 16l8-8 6 6-4 4H8zM9 11l6 6M13 21h8",
+  // Tabela
+  linhaAcima: "M4 11h16v9H4zM4 15.5h16M12 3v5M9.5 5.5h5",
+  linhaAbaixo: "M4 4h16v9H4zM4 8.5h16M12 16v5M9.5 18.5h5",
+  colunaEsquerda: "M11 4h9v16h-9zM15.5 4v16M3 12h5M5.5 9.5v5",
+  colunaDireita: "M4 4h9v16H4zM8.5 4v16M16 12h5M18.5 9.5v5",
+  excluir: "M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5",
+  mesclar: "M4 5v14M20 5v14M7 12h3.5M13.5 12H17M9 9.5l2.5 2.5L9 14.5M15 9.5L12.5 12l2.5 2.5",
+  dividir: "M4 5h16v14H4zM12 5v14",
+  // Capítulos (app)
+  lapis: "M4 20l4.5-1L19 8.5 15.5 5 5 15.5zM13.5 7l3.5 3.5",
+  subir: "M12 19V5M6.5 10.5L12 5l5.5 5.5",
+  descer: "M12 5v14M6.5 13.5L12 19l5.5-5.5",
+  concluida: "M4 12.5l5 5L20 6.5",
 } as const
 
 export type NomeIcone = keyof typeof CAMINHOS

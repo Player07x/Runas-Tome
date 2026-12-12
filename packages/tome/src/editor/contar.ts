@@ -18,8 +18,8 @@ export function contarPaginas(md: string, aux?: string | null): number {
   const doc = documento.abrir(abrirPar(md, aux).doc)
   const indice = documento.projetar(doc)
   const conversor = new ConversorDocumento(medidor)
-  const secao = conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(Number.MAX_SAFE_INTEGER) }, doc.attrs.tomeEstilos)
-  return Math.max(1, new Paginador(medidor).compor({ secoes: [secao] }).paginas.length)
+  const secoes = conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(Number.MAX_SAFE_INTEGER) }, doc.attrs.tomeEstilos)
+  return Math.max(1, new Paginador(medidor).compor({ secoes }).paginas.length)
 }
 
 /** Contagem de palavras como a do Word: sequências sem espaço, nos blocos de texto do documento. */

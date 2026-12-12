@@ -75,9 +75,7 @@ export function EditarEstilos({ config, executar }: Edicao) {
     setMensagem("Estilo salvo no documento.")
   }
 
-  return <details className="tome-configuracao">
-    <summary>Editar estilos</summary>
-    <form className="tome-acoes tome-campos" onSubmit={salvar}>
+  return <form className="tome-formulario tome-formulario-duplo" onSubmit={salvar} aria-label="Editar estilos">
       <label>Tipo de estilo
         <select value={tipo} onChange={e => {
           const t = e.currentTarget.value === "caractere" ? "caractere" : "paragrafo"
@@ -100,19 +98,16 @@ export function EditarEstilos({ config, executar }: Edicao) {
       <label>Inclinação do estilo<select value={italico} onChange={e => setItalico(e.currentTarget.value)}>
         <option value="">Padrão</option><option value="true">Itálico</option><option value="false">Regular</option>
       </select></label>
-      <button type="submit">Salvar estilo</button>
-      <span role="status" aria-atomic="true">{erro || mensagem}</span>
-    </form>
-  </details>
+      <div className="tome-acoes tome-largo"><button type="submit" className="tome-principal">Salvar estilo</button>
+        <span role="status" aria-atomic="true" className="tome-nota-painel">{erro || mensagem}</span></div>
+  </form>
 }
 
 export function EditarTema({ config, executar }: Edicao) {
   const [tema, setTema] = useState<TemaDocumento>(config.tema)
   const [mensagem, setMensagem] = useState("")
   useEffect(() => { setTema(config.tema) }, [config.tema])
-  return <details className="tome-configuracao">
-    <summary>Tema do documento</summary>
-    <form className="tome-acoes tome-campos" onSubmit={e => {
+  return <form className="tome-formulario tome-formulario-duplo" aria-label="Tema do documento" onSubmit={e => {
       e.preventDefault()
       executar(trocarTema(tema))
       setMensagem("Tema aplicado ao documento.")
@@ -127,9 +122,10 @@ export function EditarTema({ config, executar }: Edicao) {
         onChange={e => { const texto = e.currentTarget.value; setTema(t => ({ ...t, texto })) }} /></label>
       <label>Cor do papel<input value={tema.papel ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#F5F1E8"
         onChange={e => { const papel = e.currentTarget.value; setTema(t => ({ ...t, papel })) }} /></label>
-      <button type="submit">Aplicar tema</button>
-      <button type="button" onClick={() => { executar(trocarTema({})); setMensagem("Tema padrão aplicado.") }}>Tema padrão</button>
-      <span role="status" aria-atomic="true">{mensagem}</span>
-    </form>
-  </details>
+      <div className="tome-acoes tome-largo">
+        <button type="submit" className="tome-principal">Aplicar tema</button>
+        <button type="button" onClick={() => { executar(trocarTema({})); setMensagem("Tema padrão aplicado.") }}>Tema padrão</button>
+        <span role="status" aria-atomic="true" className="tome-nota-painel">{mensagem}</span>
+      </div>
+  </form>
 }

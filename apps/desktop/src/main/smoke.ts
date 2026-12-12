@@ -31,6 +31,15 @@ export const roteiro = (escrever: boolean) => `(async () => {
   r.status = (await esperar(() => /Página \\d+ de \\d+/.test(document.querySelector(".tome-status")?.textContent ?? "") && document.querySelector(".tome-status").textContent)) ?? null
   // A página em que cada capítulo começa, contada sem abrir o capítulo.
   r.paginas = (await esperar(() => document.querySelectorAll("[data-capitulo] .app-pagina").length === 2 && [...document.querySelectorAll("[data-capitulo] .app-pagina")].map(p => p.textContent))) ?? null
+  r.colunas = [...document.querySelectorAll(".runas-tome [role=tabpanel] button")].some(b => b.textContent.includes("Colunas"))
+  // Selecionar texto mostra a barra de formatação sobre a seleção.
+  {
+    const t = await esperar(() => { const w = document.createTreeWalker(superficie, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("viagem")) return n; return null })
+    superficie.focus()
+    document.getSelection().setBaseAndExtent(t, t.data.indexOf("viagem"), t, t.data.indexOf("viagem") + 6)
+    r.barraSelecao = !!(await esperar(() => { const b = document.querySelector(".tome-barra-selecao"); return b && b.style.visibility !== "hidden" && b.querySelectorAll("button").length >= 6 }, 5000))
+    document.getSelection().collapse(t, 0)
+  }
   r.realceSuportado = !!(globalThis.CSS && CSS.highlights)
   r.realces = await esperar(() => CSS.highlights?.get("tome-link-auto")?.size) ?? 0
   // Alt+Enter no meio de "Forja de Brokk" abre o outro capítulo.
@@ -95,7 +104,7 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
 
 export function passou(r: ResultadoSmoke): boolean {
   const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
-    r.logo === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true &&
+    r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true &&
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true
   if (!r.escrever) return base

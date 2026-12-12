@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { contarPaginas, escreverTom, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
@@ -280,15 +280,16 @@ export function App() {
             </li>)}
           </ol>
           <div className="app-ferramentas" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
-            <button type="button" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>Novo capítulo</button>
-            <button type="button" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}>Renomear</button>
-            <button type="button" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}>Subir</button>
-            <button type="button" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}>Descer</button>
-            <button type="button" disabled={capitulos.length === 1} onClick={() => {
+            <button type="button" className="app-novo-capitulo" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
+              <Icone nome="mais" />Novo capítulo</button>
+            <button type="button" className="app-so-icone" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
+            <button type="button" className="app-so-icone" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
+            <button type="button" className="app-so-icone" aria-label="Descer capítulo" title="Descer capítulo" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}><Icone nome="descer" /></button>
+            <button type="button" className="app-so-icone" aria-label="Excluir capítulo" title="Excluir capítulo" disabled={capitulos.length === 1} onClick={() => {
               if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
                 mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
               }
-            }}>Excluir</button>
+            }}><Icone nome="excluir" /></button>
           </div>
         </nav>
         <main className="app-editor">
