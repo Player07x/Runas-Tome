@@ -1,12 +1,18 @@
 import type { Node } from "prosemirror-model"
+import { catalogoEstilos, lerEstilos, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
+import { grade } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
 import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
 import { mm, pt, type Medidor } from "./medir"
-import type { Bloco, BlocoImagem, BlocoTexto, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
+import type { Bloco, BlocoImagem, BlocoTabela, BlocoTexto, CelulaTabela, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
+import { linhasDaPagina, type Pagina } from "./resultado"
 
 const FAMILIA_CORPO = '"EB Garamond", Georgia, serif'
 const FAMILIA_TITULO = '"Cinzel", Georgia, serif'
+const familiaDoTema = (f: FonteTema) =>
+  JSON.stringify(f) + (f === "Arial" || f === "Geist" || f === "Atkinson Hyperlegible Next" ? ", Arial, sans-serif" : ", Georgia, serif")
+const SIMBOLOS = new Set(["•", "◦", "▪", "–"])
 const ESPACO_LISTA = mm(5)
 const ESPACO_CAIXA = mm(3)
 const nos = esquema.nodes
@@ -45,14 +51,39 @@ type Contexto = {
   inicial?: boolean
 }
 const NORMAL: Contexto = { esquerda: 0, direita: 0 }
-type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | undefined)[]; bloco: BlocoTexto }
-type Notas = ReadonlyMap<string, NotaRodape>
+const RECUO_SUMARIO = mm(4)
+
+/** As opções do bloco do sumário que o Tome usa (as do plugin Automatic Table of Contents): título e níveis. */
+export function opcoesDoSumario(texto: string): { titulo: string; min: number; max: number } {
+  const o = { titulo: "Sumário", min: 1, max: 6 }
+  for (const linha of texto.split("\n")) {
+    const m = /^\s*(title|minLevel|maxLevel)\s*:\s*(.*?)\s*$/.exec(linha)
+    if (!m) continue
+    if (m[1] === "title") o.titulo = m[2].replace(/^(["'])(.*)\1$/, "$2")
+    else {
+      const n = Number(m[2])
+      if (Number.isInteger(n) && n >= 1 && n <= 6) o[m[1] === "minLevel" ? "min" : "max"] = n
+    }
+  }
+  if (o.max < o.min) o.max = o.min
+  return o
+}
+/** `notas`: do que o bloco depende além do nó: a nota de cada chamada e o texto de cada referência. */
+type EntradaCache = { contexto: Contexto; notas: readonly (NotaRodape | string | undefined)[]; bloco: BlocoTexto }
+/** A nota de cada chamada: pelo rótulo do Markdown (`[^x]`) ou pelo próprio nó da chamada na linha (`^[...]`). */
+type Notas = ReadonlyMap<string | Node, NotaRodape>
+const RECUO_NOTA = mm(4)
 type OutroCache = { contexto: Contexto; dependeDe: readonly BlocoTexto[]; bloco: Bloco }
 
 const atributo = (n: Node, nome: string): unknown => n.attrs[nome]
 const cadeia = (v: unknown): string => typeof v === "string" ? v : ""
 const positivo = (v: unknown): number | undefined => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined
 const deQuebra = (v: unknown): Bloco["quebraAntes"] => v === "pagina" || v === "coluna" || v === "direita" ? v : null
+function medidaDeParagrafo(no: Node, nome: string, min: number, max: number): number | undefined {
+  const medida = atributo(no, nome)
+  return typeof medida === "number" && medida >= min && medida <= max ? medida : undefined
+}
+
 function alinhar(v: unknown): Alinhamento | undefined {
   if (v === "esquerda" || v === "centro" || v === "direita" || v === "justificado") return v
 }
@@ -64,14 +95,33 @@ function mesmoContexto(a: Contexto, b: Contexto): boolean {
 export class ConversorDocumento {
   private cache = new WeakMap<Node, EntradaCache[]>()
   private topo = new WeakMap<Node, { inicial: boolean; notas: Notas; blocos: Bloco[] }>()
-  private grupos = new WeakMap<Node, { inicial: boolean; restaInicial: boolean; notas: Notas; blocos: Bloco[] }>()
+  private grupos = new WeakMap<Node, { inicial: boolean; restaInicial: boolean; notas: Notas; sumario: object | null; blocos: Bloco[] }>()
   private notasAtivas: Notas = new Map()
   private chaveDaSecao = {}
   private molduras = new WeakMap<Node, Moldura>()
   private definicoes = new WeakMap<Node, NotaRodape>()
   private notasNaArvore = new WeakMap<Node, readonly Node[]>()
+  private chamadasNaArvore = new WeakMap<Node, readonly Node[]>()
+  /** Os títulos e os blocos com âncora (`^id`), na ordem do texto: os destinos do sumário e das referências. */
+  private marcosNaArvore = new WeakMap<Node, readonly Node[]>()
+  private geradoNaArvore = new WeakMap<Node, boolean>()
+  /** Os títulos do capítulo, para o sumário, e a página de cada um na última composição. */
+  private titulosAtivos: readonly Node[] = []
+  private marcosAtivos: readonly Node[] = []
+  /** O destino de cada referência (pelo alvo do link), refeito quando os marcos mudam. */
+  private destinos = new Map<string, { no: Node; titulo: string } | null>()
+  private paginasDosAlvos: ReadonlyMap<Node, string> = new Map()
+  private temGerado = false
+  /** Troca quando o sumário precisa ser refeito (títulos ou páginas mudaram). */
+  private estadoGerado = {}
+  private sumarios = new WeakMap<Node, { estado: object; contexto: Contexto; blocos: Bloco[]; ficticios: Map<string, Node> }>()
   private outros = new WeakMap<Node, OutroCache[]>()
   private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem">>
+  private origemEstilos: unknown = null
+  private tema: EstilosDocumento["tema"] = {}
+  private estilosParagrafo = new Map(catalogoEstilos(lerEstilos(null), "paragrafo").map(e => [e.id, e]))
+  private estilosCaractere = new Map(catalogoEstilos(lerEstilos(null), "caractere").map(e => [e.id, e]))
+  private modelos = new WeakMap<ModeloPagina, ModeloPagina>()
 
   constructor(private medidor: Medidor, private opcoes: EstiloDocumento = {}) {
     this.estilo = {
@@ -92,20 +142,71 @@ export class ConversorDocumento {
     return this.secaoDeGrupos([doc], opcoes)
   }
 
-  secaoDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {}): Secao {
+  secaoDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {},
+    preferencias: unknown = grupos[0]?.attrs.tomeEstilos): Secao {
+    this.prepararEstilos(preferencias)
+    const modelo = opcoes.modelo ?? modeloManual
     return {
-      chave: opcoes.chave ?? this.chaveDaSecao, modelo: modeloManual, comeca: "continua",
-      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes, blocos: this.blocosDosGrupos(grupos),
+      chave: opcoes.chave ?? this.chaveDaSecao, comeca: "continua",
+      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes,
+      modelo: this.modeloDoTema(modelo), blocos: this.blocosDosGrupos(grupos),
     }
   }
 
-  blocos(doc: Node): Bloco[] { return this.blocosDosGrupos([doc]) }
+  blocos(doc: Node): Bloco[] {
+    this.prepararEstilos(doc.attrs.tomeEstilos)
+    return this.blocosDosGrupos([doc])
+  }
+
+  private prepararEstilos(preferencias: unknown) {
+    if ((preferencias ?? null) === this.origemEstilos) return
+    this.origemEstilos = preferencias ?? null
+    const config = lerEstilos(preferencias)
+    this.tema = config.tema
+    this.estilosParagrafo = new Map(catalogoEstilos(config, "paragrafo").map(e => [e.id, e]))
+    this.estilosCaractere = new Map(catalogoEstilos(config, "caractere").map(e => [e.id, e]))
+    this.cache = new WeakMap()
+    this.topo = new WeakMap()
+    this.grupos = new WeakMap()
+    this.definicoes = new WeakMap()
+    this.sumarios = new WeakMap()
+    this.outros = new WeakMap()
+    this.modelos = new WeakMap()
+  }
+
+  private modeloDoTema(modelo: ModeloPagina): ModeloPagina {
+    if (!this.tema.papel && !this.tema.texto) return modelo
+    let pronto = this.modelos.get(modelo)
+    if (!pronto) {
+      pronto = { ...modelo, corPapel: this.tema.papel ?? modelo.corPapel, corTexto: this.tema.texto ?? modelo.corTexto }
+      this.modelos.set(modelo, pronto)
+    }
+    return pronto
+  }
 
   private blocosDosGrupos(grupos: readonly Node[]): Bloco[] {
-    const referencias = new Map<string, NotaRodape>()
-    for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) {
-      const nota = this.nota(no, cadeia(atributo(no, "rotulo")))
-      referencias.set(nota.rotulo, nota)
+    const marcos: Node[] = []
+    let temGerado = false
+    for (const grupo of grupos) {
+      for (const marco of this.marcos(grupo)) marcos.push(marco)
+      if (this.contemGerado(grupo)) temGerado = true
+    }
+    if (marcos.length !== this.marcosAtivos.length || marcos.some((t, i) => t !== this.marcosAtivos[i])) {
+      this.marcosAtivos = marcos
+      this.titulosAtivos = marcos.filter(m => m.type === nos.titulo)
+      this.destinos = new Map()
+      this.estadoGerado = {}
+    }
+    this.temGerado = temGerado
+    const definicoes = new Map<string, Node>()
+    for (const grupo of grupos) for (const no of this.nosDeNota(grupo)) definicoes.set(cadeia(atributo(no, "rotulo")), no)
+    // Como no Obsidian, as notas são numeradas na ordem da primeira chamada, seja qual for o rótulo do Markdown.
+    const referencias = new Map<string | Node, NotaRodape>()
+    let numero = 0
+    for (const grupo of grupos) for (const chamada of this.chamadas(grupo)) {
+      const rotulo = cadeia(atributo(chamada, "rotulo")), inline = atributo(chamada, "texto")
+      if (typeof inline === "string") referencias.set(chamada, this.nota(chamada, String(++numero), inline))
+      else if (!referencias.has(rotulo) && definicoes.has(rotulo)) referencias.set(rotulo, this.nota(definicoes.get(rotulo)!, String(++numero)))
     }
     if (referencias.size !== this.notasAtivas.size ||
       [...referencias].some(([rotulo, nota]) => this.notasAtivas.get(rotulo) !== nota)) this.notasAtivas = referencias
@@ -122,12 +223,13 @@ export class ConversorDocumento {
 
   private blocosDoGrupo(doc: Node, inicial: boolean, notas: Notas) {
     const guardado = this.grupos.get(doc)
-    if (guardado?.inicial === inicial && guardado.notas === notas) return guardado
+    const sumario = this.contemGerado(doc) ? this.estadoGerado : null
+    if (guardado?.inicial === inicial && guardado.notas === notas && guardado.sumario === sumario) return guardado
     const entradaInicial = inicial
     const resultado: Bloco[] = []
     doc.forEach(no => {
       let pronto = this.topo.get(no)
-      if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas) {
+      if (!pronto || pronto.inicial !== inicial || pronto.notas !== notas || this.contemGerado(no)) {
         const blocos: Bloco[] = []
         this.acrescentar(no, inicial ? { ...NORMAL, inicial: true } : NORMAL, notas, blocos)
         pronto = { inicial, notas, blocos }
@@ -136,7 +238,7 @@ export class ConversorDocumento {
       for (const bloco of pronto.blocos) resultado.push(bloco)
       if (inicial && no.type === nos.paragrafo && no.textContent.trim()) inicial = false
     })
-    const grupo = { inicial: entradaInicial, restaInicial: inicial, notas, blocos: resultado }
+    const grupo = { inicial: entradaInicial, restaInicial: inicial, notas, sumario, blocos: resultado }
     this.grupos.set(doc, grupo)
     return grupo
   }
@@ -152,6 +254,132 @@ export class ConversorDocumento {
     return resultado
   }
 
+  /** As chamadas de nota fora das definições, na ordem do texto. */
+  private chamadas(no: Node): readonly Node[] {
+    const pronto = this.chamadasNaArvore.get(no)
+    if (pronto) return pronto
+    let resultado: Node[] = []
+    if (no.type === nos.nota_ref) resultado = [no]
+    else if (no.type !== nos.nota && !no.isLeaf) no.forEach(filho => resultado.push(...this.chamadas(filho)))
+    if (!no.isLeaf) this.chamadasNaArvore.set(no, resultado)
+    return resultado
+  }
+
+  private marcos(no: Node): readonly Node[] {
+    if (no.isTextblock) return no.type === nos.titulo || atributo(no, "ancora") ? [no] : []
+    if (no.isLeaf) return []
+    const pronto = this.marcosNaArvore.get(no)
+    if (pronto) return pronto
+    const resultado: Node[] = []
+    if (no.type !== nos.nota) no.forEach(filho => resultado.push(...this.marcos(filho)))
+    this.marcosNaArvore.set(no, resultado)
+    return resultado
+  }
+
+  /** O lugar a que o alvo de uma referência leva: um título (`#Título`, ou `#A#B`) ou um bloco com âncora (`#^id`). */
+  private destino(alvo: string): { no: Node; titulo: string } | null {
+    let pronto = this.destinos.get(alvo)
+    if (pronto !== undefined) return pronto
+    pronto = null
+    const normal = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("pt-BR")
+    if (alvo.startsWith("#^")) {
+      const id = alvo.slice(2)
+      let secao: Node | null = null
+      for (const m of this.marcosAtivos) {
+        if (m.type === nos.titulo) secao = m
+        if (atributo(m, "ancora") === id) {
+          pronto = { no: m, titulo: (m.type === nos.titulo ? m : secao)?.textContent ?? id }
+          break
+        }
+      }
+    } else {
+      const nome = normal(alvo.slice(1).split("#").at(-1) ?? "")
+      const t = this.titulosAtivos.find(t => normal(t.textContent) === nome)
+      if (t) pronto = { no: t, titulo: t.textContent }
+    }
+    this.destinos.set(alvo, pronto)
+    return pronto
+  }
+
+  /** O texto que a referência mostra: o título do destino, a página ou os dois. */
+  private textoDaReferencia(no: Node): string {
+    const alvo = cadeia(atributo(no, "alvo")), d = this.destino(alvo)
+    const titulo = d?.titulo || alvo.replace(/^#\^?/, "")
+    const pagina = (d && this.paginasDosAlvos.get(d.no)) || "?"
+    const mostrar = atributo(no, "mostrar")
+    return mostrar === "pagina" ? pagina : mostrar === "ambos" ? `${titulo}, p. ${pagina}` : titulo
+  }
+
+  /** Se há ali um sumário ou uma referência: o que muda quando os títulos ou as páginas mudam. */
+  private contemGerado(no: Node): boolean {
+    if (no.type === nos.sumario || no.type === nos.referencia) return true
+    if (no.isLeaf) return false
+    let pronto = this.geradoNaArvore.get(no)
+    if (pronto === undefined) {
+      pronto = false
+      no.forEach(filho => { if (!pronto && this.contemGerado(filho)) pronto = true })
+      this.geradoNaArvore.set(no, pronto)
+    }
+    return pronto
+  }
+
+  /**
+   * Depois de compor, a página de cada título. Se mudou, o sumário é refeito, e quem compõe compõe de novo (o
+   * sumário só muda o número, então o resto da composição se repete e o recompor para logo).
+   */
+  atualizarPaginas(composto: { paginas: readonly Pagina[] }): boolean {
+    if (!this.temGerado) return false
+    const alvo = new Set(this.marcosAtivos), paginas = new Map<Node, string>()
+    for (const pagina of composto.paginas) for (const l of linhasDaPagina(pagina)) {
+      const chave = l.bloco.chave as Node
+      if (alvo.has(chave) && !paginas.has(chave)) paginas.set(chave, pagina.rotulo)
+    }
+    const antes = this.paginasDosAlvos
+    if (paginas.size === antes.size && [...paginas].every(([t, p]) => antes.get(t) === p)) return false
+    this.paginasDosAlvos = paginas
+    this.estadoGerado = {}
+    return true
+  }
+
+  /**
+   * Um parágrafo fora do documento, para o texto que o Tome gera. A mesma posição com o mesmo texto reaproveita o nó
+   * (e o bloco já medido); duas posições nunca dividem um bloco.
+   */
+  private ficticio(chave: string, texto: string, anteriores: ReadonlyMap<string, Node>, usados: Map<string, Node>): Node {
+    let no = anteriores.get(chave)
+    if (no?.textContent !== texto) no = nos.paragrafo.create(null, texto ? esquema.text(texto) : undefined)
+    usados.set(chave, no)
+    return no
+  }
+
+  private sumario(no: Node, c: Contexto): Bloco[] {
+    const guardado = this.sumarios.get(no)
+    if (guardado?.estado === this.estadoGerado && mesmoContexto(guardado.contexto, c)) return guardado.blocos
+    const { titulo, min, max } = opcoesDoSumario(cadeia(atributo(no, "opcoes")))
+    const usados = new Map<string, Node>()
+    const gerar = (texto: string, contexto: Contexto) => {
+      const bloco = this.texto(this.ficticio(String(usados.size), texto, guardado?.ficticios ?? new Map(), usados), contexto, new Map())
+      bloco.gerado = true
+      return bloco
+    }
+    const linhas: BlocoTabela["linhas"] = []
+    if (titulo) linhas.push({ celulas: [{ blocos: [gerar(titulo, { ...NORMAL, subtipo: "caixa", alinhamento: "esquerda" })], colspan: 2, cabecalho: false }] })
+    for (const t of this.titulosAtivos) {
+      const nivel = positivo(atributo(t, "nivel")) ?? 1
+      if (nivel < min || nivel > max) continue
+      linhas.push({ celulas: [
+        { blocos: [gerar(t.textContent, { ...NORMAL, alinhamento: "esquerda", esquerda: (nivel - min) * RECUO_SUMARIO })], colspan: 1, cabecalho: false },
+        { blocos: [gerar(this.paginasDosAlvos.get(t) ?? "", { ...NORMAL, alinhamento: "direita" })], colspan: 1, cabecalho: false },
+      ] })
+    }
+    const blocos: Bloco[] = [{
+      chave: no, largo: c.largo, moldura: c.moldura, tipo: "tabela", linhas, cabecalhos: 0, repetirCabecalho: false,
+      larguraToda: true, preenchimento: mm(0.8), antes: mm(2), depois: mm(2), semBordas: true,
+    }]
+    this.sumarios.set(no, { estado: this.estadoGerado, contexto: c, blocos, ficticios: usados })
+    return blocos
+  }
+
   private blocoGuardado(no: Node, contexto: Contexto, criar: () => Bloco, dependeDe: readonly BlocoTexto[] = []): Bloco {
     const anteriores = this.outros.get(no) ?? []
     const existente = anteriores.find(e => mesmoContexto(contexto, e.contexto) &&
@@ -164,11 +392,17 @@ export class ConversorDocumento {
 
   private nota(no: Node, rotulo: string, inline?: string): NotaRodape {
     let nota = this.definicoes.get(no)
-    if (nota) return nota
+    if (nota?.rotulo === rotulo) return nota
     const blocos: Bloco[] = []
     const doc = inline === undefined ? no : lerMarkdown(inline).doc
-    doc.forEach(filho => this.acrescentar(filho, { ...NORMAL, subtipo: "nota" }, new Map(), blocos))
+    // O número fica pendurado à esquerda da primeira linha, como o marcador de uma lista.
+    doc.forEach((filho, _o, i) => this.acrescentar(filho,
+      { ...NORMAL, subtipo: "nota", esquerda: RECUO_NOTA, marcador: i === 0 ? rotulo : undefined }, new Map(), blocos))
     nota = { rotulo, blocos: blocos.filter((b): b is BlocoTexto => b.tipo === "texto") }
+    if (inline !== undefined) {
+      nota.naLinha = true
+      for (const b of nota.blocos) b.gerado = true
+    }
     this.definicoes.set(no, nota)
     return nota
   }
@@ -185,13 +419,16 @@ export class ConversorDocumento {
 
   private acrescentar(no: Node, c: Contexto, notas: Notas, destino: Bloco[]): void {
     if (no.type === nos.nota) return
+    if (no.type === nos.sumario) { for (const b of this.sumario(no, c)) destino.push(b); return }
     if (no.type === nos.lista || no.type === nos.lista_numerada) {
-      const inicio = positivo(atributo(no, "inicio")) ?? 1
-      const separador = cadeia(atributo(no, "separador")) || "."
+      const simbolo = cadeia(atributo(no, "marcadorVisual"))
+      const numero = atributo(no, "inicio")
+      const inicio = typeof numero === "number" && Number.isSafeInteger(numero) && numero >= 0 ? numero : 1
+      const separador = (atributo(no, "separadorVisual") ?? atributo(no, "separador")) === ")" ? ")" : "."
       no.forEach((item, _, i) => {
         const tarefa = atributo(item, "tarefa")
         const marcador = typeof tarefa === "boolean" ? (tarefa ? "☑" : "☐")
-          : no.type === nos.lista_numerada ? `${inicio + i}${separador}` : "•"
+          : no.type === nos.lista_numerada ? `${inicio + i}${separador}` : SIMBOLOS.has(simbolo) ? simbolo : "•"
         item.forEach((filho, _, k) => this.acrescentar(filho, {
           ...c, inicial: false, esquerda: c.esquerda + ESPACO_LISTA, marcador: k === 0 ? marcador : undefined,
         }, notas, destino))
@@ -218,22 +455,20 @@ export class ConversorDocumento {
     }
     if (no.type === nos.tabela) {
       const alinhamentos = atributo(no, "alinhamentos")
-      const linhas = [] as { celulas: { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean }[] }[]
+      const linhas = [] as { celulas: CelulaTabela[] }[]
       let cabecalhos = 0
-      no.forEach(linha => {
-        let i = 0
-        const celulas: (typeof linhas)[number]["celulas"] = []
-        linha.forEach(celula => {
+      // A grade diz em que coluna cada célula começa, contando as que descem de linhas de cima (rowspan).
+      for (const fila of grade(no).linhas) {
+        const celulas: CelulaTabela[] = []
+        for (const { celula, coluna, colspan, rowspan } of fila) {
           const cabecalho = celula.type === nos.cabecalho
-          const colspan = positivo(atributo(celula, "colspan")) ?? 1
-          const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[i]) : undefined
+          const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[coluna]) : undefined
           const p = this.texto(celula.firstChild!, { ...NORMAL, subtipo: cabecalho ? "cabecalho" : "celula", alinhamento }, notas)
-          celulas.push({ blocos: [p], colspan, cabecalho })
-          i += colspan
-        })
+          celulas.push({ blocos: [p], colspan, rowspan, coluna, cabecalho })
+        }
         if (cabecalhos === linhas.length && celulas.every(celula => celula.cabecalho)) cabecalhos++
         linhas.push({ celulas })
-      })
+      }
       const dependeDe = linhas.flatMap(l => l.celulas.flatMap(celula => celula.blocos))
       destino.push(this.blocoGuardado(no, c, () => ({
         ...comum, tipo: "tabela", linhas, cabecalhos, repetirCabecalho: true,
@@ -274,27 +509,36 @@ export class ConversorDocumento {
     const anteriores = this.cache.get(no) ?? []
     const semChamadas = anteriores.find(e => e.notas.length === 0 && mesmoContexto(c, e.contexto))
     if (semChamadas) return semChamadas.bloco
-    const chamadas = new Map<Node, NotaRodape | undefined>()
+    const chamadas = new Map<Node, NotaRodape | string | undefined>()
     no.forEach(filho => {
+      if (filho.type === nos.referencia) chamadas.set(filho, this.textoDaReferencia(filho))
       if (filho.type !== nos.nota_ref) return
-      const rotulo = cadeia(atributo(filho, "rotulo")), inline = atributo(filho, "texto")
-      chamadas.set(filho, typeof inline === "string" ? this.nota(filho, rotulo || "*", inline) : notas.get(rotulo))
+      chamadas.set(filho, notas.get(typeof atributo(filho, "texto") === "string" ? filho : cadeia(atributo(filho, "rotulo"))))
     })
     const deps = [...chamadas.values()]
     const pronto = anteriores.find(e => mesmoContexto(c, e.contexto) && e.notas.length === deps.length && deps.every((v, i) => v === e.notas[i]))
     if (pronto) return pronto.bloco
 
     const nivel = no.type === nos.titulo ? positivo(atributo(no, "nivel")) ?? 1 : 0
+    const nomePar = cadeia(atributo(no, "estilo")) || (nivel ? "titulo-" + nivel : no.type === nos.paragrafo && !c.subtipo ? "normal" : "")
+    const estiloPar = this.estilosParagrafo.get(nomePar)
     const codigo = no.type === nos.bloco_codigo
     const literal = no.type === nos.bruto ? cadeia(atributo(no, "md")) :
       no.type === nos.matematica_bloco ? cadeia(atributo(no, "tex")) : null
-    const tamanho = pt(nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 :
-      c.subtipo === "cabecalho" || codigo ? 8 : c.subtipo === "celula" || c.subtipo === "nota" ? 9 : this.estilo.corpoPt)
-    const lh = tamanho * (nivel === 1 ? 1.15 : this.estilo.entrelinha)
-    const familia = nivel ? this.estilo.fonteTitulo : codigo ? "monospace" : this.estilo.fonteCorpo
-    const alinhamento = c.alinhamento ?? alinhar(atributo(no, "alinhamento")) ??
+    const tamanho = pt(estiloPar?.tamanho ?? (nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 :
+      c.subtipo === "cabecalho" || codigo ? 8 : c.subtipo === "celula" || c.subtipo === "nota" ? 9 : this.estilo.corpoPt))
+    const fatorEntrelinha = medidaDeParagrafo(no, "entrelinha", 1, 3) ?? (nivel === 1 ? 1.15 : this.estilo.entrelinha)
+    let maiorCorpo = tamanho
+    const recuo = medidaDeParagrafo(no, "recuo", 0, 30)
+    const espacoAntes = medidaDeParagrafo(no, "espacoAntes", 0, 48)
+    const espacoDepois = medidaDeParagrafo(no, "espacoDepois", 0, 48)
+    const fonteTema = estiloPar?.fonte ?? (nivel ? this.tema.titulos : this.tema.corpo)
+    const familia = codigo ? "monospace" : fonteTema ? familiaDoTema(fonteTema) : nivel ? this.estilo.fonteTitulo : this.estilo.fonteCorpo
+    const alinhamento = alinhar(atributo(no, "alinhamento")) ?? c.alinhamento ??
       (nivel || codigo || literal !== null || c.subtipo ? "esquerda" : this.estilo.alinhamento)
-    const fonte = `${nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400} ${tamanho}px ${familia}`
+    const forte = estiloPar?.negrito ?? (!!nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho")
+    const fonte = `${estiloPar?.italico ? "italic " : ""}${forte ? 700 : 400} ${tamanho}px ${familia}`
+    const corBase = estiloPar?.cor ?? this.tema.texto ?? null
     const trechos: Trecho[] = []
     let posicoes: number[] | undefined, referencias: Map<number, NotaRodape> | undefined
     let texto = ""
@@ -311,25 +555,34 @@ export class ConversorDocumento {
       texto += s
       trechos.push({ ...aparencia, de: inicio, ate: texto.length })
     }
-    if (literal !== null) incluir(literal, 0, no.nodeSize, { fonte })
+    if (literal !== null) incluir(literal, 0, no.nodeSize, { fonte, cor: corBase })
     no.forEach((filho, posicao) => {
       const ate = posicao + filho.nodeSize
+      if (filho.isText && !filho.marks.length) {
+        incluir(filho.text ?? "", posicao, ate, { fonte, cor: corBase })
+        return
+      }
       if (filho.type === nos.comentario) return
       const marcas = filho.marks.map(m => m.type.name)
       const estilo = filho.marks.find(m => m.type.name === "estilo_texto")
+      const nome = filho.marks.find(m => m.type.name === "estilo_nome")?.attrs.id
+      const estiloChar = nome ? this.estilosCaractere.get(cadeia(nome)) : undefined
       const familiaTrecho = cadeia(estilo?.attrs.fonte)
-      const tamanhoTrecho = positivo(estilo?.attrs.tamanho)
+      const tamanhoTrecho = positivo(estilo?.attrs.tamanho) ?? estiloChar?.tamanho
       const sobrescrito = marcas.includes("sobrescrito")
       const subscrito = marcas.includes("subscrito")
-      const peso = marcas.includes("negrito") || nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho" ? 700 : 400
+      const peso = marcas.includes("negrito") || (estiloChar?.negrito ?? forte) ? 700 : 400
+      const italico = marcas.includes("italico") || (estiloChar?.italico ?? estiloPar?.italico)
       const tamanhoFinal = (sobrescrito || subscrito ? 0.72 : 1) * (tamanhoTrecho ? pt(tamanhoTrecho) : tamanho)
-      const font = `${marcas.includes("italico") ? "italic " : ""}${peso} ${tamanhoFinal}px ${marcas.includes("codigo") ? "monospace" : familiaTrecho ? JSON.stringify(familiaTrecho) : familia}`
-      const aparencia = { fonte: font, marcas, cor: cadeia(estilo?.attrs.cor) || null,
+      if (estiloChar?.tamanho && tamanhoFinal > maiorCorpo) maiorCorpo = tamanhoFinal
+      const font = `${italico ? "italic " : ""}${peso} ${tamanhoFinal}px ${marcas.includes("codigo") ? "monospace" : familiaTrecho ? JSON.stringify(familiaTrecho) : estiloChar?.fonte ? familiaDoTema(estiloChar.fonte) : familia}`
+      const aparencia = { fonte: font, marcas, cor: cadeia(estilo?.attrs.cor) || estiloChar?.cor || corBase,
         deslocamento: sobrescrito ? -tamanho * 0.35 : subscrito ? tamanho * 0.2 : 0 }
       if (filho.isText) incluir(filho.text ?? "", posicao, ate, aparencia)
       else if (filho.type === nos.quebra) incluir("\n", posicao, ate, aparencia)
+      else if (filho.type === nos.referencia) incluir(ATOMO, posicao, ate, { ...aparencia, rotulo: String(chamadas.get(filho) ?? "") })
       else if (filho.type === nos.nota_ref) {
-        const nota = chamadas.get(filho)
+        const nota = chamadas.get(filho) as NotaRodape | undefined
         if (nota) {
           referencias ??= new Map()
           referencias.set(texto.length, nota)
@@ -346,21 +599,22 @@ export class ConversorDocumento {
     })
     const pedirCapitular = no.type === nos.paragrafo && !c.subtipo &&
       (atributo(no, "capitular") === true || c.inicial && this.estilo.capitularAutomatica)
-    const fonteCapitular = `400 ${tamanho * 3.4}px ${this.estilo.fonteTitulo}`
-    const primeiro = texto.match(/^\p{L}\p{M}*/u)?.[0]
-    const capitular = pedirCapitular && primeiro ? {
-      fonte: fonteCapitular, linhas: 3, largura: this.medidor.largura(primeiro, fonteCapitular) + tamanho * 0.27,
-    } : null
+    const primeiro = pedirCapitular ? texto.match(/^\p{L}\p{M}*/u)?.[0] : undefined
+    let capitular: BlocoTexto["capitular"] = null
+    if (primeiro) {
+      const fonteCapitular = `400 ${tamanho * 3.4}px ${this.tema.titulos ? familiaDoTema(this.tema.titulos) : this.estilo.fonteTitulo}`
+      capitular = { fonte: fonteCapitular, linhas: 3, largura: this.medidor.largura(primeiro, fonteCapitular) + tamanho * 0.27 }
+    }
     const bloco: BlocoTexto = {
       tipo: "texto", chave: no, texto, trechos, capitular, largo: c.largo, moldura: c.moldura, notas: referencias,
       posicoes, quebraAntes: deQuebra(atributo(no, "quebraAntes")), titulo: nivel ? { nivel } : null,
       marcador: c.marcador ? { texto: c.marcador, fonte } : null,
       estilo: {
-        entrelinha: lh, esquerda: c.esquerda, direita: c.direita, alinhamento,
+        entrelinha: maiorCorpo * fatorEntrelinha, esquerda: c.esquerda + (estiloPar?.id === "citacao" ? mm(4) : 0), direita: c.direita, alinhamento,
         hifenizar: alinhamento === "justificado" && this.estilo.hifenizar && !codigo,
-        antes: nivel === 2 ? mm(5) : 0,
-        depois: nivel === 1 ? mm(6) : nivel === 2 ? mm(3) : c.subtipo ? 0 : lh * this.estilo.espacamentoLinhas,
-        recuo: !c.subtipo && !c.marcador && !nivel && !codigo && !c.inicial ? tamanho * this.estilo.recuoEm : 0,
+        antes: espacoAntes === undefined ? (nivel === 2 ? mm(5) : 0) : pt(espacoAntes),
+        depois: espacoDepois === undefined ? (nivel === 1 ? mm(6) : nivel === 2 ? mm(3) : c.subtipo ? 0 : tamanho * fatorEntrelinha * this.estilo.espacamentoLinhas) : pt(espacoDepois),
+        recuo: recuo === undefined ? (!c.subtipo && !c.marcador && !nivel && !codigo && !c.inicial ? tamanho * this.estilo.recuoEm : 0) : mm(recuo),
         viuvas: 3, orfas: 3, manterJunto: !!nivel, manterComProximo: !!nivel || c.subtipo === "caixa",
       },
     }

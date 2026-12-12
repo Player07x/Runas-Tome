@@ -132,7 +132,9 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       const linhas = tabelas.linhas(b, caixa.largura)
       const n = Math.min(linhas.length, Math.max(0, b.cabecalhos))
       const linha = cursor.k
-      const ate = linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
+      let ate = linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
+      // Linhas ligadas por uma célula que desce (rowspan) vão juntas para a mesma coluna.
+      for (let k = linha; k < ate; k++) ate = Math.min(linhas.length, Math.max(ate, linhas[k].alcance))
       const repetidas = linha && b.repetirCabecalho && !fatias.length ? linhas.slice(0, n) : []
       const postas: LinhaTabelaPosta[] = []
       let fim = topo
@@ -208,8 +210,9 @@ function materializar(caixa: Retangulo, modelo: ModeloPagina, fatias: readonly F
     c.fioNotas = { x: caixa.x, y, largura: caixa.largura / 3, altura: fio, cor: corFio }
     y += fio + antes
     for (const nota of notas) {
-      c.notas.push({ nota: nota.nota, x: caixa.x, y, largura: caixa.largura, altura: nota.altura,
-        linhas: nota.linhas.map(l => ({ ...l, y: l.y + y })) })
+      const linhas = nota.linhas.map(l => ({ ...l, y: l.y + y }))
+      c.notas.push({ nota: nota.nota, x: caixa.x, y, largura: caixa.largura, altura: nota.altura, linhas })
+      for (const l of linhas) if (l.bloco.marcador && l.linha.k === 0) c.marcadores.push({ ...l.bloco.marcador, x: l.linha.x, y: l.y, altura: l.altura })
       y += nota.altura
     }
   }

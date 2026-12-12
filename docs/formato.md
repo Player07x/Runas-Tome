@@ -22,6 +22,48 @@ desfaz o par. `vincularAuxiliar` põe a propriedade mexendo só nessa linha, e `
 | `gravarCapitulo(doc, par, { idDeOutro })` | O mesmo que `salvarPar`, já com a propriedade `tome` no `.md` e o caminho do auxiliar. É o que o Codex usa para gravar. |
 | `caminhoDoAuxiliar(id)` / `idDoCaminho(caminho)` | O caminho do auxiliar no cofre e o caminho de volta para o id. |
 
+### Listas, estilos e tema do documento
+
+O Markdown guarda a estrutura das listas, a numeração e o estado das tarefas. O auxiliar guarda o marcador visual
+e, quando necessário, o separador de numeração que o editor deve mostrar. O Markdown pode usar outro separador
+para manter duas listas vizinhas distintas.
+
+A chave `tomeEstilos` do auxiliar guarda o catálogo de estilos de parágrafo e de caractere e o tema do documento,
+com fontes locais e cores. Parágrafos e trechos guardam apenas o identificador do estilo. Os títulos continuam
+sendo títulos do Markdown. Os estilos decorativos e o tema são reaplicados ao reabrir o par ou o capítulo do `.tom`.
+A regra dos parágrafos gêmeos também vale para os identificadores de estilo.
+
+### Tabelas e células mescladas
+
+A tabela do `.md` é a do Markdown, com a primeira linha como cabeçalho e o alinhamento de cada coluna na linha
+`| :--- |`. O auxiliar guarda a mesclagem (`colspan` e `rowspan`) na célula onde ela começa. No `.md`, cada posição
+coberta por uma célula mesclada continua lá, vazia, e o texto da mesclada fica na primeira coluna dela: no Obsidian a
+tabela aparece sem mesclar, com todo o texto.
+
+Ao abrir, o Tome tira as posições cobertas. Se alguém escreveu numa delas fora do Tome, ou se a tabela mudou e a
+mesclagem passaria por cima de texto, a célula volta a ocupar uma posição só: o texto nunca some por causa do
+auxiliar.
+
+### Sumário e notas de rodapé
+
+O sumário é o bloco ```` ```table-of-contents ```` (ou ```` ```toc ````) do plugin Automatic Table of Contents, que o
+Codex também desenha. O texto de dentro do bloco fica como está; o Tome usa `title:`, `minLevel:` e `maxLevel:`. Sem
+`title:`, o título é "Sumário". O Tome lista os títulos do capítulo com a página de cada um.
+
+As notas de rodapé são as do Markdown: a chamada `[^rótulo]` no texto, a definição `[^rótulo]: texto` (o Tome põe as
+novas no fim do capítulo) e a nota escrita na chamada, `^[texto]`. Na página, as notas são numeradas na ordem das
+chamadas, seja qual for o rótulo, como o Obsidian mostra.
+
+### Referências cruzadas
+
+Uma referência cruzada é o link do Obsidian para um lugar do próprio capítulo, sem apelido: `[[#Título]]` (ou
+`[[#Título#Subtítulo]]`) e `[[#^id]]`, para um bloco com âncora (`^id` no fim do bloco). No Obsidian é um link; no
+Tome mostra o título do destino, o número da página dele ou os dois. Essa escolha (`mostrar`) fica no auxiliar: o
+`.md` não muda quando a página muda. Com apelido (`[[#Título|texto]]`) é um link comum.
+
+Quando o nome do título não serve de alvo (repetido no capítulo, ou com `#`, `|`, `^`, `[` ou `]`), o Tome dá ao
+título uma âncora e usa `[[#^id]]`.
+
 ### O id e a pasta dos auxiliares
 
 O id tem de 1 a 64 letras sem acento, algarismos, `-` e `_`, porque vira nome de arquivo. Um id novo tem 12 letras e

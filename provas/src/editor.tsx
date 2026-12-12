@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
-import { EditorState, TextSelection } from "prosemirror-state"
+import { EditorState, Selection, TextSelection } from "prosemirror-state"
 import { TomeApp } from "../../packages/tome/src/index"
 import { EditorView } from "prosemirror-view"
 import { EditorPaginado, modeloEditavel } from "../../packages/tome/src/editor/vista"
+import { estadoFormatacao } from "../../packages/tome/src/editor/formatacao"
 import { lerMarkdown } from "../../packages/tome/src/nucleo/markdown/ler"
 import { carregar } from "./fontes"
 import { montarLivroSintetico } from "./livro-do-motor"
@@ -20,6 +21,34 @@ ${Array.from({ length: 82 }, (_, i) =>
   `Parágrafo ${i + 1} da prova de edição. O texto passa para a página seguinte conforme o espaço da folha.`).join("\n\n")}
 
 A referência safira giratória aparece longe do começo.
+`
+
+// `?amostra=referencias`: tabelas, notas de rodapé, sumário e referências cruzadas, com texto escrito para o teste.
+const amostraReferencias = `# Manual de prova
+
+\`\`\`table-of-contents
+\`\`\`
+
+## Primeira parte
+
+Um parágrafo com uma nota de rodapé[^1] e outra nota no próprio texto^[Nota curta escrita na linha.].
+
+| Item | Peso | Preço |
+| :--- | :---: | ---: |
+| Corda | 2 | 10 |
+| Lanterna | 1 | 25 |
+
+A segunda parte começa em [[#Segunda parte]], e o parágrafo com âncora está em [[#^alvo-teste]].
+
+${Array.from({ length: 30 }, (_, i) => `Parágrafo de passagem ${i + 1}, para a segunda parte cair noutra página.`).join("\n\n")}
+
+## Segunda parte
+
+### Uma subseção
+
+Um parágrafo com âncora no fim. ^alvo-teste
+
+[^1]: Texto da primeira nota.
 `
 
 function resumo(valores: number[]) {
@@ -45,16 +74,19 @@ async function medir() {
   const largura = viewport.clientWidth - 16
   const doc = montarLivroSintetico(modeloEditavel(largura))
   const t = performance.now()
-  const editor = new EditorPaginado(palco, area, folhas, doc, viewport.clientWidth - 16)
+  const editor = new EditorPaginado(palco, area, folhas, doc, viewport.clientWidth - 16, {
+    aoMudarSelecao: estadoFormatacao,
+  })
   void area.offsetHeight
   const abrir = performance.now() - t
   const paginas = editor.paginas()
   const view = editor.view
   const pontos: number[] = []
   view.state.doc.descendants((no, pos) => { if (no.isTextblock && no.content.size > 10) pontos.push(pos + 4) })
-  const posicoes = [pontos[3], pontos[Math.floor(pontos.length / 2)], pontos.at(-5)!]
-  const etapas = ["comeco", "meio", "fim"]
   const cadencia = new URLSearchParams(location.search).has("cadencia")
+  const divisa = Selection.findFrom(view.state.doc.resolve(view.state.doc.firstChild!.nodeSize), -1, true)!.head
+  const posicoes = [pontos[3], ...(cadencia ? [divisa] : []), pontos[Math.floor(pontos.length / 2)], pontos.at(-5)!]
+  const etapas = ["comeco", ...(cadencia ? ["divisa"] : []), "meio", "fim"]
   const digitacao: Record<string, ReturnType<typeof resumo> & { estado: ReturnType<typeof resumo>; vista: ReturnType<typeof resumo>; ateProximoQuadro?: ReturnType<typeof resumo>; trabalhoDoEditor?: ReturnType<typeof resumo> }> = {}
   let delta = 0
   for (let i = 0; i < posicoes.length; i++) {
@@ -91,6 +123,8 @@ async function medir() {
         await new Promise(resolve => requestAnimationFrame(resolve))
         ateProximoQuadro.push(performance.now() - t0)
         trabalhoDoEditor.push(trabalho)
+        // Mesmo ritmo da prova de 0.3.0, sem contar a espera no tempo até o quadro.
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, 90 - (performance.now() - t0))))
       }
     }
     EditorState.prototype.apply = aplicar
@@ -101,7 +135,7 @@ async function medir() {
     await quadro()
   }
   const alvo = "safiraquartzo300"
-  view.dispatch(view.state.tr.insertText(` ${alvo} `, posicoes[2] + delta))
+  view.dispatch(view.state.tr.insertText(` ${alvo} `, posicoes.at(-1)! + delta))
   function estadoDaBusca() {
     const selecao = window.getSelection()
     const faixa = selecao?.rangeCount ? selecao.getRangeAt(0).getBoundingClientRect() : undefined
@@ -130,7 +164,9 @@ async function medir() {
 // grava como capítulo do cofre; com `?demora`, o salvamento leva 1,5 s, para digitar enquanto ele roda.
 function Anfitriao() {
   const busca = new URLSearchParams(location.search)
-  const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({ md: amostra })
+  const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({
+    md: busca.get("amostra") === "referencias" ? amostraReferencias : amostra,
+  })
   return <TomeApp anfitriao={busca.has("codex") ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
     aoSalvar={async par => {
       Object.assign(window, { provaEditorSalvo: par, provaEditorSalvamentos: ((window as { provaEditorSalvamentos?: number }).provaEditorSalvamentos ?? 0) + 1 })

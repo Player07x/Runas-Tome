@@ -7,6 +7,7 @@
 import { Fragment, type Mark, type Node } from "prosemirror-model"
 import { atributosAux, esquema, marcaAux } from "../esquema"
 import { lerMarkdown, separarFrontmatter, type Fonte } from "./ler"
+import { linhasDoMarkdown } from "../tabelas"
 
 /** O nó sem o que é do auxiliar (atributos, marcas e o `id`): é o que o `.md` consegue guardar. */
 export function projetar(no: Node): Node {
@@ -106,6 +107,7 @@ function atomo(no: Node): string {
     case "inclusao": return `![[${a.alvo}]]`
     case "matematica": return `$${a.tex}$`
     case "nota_ref": return a.texto != null ? `^[${a.texto}]` : `[^${a.rotulo}]`
+    case "referencia": return `[[${a.alvo}]]`
     case "comentario": return `%%${a.texto}%%`
     case "html": return a.md
     // os espaços da quebra saem como ESPACO, para não virarem &#32; junto com os espaços do texto no fim da linha
@@ -341,19 +343,19 @@ export function escreverBloco(no: Node, anterior: string | null = null): string 
       })
       return itens.join(a.apertada ? "\n" : "\n\n")
     }
-    case "bloco_codigo": {
-      const t = no.textContent
+    case "bloco_codigo": case "sumario": {
+      const t = no.type.name === "sumario" ? String(a.opcoes ?? "") : no.textContent
       const maior = Math.max(2, ...(t.match(/^`{3,}/gm) ?? []).map(x => x.length))
       const cerca = "`".repeat(maior + 1)
       return `${cerca}${a.linguagem}\n${t}${t && !t.endsWith("\n") ? "\n" : ""}${cerca}`
     }
     case "regua": return "---"
     case "tabela": {
-      const linhas = filhos(no)
-      const colunas = Math.max(a.alinhamentos.length, ...linhas.map(l => l.childCount))
-      const celula = (c: Node) => escreverLinha(c.firstChild!, "tabela")
-      const linha = (l: Node) => {
-        const cel = filhos(l).map(celula)
+      // As posições cobertas por uma célula mesclada saem vazias: a mesclagem fica no auxiliar.
+      const linhas = linhasDoMarkdown(no, a.alinhamentos.length)
+      const colunas = Math.max(1, ...linhas.map(l => l.length))
+      const linha = (l: (Node | null)[]) => {
+        const cel = l.map(c => c ? escreverLinha(c.firstChild!, "tabela") : "")
         while (cel.length < colunas) cel.push("")
         return `| ${cel.join(" | ")} |`
       }

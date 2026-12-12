@@ -17,6 +17,8 @@ import {
   type BlocoAux,
   type Perda,
 } from "./auxiliar"
+import { lerEstilos } from "./estilos"
+import { grade, mesclarTabelas } from "./tabelas"
 import { escreverMarkdown } from "./markdown/escrever"
 import { lerMarkdown, separarFrontmatter, type Fonte } from "./markdown/ler"
 import { blocosDeTexto, hash, textoDoBloco } from "./texto"
@@ -85,6 +87,11 @@ export function garantirIds(doc: Node): Node {
   return mudou ? novo : doc
 }
 
+function aplicarEstilos(doc: Node, aux: Auxiliar): Node {
+  if (!aux.tomeEstilos) return doc
+  return doc.type.create({ ...doc.attrs, tomeEstilos: lerEstilos(aux.tomeEstilos) }, doc.content)
+}
+
 /** Abre um capítulo: o `.md` e, se houver, o texto do auxiliar. */
 export function abrirPar(md: string, auxTexto?: string | null): Par {
   const { doc, fonte } = lerMarkdown(md)
@@ -97,11 +104,11 @@ export function abrirPar(md: string, auxTexto?: string | null): Par {
     return { doc: comIds, fonte, aux, perdas: [], reancorado: false }
   }
   if (anterior.md === hash(md) && anterior.blocos.length === textos.length && anterior.blocos.every((b, i) => b.hash === hash(textoDoBloco(textos[i])))) {
-    return { doc: aplicarAuxiliar(doc, anterior.blocos), fonte, aux: anterior, perdas: [], reancorado: false }
+    return { doc: aplicarEstilos(mesclarTabelas(aplicarAuxiliar(doc, anterior.blocos)), anterior), fonte, aux: anterior, perdas: [], reancorado: false }
   }
   const r = reancorar(anterior, doc)
   const aux = { ...r.aux, md: hash(md) }
-  return { doc: aplicarAuxiliar(doc, aux.blocos), fonte, aux, perdas: r.perdas, reancorado: true }
+  return { doc: aplicarEstilos(mesclarTabelas(aplicarAuxiliar(doc, aux.blocos)), aux), fonte, aux, perdas: r.perdas, reancorado: true }
 }
 
 /** Maior subsequência comum entre dois textos de blocos. */
@@ -140,9 +147,13 @@ export function salvarPar(doc: Node, fonte?: Fonte, anterior?: Auxiliar): Salvo 
   const relido = lerMarkdown(md)
   const salvos = blocosDeTexto(relido.doc).map(textoDoBloco)
   const meus = formatacoes(comIds)
-  const par = parear(meus.map(f => textoDoBloco(f.bloco)), salvos)
+  // As células vazias que o `.md` ganha no lugar das mescladas não são blocos do documento: ficam fora do pareamento,
+  // senão uma célula vazia de verdade poderia trocar de lugar com uma delas.
+  const enchimento = celulasDeEnchimento(comIds, relido.doc)
+  const uteis = salvos.flatMap((_t, j) => enchimento.has(j) ? [] : [j])
+  const par = parear(meus.map(f => textoDoBloco(f.bloco)), uteis.map(j => salvos[j]))
   const porSalvo = new Map<number, number>()
-  for (const [i, j] of par) porSalvo.set(j, i)
+  for (const [i, j] of par) porSalvo.set(uteis[j], i)
   let n = Math.max(0, ...meus.map(f => Number(String(f.bloco.attrs.id).slice(1)) || 0))
   const blocos: BlocoAux[] = salvos.map((texto, j) => {
     const i = porSalvo.get(j)
@@ -151,7 +162,35 @@ export function salvarPar(doc: Node, fonte?: Fonte, anterior?: Auxiliar): Salvo 
   })
   const { formato: _f, md: _m, blocos: _b, ...extra } = anterior ?? ({} as Partial<Auxiliar>)
   const aux: Auxiliar = { ...extra, formato: FORMATO, md: hash(md), blocos }
-  return { md, aux: escreverAuxiliar(aux), doc: aplicarAuxiliar(relido.doc, blocos), fonte: relido.fonte }
+  // Sem estilos no documento (por exemplo, depois de desfazer), os do auxiliar anterior não podem voltar.
+  if (doc.attrs.tomeEstilos) aux.tomeEstilos = lerEstilos(doc.attrs.tomeEstilos)
+  else delete aux.tomeEstilos
+  return { md, aux: escreverAuxiliar(aux), doc: aplicarEstilos(mesclarTabelas(aplicarAuxiliar(relido.doc, blocos)), aux), fonte: relido.fonte }
+}
+
+/**
+ * Os índices, entre os blocos de texto do `.md` relido, das células que só preenchem posições cobertas por uma
+ * mesclada. As tabelas dos dois documentos estão na mesma ordem, e cada linha relida tem uma célula por coluna.
+ */
+function celulasDeEnchimento(doc: Node, relido: Node): Set<number> {
+  const tabelas: Node[] = []
+  doc.descendants(no => { if (no.type.name === "tabela") { tabelas.push(no); return false } return true })
+  const fora = new Set<number>()
+  if (!tabelas.every(t => grade(t).cobertas.size === 0)) {
+    let indice = 0, t = 0
+    relido.descendants(no => {
+      if (no.type.name === "tabela") {
+        const cobertas = tabelas[t++] ? grade(tabelas[t - 1]).cobertas : new Set<string>()
+        no.forEach((linha, _o, r) => linha.forEach((celula, _p, c) => {
+          celula.forEach(() => { if (cobertas.has(r + ":" + c)) fora.add(indice); indice++ })
+        }))
+        return false
+      }
+      if (no.isTextblock) { indice++; return false }
+      return true
+    })
+  }
+  return fora
 }
 
 // ---------- o vínculo no frontmatter ----------

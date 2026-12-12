@@ -30,7 +30,7 @@ export type Composicao = {
   recompostas: number
   reaproveitadas: number
 }
-type Memoria = { plano: Plano; brutas: PaginaBruta[] }
+type Memoria = { plano: Plano; brutas: PaginaBruta[]; titulo: string; capitulos: string[] }
 
 function preparar(livro: Livro): Plano {
   if (livro.secoes.length === 1) {
@@ -230,6 +230,10 @@ export class Paginador {
 
   private concluir(livro: Livro, plano: Plano, brutas: PaginaBruta[], recompostas: number, anterior?: Composicao): Composicao {
     let ultimaSecao = -1, numero = 0, capitulo = ""
+    const memoria = anterior && this.memorias.get(anterior)
+    const titulo = livro.titulo ?? ""
+    const mesmoLivro = memoria?.titulo === titulo && memoria.brutas.length === brutas.length
+    const capitulos: string[] = []
     const paginas = brutas.map((p, indice): Pagina => {
       const { secao } = plano.faixas[p.entrada.secao], modelo = secao.modelo
       const fisico = indice + 1
@@ -244,23 +248,27 @@ export class Paginador {
         ultimaSecao = p.entrada.secao
       } else numero++
       const rotulo = formatarNumero(numero, secao.numeracao)
+      const capituloNaPagina = p.titulos[0] ?? capitulo
+      capitulo = p.titulos.at(-1) ?? capitulo
+      const pronta = anterior?.paginas[indice]
+      const mesmoCorpo = pronta?.bandas === p.bandas && pronta.modelo === modelo && pronta.rotulo === rotulo
       if (!modelo.cabecalho && !modelo.rodape) {
-        capitulo = p.titulos.at(-1) ?? capitulo
-        const pronta = anterior?.paginas[indice]
-        if (pronta?.bandas === p.bandas && pronta.modelo === modelo && pronta.rotulo === rotulo) return pronta
+        if (mesmoCorpo) return pronta
         return { numero: fisico, rotulo, modelo, vazia: false, bandas: p.bandas, cabecalho: [], rodape: [] }
       }
+      capitulos[indice] = capituloNaPagina
+      // Uma página reaproveitada também mantém as faixas se os valores dos seus campos são os mesmos.
+      if (mesmoCorpo && mesmoLivro && memoria.brutas[indice] === p && memoria.capitulos[indice] === capituloNaPagina) return pronta
       const valores: Record<string, string> = {
-        livro: livro.titulo ?? "", capitulo: p.titulos[0] ?? capitulo, pagina: rotulo, paginas: String(brutas.length),
+        livro: titulo, capitulo: capituloNaPagina, pagina: rotulo, paginas: String(brutas.length),
       }
-      capitulo = p.titulos.at(-1) ?? capitulo
       const cabecalho = p.primeira && secao.semCabecalhoNaPrimeira ? [] :
         montarFaixa(modelo.cabecalho?.[lado], modelo.fonteCabecalho, modelo, fisico, modelo.margens.cima / 2, valores)
       const rodape = montarFaixa(modelo.rodape?.[lado], modelo.fonteRodape, modelo, fisico, modelo.altura - modelo.margens.baixo / 2, valores)
       return { numero: fisico, rotulo, modelo, vazia: false, bandas: p.bandas, cabecalho, rodape }
     })
     const resultado = { paginas, recompostas, reaproveitadas: brutas.length - recompostas }
-    this.memorias.set(resultado, { plano, brutas })
+    this.memorias.set(resultado, { plano, brutas, titulo, capitulos })
     return resultado
   }
 }

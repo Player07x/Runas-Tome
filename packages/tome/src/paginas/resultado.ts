@@ -11,6 +11,8 @@ export type LinhaTabelaPosta = Retangulo & {
   bloco: BlocoTabela
   indice: number
   repetida: boolean
+  /** Até que linha (exclusive) as células desta descem: a linha não se separa delas numa quebra. */
+  alcance: number
   celulas: CelulaPosta[]
 }
 export type MolduraPosta = Retangulo & { moldura: Moldura }

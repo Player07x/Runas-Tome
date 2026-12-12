@@ -34,7 +34,8 @@ type Comum = {
   quebraAntes?: "pagina" | "coluna" | "direita" | null
 }
 
-export type NotaRodape = { rotulo: string; blocos: BlocoTexto[] }
+/** `rotulo`: o número que se pinta. `naLinha`: nota escrita na chamada (`^[...]`), sem bloco próprio no documento. */
+export type NotaRodape = { rotulo: string; blocos: BlocoTexto[]; naLinha?: boolean }
 
 export type BlocoTexto = Comum & {
   tipo: "texto"
@@ -44,6 +45,11 @@ export type BlocoTexto = Comum & {
   posicoes?: readonly number[]
   estilo: EstiloParagrafo
   capitular?: Capitular | null
+  /**
+   * Texto que o Tome gera e que não está no documento (o sumário, a nota escrita na chamada): o editor o pinta no
+   * papel, sem cursor.
+   */
+  gerado?: boolean
   /** O marcador da lista, pintado na margem da primeira linha. */
   marcador?: { texto: string; fonte: string } | null
   /** Título do livro (vira o capítulo corrente do cabeçalho e o sumário). */
@@ -67,7 +73,8 @@ export type BlocoImagem = Comum & {
   margem: number
 }
 
-export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; cabecalho: boolean; fundo?: string | null }
+/** `coluna`: onde a célula começa na grade; sem ela, logo depois da anterior. `rowspan` desce pelas linhas de baixo. */
+export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; rowspan?: number; coluna?: number; cabecalho: boolean; fundo?: string | null }
 export type BlocoTabela = Comum & {
   tipo: "tabela"
   linhas: { celulas: CelulaTabela[] }[]
@@ -80,6 +87,8 @@ export type BlocoTabela = Comum & {
   depois: number
   borda?: string | null
   listrada?: boolean
+  /** Sem as linhas das células (o sumário). */
+  semBordas?: boolean
 }
 
 export type BlocoQuebra = Comum & { tipo: "quebra"; de: "pagina" | "coluna" }
@@ -92,6 +101,8 @@ export type Faixas = { esquerda?: string; centro?: string; direita?: string }
 export type Margens = { cima: number; baixo: number; interna: number; externa: number }
 
 export type ModeloPagina = {
+  corPapel?: string
+  corTexto?: string
   largura: number
   altura: number
   margens: Margens

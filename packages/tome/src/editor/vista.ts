@@ -1,6 +1,7 @@
-import type { Node } from "prosemirror-model"
-import { type Command, EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
-import { baseKeymap } from "prosemirror-commands"
+import { Mark, type Node } from "prosemirror-model"
+import { type Command, EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
+import { baseKeymap, chainCommands } from "prosemirror-commands"
+import { CellSelection, cellAround, inSameTable, tableEditing } from "prosemirror-tables"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
 import { ReplaceStep } from "prosemirror-transform"
@@ -11,14 +12,20 @@ import { medidorCanvas, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
+import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
+import { alternarMarca, MARCAS } from "./formatacao"
+import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
+import { pluginNotas } from "./notas"
+import { proximaCelula, quebraNaCelula } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
   resolverImagem?: (src: string) => RecursoImagem | undefined
-  abrirBusca?: () => void
+  abrirBusca?: (substituir?: boolean) => void
+  aoMudarSelecao?: (estado: EditorState) => void
   aoEditar?: () => void
 }
 type Leiaute = {
@@ -48,6 +55,18 @@ export function modeloEditavel(espaco: number): ModeloPagina {
   return { ...modeloManual, largura, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
 }
 
+function mudouFormatacao(antes: EditorState, depois: EditorState) {
+  const a = antes.selection, b = depois.selection
+  if (antes.doc.attrs.tomeEstilos !== depois.doc.attrs.tomeEstilos || a.empty !== b.empty) return true
+  if (!b.empty) return !a.eq(b) || antes.doc !== depois.doc
+  const x = a.$from, y = b.$from
+  if (x.start() !== y.start() || x.depth !== y.depth || !x.parent.sameMarkup(y.parent) ||
+    !Mark.sameSet(antes.storedMarks ?? x.marks(), depois.storedMarks ?? y.marks())) return true
+  // Os atributos da lista e da tarefa ficam nos pais do parágrafo.
+  for (let d = x.depth - 1; d > 1; d--) if (!x.node(d).sameMarkup(y.node(d))) return true
+  return false
+}
+
 function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
   if (a.length !== b.length) return false
   const ordem = (x: Decoration, y: Decoration) => x.from - y.from || x.to - y.to ||
@@ -57,7 +76,7 @@ function mesmasDecoracoes(a: Decoration[], b: Decoration[]): boolean {
 }
 
 function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["geometria"],
-  anterior?: Leiaute, tr?: Transaction): DecorationSet {
+  anterior?: Leiaute, tr?: Transaction, origem?: (no: Node) => Node | undefined): DecorationSet {
   if (!anterior) {
     const itens: Decoration[] = []
     for (const [no, caixa] of geo.caixas) {
@@ -68,7 +87,20 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
   }
   const mapeadas = tr?.docChanged ? anterior.decoracoes.map(tr.mapping, doc) : anterior.decoracoes
   const remover = new Set<Decoration>(), adicionar: Decoration[] = []
-  for (const no of geo.redesenhar) {
+  const refazer = new Set(geo.redesenhar)
+  // Um passo que troca um trecho apaga as decorações dele, mesmo que devolva os mesmos blocos (ao mesclar células ou
+  // ao desfazer): esses blocos têm a mesma caixa e não estariam em `redesenhar`.
+  if (tr?.docChanged && origem) tr.mapping.maps.forEach((mapa, i) => mapa.forEach((velhoDe, velhoAte, novoDe, novoAte) => {
+    if (velhoAte === velhoDe || novoAte === novoDe) return
+    const resto = tr.mapping.slice(i + 1)
+    doc.nodesBetween(resto.map(novoDe, -1), resto.map(novoAte, 1), no => {
+      if (!no.isTextblock) return true
+      const o = origem(no)
+      if (o) refazer.add(o)
+      return false
+    })
+  }))
+  for (const no of refazer) {
     const caixa = geo.caixas.get(no)
     const p = indice.localizar(no)
     if (!p) continue
@@ -116,6 +148,32 @@ class BlocoVista implements NodeView {
   ignoreMutation(m: ViewMutationRecord) {
     return m.type === "attributes" && m.target === this.dom
   }
+}
+
+// A chamada da nota e a referência cruzada mostram o texto que a composição deu (o número da nota na ordem do texto;
+// o título ou a página do destino), não o que está no Markdown.
+class RotuloVista implements NodeView {
+  dom: HTMLElement
+  constructor(private no: Node, documento: Document, decoracoes: readonly Decoration[]) {
+    this.dom = documento.createElement("span")
+    this.dom.className = "tome-atomo"
+    this.dom.dataset.tomeAtomo = no.type.name
+    if (no.type.name === "nota_ref") this.dom.setAttribute("role", "doc-noteref")
+    this.pintar(decoracoes)
+  }
+  private pintar(decoracoes: readonly Decoration[]) {
+    const reserva = this.no.type.name === "nota_ref" ? String(this.no.attrs.rotulo ?? "") || "*" : String(this.no.attrs.alvo ?? "").replace(/^#\^?/, "")
+    const rotulo = decoracoes.map(d => d.spec.rotulo as unknown).find(r => typeof r === "string") ?? reserva
+    if (this.dom.textContent !== rotulo) this.dom.textContent = rotulo
+    if (this.no.type.name === "nota_ref") this.dom.setAttribute("aria-label", "Nota " + rotulo)
+  }
+  update(no: Node, decoracoes: readonly Decoration[]): boolean {
+    if (no.type !== this.no.type) return false
+    this.no = no
+    this.pintar(decoracoes)
+    return true
+  }
+  ignoreMutation() { return true }
 }
 
 class GrupoVista implements NodeView {
@@ -232,6 +290,8 @@ class Janela {
   private geoAnterior?: Leiaute["geometria"]
   private fundosGeo?: Leiaute["geometria"]
   private frame = 0
+  private canalRepaginacao = new MessageChannel()
+  private repaginacaoAgendada = false
   private lote = 0
   private razaoBusca?: { doc: Node; pos: number; y: number; alinhar?: boolean }
   private ultimaSelecao?: { doc: Node; pos: number; fim: number }
@@ -244,6 +304,11 @@ class Janela {
 
   constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>, private sincronizarLeiaute: () => void) {
     this.janela = view.dom.ownerDocument.defaultView!
+    this.canalRepaginacao.port1.onmessage = () => {
+      if (!this.repaginacaoAgendada) return
+      this.repaginacaoAgendada = false
+      this.sincronizarLeiaute()
+    }
     this.topoDaVista = view.dom.getBoundingClientRect().top
     this.alturaDaVista = this.janela.innerHeight
     this.janela.addEventListener("resize", this.agendar)
@@ -257,12 +322,15 @@ class Janela {
     this.janela.removeEventListener("scroll", this.agendar, true)
     this.view.dom.ownerDocument.removeEventListener("selectionchange", this.agendar, true)
     this.janela.cancelAnimationFrame(this.frame)
+    this.canalRepaginacao.port1.close()
+    this.canalRepaginacao.port2.close()
     if (this.lote) this.janela.cancelIdleCallback(this.lote)
   }
 
   private agendar = () => {
     if (!this.frame) this.frame = this.janela.requestAnimationFrame(() => {
       try {
+        this.repaginacaoAgendada = false
         this.sincronizarLeiaute()
         this.ajustarBusca()
         this.topoDaVista = this.view.dom.getBoundingClientRect().top
@@ -271,6 +339,15 @@ class Janela {
         this.atualizarFundos(chave.getState(this.view.state)!.geometria)
       } finally { this.frame = 0 }
     })
+  }
+
+  private agendarRepaginacao() {
+    if (!this.repaginacaoAgendada && !this.view.composing) {
+      // A digitação já está no DOM. Usa o intervalo até o quadro para repaginar antes da pintura.
+      this.repaginacaoAgendada = true
+      this.canalRepaginacao.port2.postMessage(null)
+    }
+    this.agendar()
   }
 
   private posicaoDaSelecao(aceitarFora = false): { pos: number; fim: number; y: number; alinhar: boolean } | undefined {
@@ -319,12 +396,17 @@ class Janela {
     if (caixa) {
       if (!colocada) el.dataset.tomePosto = ""
       if (colocada?.topo !== caixa.topo) el.style.top = `calc(${caixa.topo}px - var(--tome-topo-grupo, 0px))`
+      if (colocada?.esquerda !== caixa.esquerda) el.style.left = `${caixa.esquerda}px`
       if (colocada?.altura !== caixa.altura) el.style.height = `${caixa.altura}px`
+      // Só a célula de tabela tem largura: as outras caixas vão até a borda direita, para o clique ao lado do texto.
+      if (colocada?.largura !== caixa.largura) el.style.width = caixa.largura === undefined ? "" : `${caixa.largura}px`
       this.colocadas.set(el, caixa)
     } else {
       delete el.dataset.tomePosto
       el.style.top = ""
+      el.style.left = ""
       el.style.height = ""
+      el.style.width = ""
       this.colocadas.delete(el)
     }
   }
@@ -383,7 +465,7 @@ class Janela {
 
   atualizar() {
     const l = chave.getState(this.view.state)!, g = l.geometria
-    if (l.doc !== this.view.state.doc) { this.agendar(); return }
+    if (l.doc !== this.view.state.doc) { this.agendarRepaginacao(); return }
     if (this.geoAnterior === g) return
     const inicial = !this.geoAnterior
     for (const no of g.mudaram) {
@@ -498,10 +580,15 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
-      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo })] }
-      const composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
+      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+      let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
+      // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
+      for (let i = 0; i < 3 && this.conversor.atualizarPaginas(composto); i++) {
+        const refeito = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+        composto = this.paginador.recompor(refeito, composto)
+      }
       const geo = geometria(composto, anterior?.geometria)
-      return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr) }
+      return { doc, indice, composto, geometria: geo, decoracoes: montarDecoracoes(doc, indice, geo, anterior, tr, no => this.documento.origem(no)) }
     }
     const gruposDOM = new WeakMap<Node, HTMLElement>()
     const plugin = new Plugin<Leiaute>({
@@ -528,6 +615,8 @@ export class EditorPaginado {
           titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           bloco_codigo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           caixa_titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
+          nota_ref: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
+          referencia: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
           imagem: (n, v) => {
             const host = opcoes.resolverImagem?.(String(n.attrs.src))
             const url = host?.url ?? String(n.attrs.src)
@@ -581,18 +670,26 @@ export class EditorPaginado {
         new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
+          ...Object.fromEntries(MARCAS.map(({ nome, atalho }) => [atalho, alternarMarca(nome)])),
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
+          "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
+          Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: chainCommands(quebraNaCelula, enterLista),
           Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
+        tableEditing({ allowTableNodeSelection: false }),
+        pluginNotas(),
         keymap(baseKeymap),
       ],
     })
     const agente = editor.ownerDocument.defaultView?.navigator.userAgent ?? ""
     const Construtor = /Android/.test(agente) && /Chrome\//.test(agente) ? VistaComGrupoAtivo : EditorView
     this.view = new Construtor({ mount: editor }, { state, dispatchTransaction: tr => {
-      this.view.updateState(this.view.state.apply(tr))
+      const antes = this.view.state
+      const depois = antes.apply(tr)
+      this.view.updateState(depois)
+      if (opcoes.aoMudarSelecao && mudouFormatacao(antes, depois)) opcoes.aoMudarSelecao(depois)
       if (tr.docChanged) opcoes.aoEditar?.()
     } })
     if (this.view instanceof VistaComGrupoAtivo) this.view.prepararGrupo()
@@ -666,7 +763,18 @@ export class EditorPaginado {
     const y = e.clientY - r.top
     const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
     if (!folha) return false
-    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, e.clientX - r.left, y - folha.topo, this.medidor)
+    const x = e.clientX - r.left, naFolha = y - folha.topo
+    // O sumário é texto gerado, sem cursor: o clique nele seleciona o bloco inteiro (para apagar ou copiar).
+    for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
+      if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue
+      const s = l.indice.localizar(t.bloco.chave as Node)
+      if (!s) continue
+      view.focus()
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, s.offset)))
+      e.preventDefault()
+      return true
+    }
+    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, x, naFolha, this.medidor)
     if (!alvo) return false
     const p = l.indice.localizar(alvo.chave as Node)
     if (!p) return false
@@ -682,7 +790,7 @@ export class EditorPaginado {
 
   private linhasDaColuna(c: ColunaPosta): LinhaPosta[] {
     return [...c.linhas, ...c.tabela.flatMap(l => l.celulas.flatMap(celula => celula.linhas)),
-      ...c.notas.flatMap(n => n.linhas)].filter(l => !l.repetida).sort((a, b) => a.y - b.y || a.linha.x - b.linha.x)
+      ...c.notas.flatMap(n => n.linhas)].filter(l => !l.repetida && !l.bloco.gerado).sort((a, b) => a.y - b.y || a.linha.x - b.linha.x)
   }
 
   private colunasDaPagina(p: Pagina): ColunaPosta[] { return p.bandas.flatMap(b => b.colunas) }
@@ -690,6 +798,8 @@ export class EditorPaginado {
   private teclado(view: EditorView, e: KeyboardEvent): boolean {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) { this.posicaoVertical = null; return false }
     if (e.altKey || e.ctrlKey || e.metaKey || this.compondo) return false
+    // Com células selecionadas, o prosemirror-tables estende a seleção pela grade.
+    if (view.state.selection instanceof CellSelection) return false
     this.sincronizarLeiaute()
     const l = chave.getState(view.state)!
     const pos = view.state.doc.resolve(view.state.selection.head)
@@ -739,34 +849,50 @@ export class EditorPaginado {
     const destino = alvo && l.indice.localizar(alvo.chave as Node)
     if (!destino?.no.inlineContent || !alvo) return false
     const p = destino.offset + 1 + Math.min(alvo.deslocamento, destino.no.content.size)
+    if (e.shiftKey) {
+      // Estender a seleção de uma célula para outra da mesma tabela seleciona as células, como no Word.
+      const a = cellAround(view.state.doc.resolve(view.state.selection.anchor)), h = cellAround(view.state.doc.resolve(p))
+      if (a && h && a.pos !== h.pos && inSameTable(a, h)) {
+        view.dispatch(view.state.tr.setSelection(new CellSelection(a, h)).scrollIntoView())
+        return true
+      }
+    }
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, e.shiftKey ? view.state.selection.anchor : p, p)).scrollIntoView())
     return true
   }
 
-  buscar(termo: string, direcao: 1 | -1, selecionar = true): ResultadoBusca {
-    const literal = termo.trim()
-    if (!literal) return { total: 0, atual: 0 }
-    const padrao = new RegExp(literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
-    const lugares: { de: number; ate: number }[] = []
+  buscar(termo: string, direcao: 1 | -1, selecionar = true, opcoes?: OpcoesBusca): ResultadoBusca {
     const view = this.view
-    view.state.doc.descendants((no, pos) => {
-      if (!no.isTextblock) return
-      let texto = ""
-      no.forEach(n => { texto += n.isText ? n.text! : "\ufffc" })
-      for (const achou of texto.matchAll(padrao)) lugares.push({ de: pos + 1 + achou.index, ate: pos + 1 + achou.index + achou[0].length })
-      return false
-    })
-    if (!lugares.length) return { total: 0, atual: 0 }
+    const lugares = localizar(view.state.doc, termo, opcoes)
+    if (!lugares.length || !selecionar) return { total: lugares.length, atual: 0 }
+    this.sincronizarLeiaute()
     const selecao = view.state.selection
     const i = direcao > 0 ? lugares.findIndex(p => p.de >= selecao.to) : lugares.findLastIndex(p => p.ate <= selecao.from)
     const atual = i < 0 ? direcao > 0 ? 0 : lugares.length - 1 : i
-    if (selecionar) {
-      this.sincronizarLeiaute()
-      const p = lugares[atual]
-      view.focus()
-      this.janela?.posicionarSelecao(p.de)
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.de, p.ate)).scrollIntoView())
+    const p = lugares[atual]
+    view.focus()
+    this.janela?.posicionarSelecao(p.de)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p.de, p.ate)).scrollIntoView())
+    return { total: lugares.length, atual: atual + 1 }
+  }
+
+  substituir(termo: string, texto: string, todas: boolean, opcoes?: OpcoesBusca) {
+    const view = this.view
+    this.sincronizarLeiaute()
+    const estado = view.state
+    const { from, to } = estado.selection
+    const lugares = localizar(estado.doc, termo, opcoes)
+    if (!lugares.length) return { substituidas: 0, resultado: { total: 0, atual: 0 } }
+    const atual = lugares.find(p => p.de === from && p.ate === to)
+    // Como no Word: sem uma ocorrência selecionada, "Substituir" só mostra a próxima, sem trocar texto que ninguém viu.
+    if (!todas && !atual) return { substituidas: 0, resultado: this.buscar(termo, 1, true, opcoes) }
+    const alvo = todas ? lugares : [atual!]
+    const tr = substituirOcorrencias(estado, alvo, texto)
+    if (tr.docChanged) {
+      if (!todas) tr.setSelection(TextSelection.create(tr.doc, atual!.de + texto.length))
+      view.dispatch(tr)
     }
-    return { total: lugares.length, atual: selecionar ? atual + 1 : 0 }
+    const resultado = this.buscar(termo, 1, !todas, opcoes)
+    return { substituidas: alvo.filter(p => p.texto !== texto).length, resultado }
   }
 }

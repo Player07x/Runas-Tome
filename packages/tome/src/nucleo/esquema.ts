@@ -10,8 +10,11 @@
 import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model"
 
 /** Atributos de bloco que só o auxiliar guarda, comuns a parágrafos e títulos. */
-const ATTRS_BLOCO_AUX = { estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null } }
-const AUX_BLOCO = ["estilo", "alinhamento", "quebraAntes"]
+const ATTRS_BLOCO_AUX = {
+  estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null },
+  recuo: { default: null }, entrelinha: { default: null }, espacoAntes: { default: null }, espacoDepois: { default: null },
+}
+const AUX_BLOCO = Object.keys(ATTRS_BLOCO_AUX)
 
 /** `id` liga o bloco ao auxiliar; `ancora` é o `^id` do Obsidian no fim do bloco, que fica no `.md`. */
 const ID = { id: { default: null }, ancora: { default: null } }
@@ -19,7 +22,7 @@ const ID = { id: { default: null }, ancora: { default: null } }
 export type AlinhamentoColuna = "esquerda" | "centro" | "direita" | null
 
 const nos: Record<string, NodeSpec> = {
-  doc: { content: "bloco+" },
+  doc: { content: "bloco+", attrs: { tomeEstilos: { default: null } } },
 
   paragrafo: {
     group: "bloco",
@@ -44,11 +47,15 @@ const nos: Record<string, NodeSpec> = {
   },
   /** O título da caixa, na primeira linha (`[!tipo] título`). Vazio quando o `.md` não tem título. */
   caixa_titulo: { content: "inline*", attrs: { ...ID }, defining: true },
-  lista: { group: "bloco", content: "item+", attrs: { apertada: { default: true }, marcador: { default: "-" } } },
+  lista: {
+    group: "bloco", content: "item+", aux: ["marcadorVisual"],
+    attrs: { apertada: { default: true }, marcador: { default: "-" }, marcadorVisual: { default: null } },
+  },
   lista_numerada: {
     group: "bloco",
     content: "item+",
-    attrs: { apertada: { default: true }, inicio: { default: 1 }, separador: { default: "." } },
+    aux: ["separadorVisual"],
+    attrs: { apertada: { default: true }, inicio: { default: 1 }, separador: { default: "." }, separadorVisual: { default: null } },
   },
   item: { content: "paragrafo bloco*", defining: true, attrs: { tarefa: { default: null } } },
   bloco_codigo: {
@@ -75,6 +82,11 @@ const nos: Record<string, NodeSpec> = {
     aux: ["colspan", "rowspan", "largura"],
   },
   matematica_bloco: { group: "bloco", atom: true, attrs: { tex: { default: "" } } },
+  /**
+   * Sumário dos títulos do capítulo: o bloco ```` ```table-of-contents ```` (ou ```` ```toc ````) do plugin Automatic
+   * Table of Contents, que o Codex também desenha. `opcoes` é o texto de dentro do bloco, guardado como está.
+   */
+  sumario: { group: "bloco", atom: true, attrs: { linguagem: { default: "table-of-contents" }, opcoes: { default: "" } } },
   /** Definição de nota de rodapé (`[^1]: texto`). */
   nota: { group: "bloco", content: "bloco+", attrs: { rotulo: { default: "1" } } },
   /**
@@ -105,6 +117,15 @@ const nos: Record<string, NodeSpec> = {
   /** Nota ou trecho de nota embutido (`![[Nota#Seção]]`). */
   inclusao: { group: "inline", inline: true, atom: true, attrs: { alvo: { default: "" } } },
   matematica: { group: "inline", inline: true, atom: true, attrs: { tex: { default: "" } } },
+  /**
+   * Referência cruzada: o link do Obsidian para um lugar do próprio capítulo, sem apelido (`[[#Título]]` ou
+   * `[[#^bloco]]`). No Tome mostra o título, a página ou os dois (`mostrar`, no auxiliar).
+   */
+  referencia: {
+    group: "inline", inline: true, atom: true,
+    attrs: { alvo: { default: "" }, mostrar: { default: null } },
+    aux: ["mostrar"],
+  },
   /** Chamada de nota de rodapé (`[^1]`) ou nota no próprio texto (`^[texto]`). */
   nota_ref: { group: "inline", inline: true, atom: true, attrs: { rotulo: { default: "1" }, texto: { default: null } } },
   /** Comentário do Obsidian (`%%texto%%`): não aparece no livro. */
@@ -125,6 +146,7 @@ const marcas: Record<string, MarkSpec> = {
   sublinhado: { aux: true },
   sobrescrito: { aux: true, excludes: "subscrito" },
   subscrito: { aux: true, excludes: "sobrescrito" },
+  estilo_nome: { aux: true, attrs: { id: { default: "" } } },
   /** Cor, tamanho, fonte e versalete do trecho (no Codex de hoje, `<span style>`). */
   estilo_texto: {
     aux: true,

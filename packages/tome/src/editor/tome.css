@@ -1,45 +1,142 @@
 .runas-tome {
-  --tome-fundo: var(--bg, #ebe7df);
-  --tome-papel: var(--panel, #fffdf8);
-  --tome-texto: var(--text, #30251e);
-  --tome-linha: var(--line, #bea56f);
-  --tome-foco: var(--cyan, #145b80);
+  --tome-fundo: var(--bg, light-dark(#eef0f7, #151923));
+  --tome-papel: var(--panel, light-dark(#fff, #1e2330));
+  --tome-texto: var(--text, light-dark(#22293c, #edf0fa));
+  --tome-suave: var(--muted, light-dark(#4b5773, #b4bfd6));
+  --tome-linha: var(--line, light-dark(#c0c9de, #45516d));
+  --tome-linha-forte: var(--line-strong, light-dark(#627396, #8998b7));
+  --tome-foco: var(--cyan, light-dark(#3c4797, #bfc9ff));
+  --tome-elevado: var(--panel-2, light-dark(#e8ecf8, #283047));
+  --tome-hover: var(--panel-hover, light-dark(#e2e7f7, #333d58));
   color: var(--tome-texto);
   background: var(--tome-fundo);
   font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
   min-width: 0;
+  container: tome / inline-size;
 }
-.runas-tome .tome-controles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
-  padding: 8px;
+.runas-tome[data-tome-anfitriao="sozinho"] { color-scheme: light dark; }
+/* Só a faixa de ferramentas: `pintar.ts` usa `.tome-faixa` nos cabeçalhos e marcadores das páginas. */
+.runas-tome > .tome-faixa,
+.runas-tome .tome-busca {
+  min-width: 0;
+  color: var(--tome-texto);
   background: var(--tome-papel);
   border-bottom: 1px solid var(--tome-linha);
 }
-.runas-tome .tome-busca {
+.runas-tome .tome-faixa-topo {
   display: flex;
+  justify-content: space-between;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
+  gap: 6px;
+  padding: 6px 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--tome-linha);
+}
+.runas-tome .tome-abas,
+.runas-tome .tome-faixa-atalhos,
+.runas-tome .tome-acoes,
+.runas-tome .tome-busca-opcoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
 }
-.runas-tome .tome-busca label { display: grid; flex: 1 1 180px; min-width: 0; }
-.runas-tome button, .runas-tome input {
+.runas-tome .tome-abas button { border-color: transparent; }
+.runas-tome .tome-abas [aria-selected="true"] {
+  color: var(--tome-foco);
+  background-color: var(--tome-elevado);
+  box-shadow: inset 0 -2px 0 var(--tome-foco);
+}
+.runas-tome .tome-faixa-alterna { display: none; }
+.runas-tome .tome-paineis { padding: 8px 10px; }
+.runas-tome fieldset.tome-acoes { margin: 0; padding: 0; border: 0; }
+.runas-tome .tome-acoes legend,
+.runas-tome .tome-inspetor-titulo { font-weight: 650; padding: 0; margin-bottom: 5px; }
+.runas-tome .tome-busca { display: grid; gap: 8px; padding: 10px; }
+.runas-tome .tome-busca-campos { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.runas-tome .tome-busca-campos label { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; }
+.runas-tome .tome-busca-opcoes label {
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px 10px;
+}
+.runas-tome .tome-busca-opcoes input { margin: 0; inline-size: 18px; block-size: 18px; accent-color: var(--tome-foco); }
+.runas-tome .tome-busca [role="status"], .runas-tome .tome-mensagem { color: var(--tome-suave); }
+.runas-tome .tome-mensagem { padding: 6px 10px; }
+.runas-tome :is(button, select, input:not([type="checkbox"])) {
   box-sizing: border-box;
   min-height: 44px;
   min-width: 44px;
+  max-width: 100%;
   color: var(--tome-texto);
   background: var(--tome-papel);
-  border: 1px solid var(--tome-linha);
+  border: 1px solid var(--tome-linha-forte);
   border-radius: 6px;
   font: inherit;
   padding: 6px 10px;
 }
-.runas-tome input[type="search"] { width: 100%; font-size: max(16px, 1em); }
-.runas-tome button:disabled { color: var(--muted, #6d655c); }
-.runas-tome :is(button, input):focus-visible { outline: 2px solid var(--tome-foco); outline-offset: 2px; }
+.runas-tome :is(select, input:not([type="checkbox"])) { width: 100%; font-size: max(16px, 1em); }
+.runas-tome button:not(:disabled):hover { background: var(--tome-hover); }
+.runas-tome button[aria-pressed="true"],
+.runas-tome button[aria-pressed="mixed"] {
+  color: var(--tome-foco);
+  border-color: var(--tome-foco);
+  background: var(--tome-elevado);
+}
+.runas-tome button[aria-pressed="mixed"] { border-style: dashed; }
+.runas-tome :is(button, select):disabled { color: var(--tome-suave); border-color: var(--tome-linha); }
+.runas-tome :is(button, input, select, [role="tabpanel"]):focus-visible { outline: 2px solid var(--tome-foco); outline-offset: 2px; }
+.runas-tome [data-tome-formato="negrito"] { font-weight: 700; }
+.runas-tome [data-tome-formato="italico"] { font-style: italic; }
+.runas-tome [data-tome-formato="sublinhado"] { text-decoration: underline; }
+.runas-tome [data-tome-formato="tachado"] { text-decoration: line-through; }
+.runas-tome [data-tome-formato="codigo"] { font-family: var(--font-mono, monospace); }
+.runas-tome .tome-area-editor { display: grid; grid-template-columns: minmax(0, 1fr); }
+.runas-tome .tome-area-editor[data-inspetor="true"] { grid-template-columns: minmax(0, 1fr) minmax(200px, 228px); }
+.runas-tome .tome-area-editor > .tome-viewport { grid-area: 1 / 1; }
+.runas-tome .tome-inspetor {
+  align-self: start;
+  grid-area: 1 / 2;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--tome-papel);
+  border-inline-start: 1px solid var(--tome-linha);
+  border-bottom: 1px solid var(--tome-linha);
+}
+.runas-tome .tome-inspetor[hidden] { display: none; }
+.runas-tome .tome-inspetor label { display: grid; gap: 4px; }
+.runas-tome .tome-grupos-faixa,
+.runas-tome .tome-ferramentas-lista { display: grid; gap: 8px; min-width: 0; }
+.runas-tome .tome-configuracao { padding-top: 6px; border-top: 1px solid var(--tome-linha); }
+.runas-tome .tome-configuracao summary {
+  width: fit-content;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 8px;
+  box-sizing: border-box;
+  cursor: pointer;
+  font-weight: 650;
+}
+.runas-tome .tome-configuracao summary:focus-visible { outline: 2px solid var(--tome-foco); outline-offset: 2px; }
+.runas-tome .tome-campos { align-items: end; }
+.runas-tome .tome-campos label,
+.runas-tome .tome-escolher-marcador { display: grid; gap: 4px; flex: 0 1 180px; min-width: 0; max-width: 100%; }
+.runas-tome .tome-escolher-marcador { width: 180px; }
+@container tome (max-width: 680px) {
+  .runas-tome .tome-faixa-topo { justify-content: flex-start; }
+  .runas-tome .tome-faixa-alterna { display: inline-block; }
+  .runas-tome .tome-abas { order: 1; flex-basis: 100%; }
+  .runas-tome :is(.tome-abas, .tome-paineis)[data-expandida="false"] { display: none; }
+  .runas-tome .tome-area-editor[data-inspetor="true"] { grid-template-columns: minmax(0, 1fr); }
+  .runas-tome .tome-inspetor { grid-area: 1 / 1; border-inline-start: 0; }
+  .runas-tome .tome-area-editor[data-inspetor="true"] > .tome-viewport { grid-row: 2; }
+}
 .runas-tome .tome-viewport {
   box-sizing: border-box;
   padding: 12px 8px 0;
@@ -96,9 +193,25 @@
   pointer-events: none;
 }
 .runas-tome .tome-peca { white-space: pre; pointer-events: auto; }
+/* O sumário (e outro bloco gerado) selecionado inteiro. */
+.runas-tome .tome-superficie .ProseMirror-selectednode[data-tome-posto] {
+  background-color: color-mix(in srgb, Highlight 25%, transparent);
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
+/* Células selecionadas: a seleção do sistema fica escondida, e cada célula ganha o realce inteiro. */
+.runas-tome .tome-superficie .selectedCell > .tome-bloco[data-tome-posto] {
+  background-color: color-mix(in srgb, Highlight 35%, transparent);
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
 .runas-tome .tome-hifen::after { content: "-"; user-select: none; }
 .runas-tome img.tome-peca { object-fit: contain; }
 .runas-tome [data-tome-atomo="comentario"] { display: none; }
 .runas-tome [data-tome-marca] { font: inherit; }
+.runas-tome .tome-superficie mark {
+  color: inherit;
+  background: transparent;
+}
 .runas-tome :is([data-tome-marca="link"], [data-tome-marca="link_cofre"]) { text-decoration: underline; }
 .runas-tome .tome-contexto { padding: 8px; color: var(--muted, #6d655c); }

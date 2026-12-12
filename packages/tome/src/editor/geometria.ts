@@ -7,10 +7,14 @@ import type { Peca } from "../paginas/linhas"
 import type { Composicao } from "../paginas/paginar"
 
 export const VAO = 16
-type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta }
+/**
+ * `ocupa`: o bloco tem a largura do objeto (o parágrafo da célula ocupa a célula; o sumário, a tabela dele), para o
+ * clique e o realce da seleção.
+ */
+type Parte = { linhas: LinhaPosta[]; objeto?: Retangulo; imagem?: ImagemPosta; ocupa?: boolean }
 type Folha = { pagina: Pagina; topo: number; base: number; partes: Map<Node, Parte>; fundo: string }
 type PartePosta = Parte & { folha: Folha }
-export type Caixa = { topo: number; altura: number; partes: PartePosta[] }
+export type Caixa = { topo: number; esquerda: number; altura: number; largura?: number; partes: PartePosta[] }
 type Mudancas = { folhas: Folha[]; caixas: Caixas; mudaram: Set<Node>; redesenhar: Set<Node>; altura: number }
 const PARTES_DO_INDICE = 64
 
@@ -66,8 +70,9 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     return parte
   }
   let base = pagina.modelo.altura
+  // O texto gerado (o sumário, a nota escrita na chamada) não tem parágrafo no documento do editor: o papel o pinta.
   for (const linha of linhasDaPagina(pagina)) {
-    if (!linha.repetida) {
+    if (!linha.repetida && !linha.bloco.gerado) {
       obter(linha.bloco.chave).linhas.push(linha)
       base = Math.max(base, linha.y + alturaPosta(linha))
     }
@@ -82,36 +87,56 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
       obter(regua.bloco.chave).objeto = regua
       base = Math.max(base, regua.y + regua.altura)
     }
+    for (const t of coluna.tabela) if (!t.repetida && t.bloco.semBordas) {
+      // O sumário: o bloco ocupa as linhas da tabela gerada.
+      const p = obter(t.bloco.chave), o = p.objeto
+      const fim = Math.max(o ? o.y + o.altura : 0, t.y + t.altura)
+      p.objeto = o ? { x: Math.min(o.x, t.x), y: Math.min(o.y, t.y), largura: Math.max(o.x + o.largura, t.x + t.largura) - Math.min(o.x, t.x), altura: fim - Math.min(o.y, t.y) }
+        : { x: t.x, y: t.y, largura: t.largura, altura: t.altura }
+      p.ocupa = true
+      base = Math.max(base, fim)
+    }
+    for (const t of coluna.tabela) if (!t.repetida) for (const celula of t.celulas) {
+      const paragrafo = celula.celula.blocos[0]
+      if (!paragrafo || paragrafo.gerado) continue
+      const p = obter(paragrafo.chave)
+      p.objeto = { x: celula.x, y: celula.y, largura: celula.largura, altura: celula.altura }
+      p.ocupa = true
+    }
   }
   // O papel pode ser reaproveitado mesmo quando mudam as linhas de texto de uma coluna.
-  const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.cabecalho, pagina.rodape]
+  const detalhes: unknown[] = [topo, pagina.modelo.largura, pagina.modelo.altura, pagina.modelo.corPapel, pagina.modelo.corTexto, pagina.cabecalho, pagina.rodape]
   for (const banda of pagina.bandas) for (const [i, c] of banda.colunas.entries()) {
     if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
     for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
     for (const t of c.tabela) for (const celula of t.celulas) {
-      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo)
-      if (t.repetida) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.pecas)
+      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo, t.bloco.semBordas)
+      if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     }
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
+    for (const n of c.notas) if (n.nota.naLinha) for (const l of n.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     if (c.fioNotas) detalhes.push(c.fioNotas)
   }
   return { pagina, topo, base: topo + base, partes, fundo: JSON.stringify(detalhes) }
 }
 
 function caixaDe(partes: PartePosta[]): Caixa {
-  let topo = Infinity, fim = 0
+  let topo = Infinity, esquerda = Infinity, fim = 0, largura: number | undefined
   for (const parte of partes) {
+    if (parte.ocupa && parte.objeto) largura = parte.objeto.largura
     const base = parte.folha.topo
     for (const linha of parte.linhas) {
       topo = Math.min(topo, base + linha.y)
+      esquerda = Math.min(esquerda, linha.linha.x)
       fim = Math.max(fim, base + linha.y + alturaPosta(linha))
     }
     if (parte.objeto) {
       topo = Math.min(topo, base + parte.objeto.y)
+      esquerda = Math.min(esquerda, parte.objeto.x)
       fim = Math.max(fim, base + parte.objeto.y + parte.objeto.altura)
     }
   }
-  return { topo, altura: fim - topo, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
+  return { topo, esquerda, altura: fim - topo, largura, partes: partes.sort((a, b) => a.folha.topo - b.folha.topo) }
 }
 
 // O paginador refaz cabeçalho e rodapé a cada composição; iguais, a folha anterior serve.
@@ -125,9 +150,9 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   let topo = 0
   composto.paginas.forEach((pagina, i) => {
     const a = antigas[i]
-    if (a?.pagina.bandas === pagina.bandas && a.topo === topo && a.pagina.modelo === pagina.modelo &&
+    if (a?.topo === topo && (a.pagina === pagina || a.pagina.bandas === pagina.bandas && a.pagina.modelo === pagina.modelo &&
       a.pagina.rotulo === pagina.rotulo && mesmaFaixa(a.pagina.cabecalho, pagina.cabecalho) &&
-      mesmaFaixa(a.pagina.rodape, pagina.rodape)) {
+      mesmaFaixa(a.pagina.rodape, pagina.rodape))) {
       folhas.push(a)
     } else {
       const folha = montarFolha(pagina, topo)
@@ -150,7 +175,8 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
     const caixa = partes.length ? caixaDe(partes) : undefined
     const mudouDesenho = caixa && antiga ? !mesmoDesenho(caixa, antiga) : caixa !== antiga
     if (mudouDesenho) redesenhar.add(no)
-    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.altura !== antiga?.altura) mudaram.add(no)
+    if (mudouDesenho || caixa?.topo !== antiga?.topo || caixa?.esquerda !== antiga?.esquerda || caixa?.altura !== antiga?.altura ||
+      caixa?.largura !== antiga?.largura) mudaram.add(no)
     return caixa
   })
   return { folhas, caixas, mudaram, redesenhar, altura: topo }
@@ -158,19 +184,22 @@ export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
 
 function mesmoDesenho(a: Caixa, b: Caixa): boolean {
   if (a.partes.length !== b.partes.length) return false
+  // Um bloco que muda de coluna pode manter as mesmas decorações, relativas à sua origem.
+  const mesmaAbscissa = a.esquerda === b.esquerda
   return a.partes.every((p, i) => {
     const q = b.partes[i]
     const y1 = p.folha.topo - a.topo, y2 = q.folha.topo - b.topo
     if (p.imagem || q.imagem) {
-      if (!p.imagem || !q.imagem || p.imagem.x !== q.imagem.x ||
+      if (!p.imagem || !q.imagem || p.imagem.x - a.esquerda !== q.imagem.x - b.esquerda ||
         p.imagem.y + y1 !== q.imagem.y + y2 || p.imagem.largura !== q.imagem.largura || p.imagem.altura !== q.imagem.altura) return false
     }
     return p.linhas.length === q.linhas.length && p.linhas.every((l, k) => {
       const m = q.linhas[k], x = l.linha, y = m.linha
       return l.bloco === m.bloco && l.y + y1 === m.y + y2 && l.altura === m.altura &&
-        (x === y || x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
+        (x === y && mesmaAbscissa || x.extra === y.extra && x.pecas.length === y.pecas.length && x.pecas.every((p, j) => {
           const q = y.pecas[j]
-          return p.de === q.de && p.ate === q.ate && p.x === q.x && p.largura === q.largura && p.hifen === q.hifen
+          const mesmoX = mesmaAbscissa ? p.x === q.x : arredondar(p.x - a.esquerda) === arredondar(q.x - b.esquerda)
+          return p.de === q.de && p.ate === q.ate && mesmoX && p.largura === q.largura && p.hifen === q.hifen
         }))
     })
   })
@@ -180,12 +209,18 @@ function mesmoDesenho(a: Caixa, b: Caixa): boolean {
 // A cor entra num texto de `style`, então só passam esses formatos, sem `;`, `:` nem `url(`.
 const COR = /^(?:#[0-9a-f]{3,8}|[a-z]{3,24}|(?:rgb|rgba|hsl|hsla)\([\d\s.,%/+-]+\))$/i
 
-function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number): string {
+function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number, origemX = 0): string {
   const trecho = posta.bloco.trechos[p.trecho]
   const fonte = p.capitular ? posta.bloco.capitular?.fonte ?? trecho.fonte : trecho.fonte
-  let resultado = `left:${px(arredondar(p.x))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
+  let resultado = `left:${px(arredondar(p.x - origemX))};top:${px(arredondar(y + (trecho.deslocamento ?? 0)))};font:${fonte};line-height:${p.capitular ? "0.85" : px(posta.altura)}`
   if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
   if (trecho.cor && COR.test(trecho.cor)) resultado += `;color:${trecho.cor}`
+  if (trecho.marcas?.length) {
+    const sublinhado = trecho.marcas.includes("sublinhado")
+    const tachado = trecho.marcas.includes("tachado")
+    if (sublinhado || tachado) resultado += ";text-decoration-line:" + (sublinhado && tachado ? "underline line-through" : sublinhado ? "underline" : "line-through")
+    if (trecho.marcas.includes("destaque")) resultado += ";background-color:var(--highlight, light-dark(#ffe586, #655220))"
+  }
   if (trecho.imagem) resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
   return resultado
 }
@@ -207,20 +242,23 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
         const inicio = pos + 1 + de, fim = pos + 1 + ate
         const attr = {
           class: peca.hifen ? "tome-peca tome-hifen" : "tome-peca",
-          style: estiloDaPeca(posta, peca, parte.folha.topo + posta.y - caixa.topo),
+          style: estiloDaPeca(posta, peca, parte.folha.topo + posta.y - caixa.topo, caixa.esquerda),
         }
         // Marcas de texto e átomos usam posições da mesma linha. Um átomo deve manter o seu próprio nó DOM.
         const filho = bloco.trechos[peca.trecho].rotulo !== undefined || bloco.trechos[peca.trecho].imagem ||
           peca.texto.includes("\n") ? no.childAfter(de) : null
         if (filho?.node?.isAtom && !filho.node.isText && filho.offset === de && filho.node.nodeSize === ate - de) {
-          resultado.push(Decoration.node(inicio, fim, attr, especificacao("no", attr)))
+          // O rótulo (o número da nota) vem da composição: a vista da chamada o lê na decoração.
+          const rotulo = bloco.trechos[peca.trecho].rotulo
+          const spec = especificacao("no", attr)
+          resultado.push(Decoration.node(inicio, fim, attr, rotulo === undefined ? spec : { ...spec, rotulo, chave: spec.chave + "|" + rotulo }))
         } else resultado.push(Decoration.inline(inicio, fim, attr, especificacao("linha", attr)))
       }
     }
     if (parte.imagem && no.firstChild) {
       const img = parte.imagem
       const attr = {
-        class: "tome-peca", style: `left:${px(img.x)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
+        class: "tome-peca", style: `left:${px(img.x - caixa.esquerda)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
       }
       resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, attr, especificacao("no", attr)))
     }
@@ -238,6 +276,8 @@ function retangulo(doc: Document, r: Retangulo, classe: string): HTMLElement {
 export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
   const { pagina } = folha
   const el = retangulo(doc, { x: 0, y: folha.topo, largura: pagina.modelo.largura, altura: pagina.modelo.altura }, "tome-papel")
+  if (pagina.modelo.corPapel) el.style.backgroundColor = pagina.modelo.corPapel
+  if (pagina.modelo.corTexto) el.style.color = pagina.modelo.corTexto
   for (const banda of pagina.bandas) for (const [i, coluna] of banda.colunas.entries()) {
     if (i > 0 && banda.fio) {
       const a = banda.colunas[i - 1]
@@ -253,16 +293,25 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
       el.append(forma)
     }
     for (const t of coluna.tabela) for (const celula of t.celulas) {
-      const forma = retangulo(doc, celula, "tome-forma tome-celula")
-      if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
-      el.append(forma)
-      if (t.repetida) for (const l of celula.linhas) for (const p of l.linha.pecas) {
+      if (!t.bloco.semBordas || celula.celula.fundo) {
+        const forma = retangulo(doc, celula, t.bloco.semBordas ? "tome-forma" : "tome-forma tome-celula")
+        if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
+        el.append(forma)
+      }
+      if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) for (const p of l.linha.pecas) {
         const peca = doc.createElement("span")
         peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
         peca.style.cssText = estiloDaPeca(l, p, l.y)
         peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
         el.append(peca)
       }
+    }
+    for (const n of coluna.notas) if (n.nota.naLinha) for (const l of n.linhas) for (const p of l.linha.pecas) {
+      const peca = doc.createElement("span")
+      peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
+      peca.style.cssText = estiloDaPeca(l, p, l.y)
+      peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
+      el.append(peca)
     }
     for (const m of coluna.marcadores) {
       const marcador = doc.createElement("span")

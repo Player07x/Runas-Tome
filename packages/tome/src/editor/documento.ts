@@ -35,7 +35,7 @@ function celula(tag: "td" | "th"): Pick<NodeSpec, "toDOM" | "parseDOM"> {
   }
 }
 
-const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM">> = {
+const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM"> & { tableRole?: string }> = {
   paragrafo: bloco("p"),
   titulo: {
     toDOM: no => [`h${Math.min(6, Math.max(1, Number(no.attrs.nivel) || 1))}`, { class: "tome-bloco" }, 0],
@@ -50,24 +50,41 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM">> = {
     toDOM: () => ["header", { class: "tome-bloco", "data-tome-titulo-caixa": "" }, 0],
     parseDOM: [{ tag: "header[data-tome-titulo-caixa]" }],
   },
-  lista: invólucro("ul"),
-  lista_numerada: {
-    toDOM: no => ["ol", { class: "tome-involucro", start: no.attrs.inicio }, 0],
-    parseDOM: [{ tag: "ol", getAttrs: el => ({ inicio: (el as HTMLOListElement).start }) }],
+  lista: {
+    toDOM: no => ["ul", { class: "tome-involucro", "data-tome-marcador": no.attrs.marcador,
+      "data-tome-marcador-visual": no.attrs.marcadorVisual, "data-tome-apertada": no.attrs.apertada ? "sim" : "não" }, 0],
+    parseDOM: [{ tag: "ul", getAttrs: el => ({ marcador: el.dataset.tomeMarcador ?? "-",
+      marcadorVisual: el.dataset.tomeMarcadorVisual ?? null, apertada: el.dataset.tomeApertada !== "não" }) }],
   },
-  item: invólucro("li"),
+  lista_numerada: {
+    toDOM: no => ["ol", { class: "tome-involucro", start: no.attrs.inicio,
+      "data-tome-separador": no.attrs.separador, "data-tome-separador-visual": no.attrs.separadorVisual, "data-tome-apertada": no.attrs.apertada ? "sim" : "não" }, 0],
+    parseDOM: [{ tag: "ol", getAttrs: el => ({ inicio: (el as HTMLOListElement).start,
+      separador: el.dataset.tomeSeparador === ")" ? ")" : ".", separadorVisual: el.dataset.tomeSeparadorVisual ?? null, apertada: el.dataset.tomeApertada !== "não" }) }],
+  },
+  item: {
+    toDOM: no => ["li", { class: "tome-involucro", ...(no.attrs.tarefa === null ? {} : {
+      "data-tome-tarefa": String(no.attrs.tarefa),
+      "aria-description": no.attrs.tarefa ? "Tarefa concluída" : "Tarefa pendente",
+    }) }, 0],
+    parseDOM: [{ tag: "li", getAttrs: el => ({
+      tarefa: el.dataset.tomeTarefa === "true" ? true : el.dataset.tomeTarefa === "false" ? false : null,
+    }) }],
+  },
   bloco_codigo: {
     toDOM: no => ["pre", { class: "tome-bloco", "data-tome-linguagem": no.attrs.linguagem }, 0],
     parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: el => ({ linguagem: el.dataset.tomeLinguagem ?? "" }) }],
   },
   regua: { toDOM: () => ["hr", { class: "tome-bloco" }], parseDOM: [{ tag: "hr" }] },
-  tabela: { toDOM: () => ["table", { class: "tome-involucro" }, ["tbody", 0]], parseDOM: [{ tag: "table" }] },
-  linha: invólucro("tr"),
-  celula: celula("td"),
-  cabecalho: celula("th"),
+  // `tableRole` é o que o prosemirror-tables procura para montar a grade.
+  tabela: { tableRole: "table", toDOM: () => ["table", { class: "tome-involucro" }, ["tbody", 0]], parseDOM: [{ tag: "table" }] },
+  linha: { tableRole: "row", ...invólucro("tr") },
+  celula: { tableRole: "cell", ...celula("td") },
+  cabecalho: { tableRole: "header_cell", ...celula("th") },
   quebra: { toDOM: () => ["br"], parseDOM: [{ tag: "br" }] },
   nota: {
-    toDOM: no => ["aside", { class: "tome-involucro", "aria-label": `Nota ${no.attrs.rotulo}`, "data-tome-nota": no.attrs.rotulo }, 0],
+    // O número que aparece vem da composição (ordem das chamadas), não do rótulo do Markdown: o rótulo não vai no nome.
+    toDOM: no => ["aside", { class: "tome-involucro", "aria-label": "Nota de rodapé", "data-tome-nota": no.attrs.rotulo }, 0],
     parseDOM: [{ tag: "aside[data-tome-nota]", getAttrs: el => ({ rotulo: el.dataset.tomeNota }) }],
   },
   imagem: {
@@ -80,10 +97,13 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM">> = {
   inclusao: atomico("inclusao", no => String(no.attrs.alvo)),
   matematica: atomico("matematica", no => String(no.attrs.tex)),
   matematica_bloco: atomico("matematica_bloco", no => String(no.attrs.tex), true),
+  // O sumário é pintado no papel; o bloco é só o lugar dele (para selecionar e apagar).
+  sumario: atomico("sumario", () => "", true),
   bruto: atomico("bruto", no => String(no.attrs.md), true),
   html: atomico("html", no => String(no.attrs.md)),
   comentario: atomico("comentario", () => ""),
   nota_ref: atomico("nota_ref", no => String(no.attrs.rotulo ?? "*")),
+  referencia: atomico("referencia", no => String(no.attrs.alvo ?? "").replace(/^#\^?/, "")),
 }
 
 function marcaDOM(nome: string): Pick<MarkSpec, "toDOM" | "parseDOM"> {
@@ -96,7 +116,7 @@ function marcaDOM(nome: string): Pick<MarkSpec, "toDOM" | "parseDOM"> {
   } }, ...(nome === "link" ? [{ tag: "a[href]", getAttrs: (el: HTMLElement) => ({ href: el.getAttribute("href"), titulo: el.title }) }] : [])] }
 }
 
-let nos = esquema.spec.nodes.update("doc", { content: "grupo+" })
+let nos = esquema.spec.nodes.update("doc", { ...esquema.topNodeType.spec, content: "grupo+" })
 for (const [nome, spec] of Object.entries(desenho)) nos = nos.update(nome, { ...nos.get(nome)!, ...spec })
 nos = nos.addToEnd("grupo", {
   content: "bloco+", toDOM: () => ["div", { class: "tome-grupo" }, 0],
@@ -138,7 +158,7 @@ export class DocumentoDaVista {
     doc.forEach(no => blocos.push(this.converter(no, esquemaDoEditor)))
     const grupos: Node[] = []
     for (let i = 0; i < blocos.length; i += 32) grupos.push(esquemaDoEditor.nodes.grupo.create(null, blocos.slice(i, i + 32)))
-    return esquemaDoEditor.topNodeType.create(null, grupos)
+    return esquemaDoEditor.topNodeType.create(doc.attrs, grupos)
   }
 
   private indexarGrupo(grupo: Node) {
@@ -185,7 +205,7 @@ export class DocumentoDaVista {
         if (!plano) {
           const blocos: Node[] = []
           for (const { conteudo } of grupos) conteudo.forEach(no => blocos.push(no))
-          plano = esquema.topNodeType.create(null, blocos)
+          plano = esquema.topNodeType.create(doc.attrs, blocos)
         }
         return plano
       },
