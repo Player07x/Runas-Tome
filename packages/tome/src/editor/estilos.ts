@@ -56,7 +56,9 @@ export function salvarEstilo(tipo: TipoEstilo, valores: unknown): Command {
 export function trocarTema(tema: TemaDocumento): Command {
   return (estado, dispatch) => {
     const config = lerEstilos(estado.doc.attrs.tomeEstilos)
-    dispatch?.(closeHistory(estado.tr).setDocAttribute("tomeEstilos", lerEstilos({ ...config, tema })))
+    // As colunas do documento não são do tema de fontes e cores: ficam como estão, a menos que venham no tema novo.
+    const novo = Object.hasOwn(tema, "colunas") ? tema : { ...tema, colunas: config.tema.colunas }
+    dispatch?.(closeHistory(estado.tr).setDocAttribute("tomeEstilos", lerEstilos({ ...config, tema: novo })))
     return true
   }
 }

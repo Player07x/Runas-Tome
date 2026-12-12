@@ -5,7 +5,13 @@
   --tome-suave: var(--muted, light-dark(#4b5773, #b4bfd6));
   --tome-linha: var(--line, light-dark(#c0c9de, #45516d));
   --tome-linha-forte: var(--line-strong, light-dark(#627396, #8998b7));
-  --tome-foco: var(--cyan, light-dark(#3c4797, #bfc9ff));
+  /* Quem abre o Tome pode dar a cor de destaque própria (o app sozinho usa o amarelo da logo). */
+  --tome-foco: var(--tome-destaque, var(--cyan, light-dark(#3c4797, #bfc9ff)));
+  /* A página é sempre de papel claro, também no tema escuro: o que se vê é o que sai no PDF. */
+  --tome-folha: #fbfaf6;
+  --tome-tinta: #2b2723;
+  --tome-linha-papel: #cbbfa9;
+  --tome-mesa: light-dark(#dde1eb, #0a0c11);
   --tome-elevado: var(--panel-2, light-dark(#e8ecf8, #283047));
   --tome-hover: var(--panel-hover, light-dark(#e2e7f7, #333d58));
   color: var(--tome-texto);
@@ -16,6 +22,7 @@
 }
 .runas-tome[data-tome-anfitriao="sozinho"] { color-scheme: light dark; }
 /* Só a faixa de ferramentas: `pintar.ts` usa `.tome-faixa` nos cabeçalhos e marcadores das páginas. */
+.runas-tome > .tome-faixa { position: sticky; top: 0; z-index: 3; }
 .runas-tome > .tome-faixa,
 .runas-tome .tome-busca {
   min-width: 0;
@@ -96,7 +103,7 @@
 .runas-tome [data-tome-formato="tachado"] { text-decoration: line-through; }
 .runas-tome [data-tome-formato="codigo"] { font-family: var(--font-mono, monospace); }
 .runas-tome .tome-area-editor { display: grid; grid-template-columns: minmax(0, 1fr); }
-.runas-tome .tome-area-editor[data-inspetor="true"] { grid-template-columns: minmax(0, 1fr) minmax(200px, 228px); }
+.runas-tome .tome-area-editor[data-inspetor="true"] { grid-template-columns: minmax(0, 1fr) minmax(220px, 264px); }
 .runas-tome .tome-area-editor > .tome-viewport { grid-area: 1 / 1; }
 .runas-tome .tome-inspetor {
   align-self: start;
@@ -139,7 +146,8 @@
 }
 .runas-tome .tome-viewport {
   box-sizing: border-box;
-  padding: 12px 8px 0;
+  padding: 24px 8px;
+  background: var(--tome-mesa);
   min-width: 0;
   overflow: clip visible;
 }
@@ -148,12 +156,13 @@
 .runas-tome .tome-papel {
   position: absolute;
   content-visibility: auto;
-  background: var(--tome-papel);
-  outline: 1px solid var(--tome-linha);
+  color: var(--tome-tinta);
+  background: var(--tome-folha);
+  box-shadow: 0 2px 12px rgb(0 0 0 / .32);
 }
 .runas-tome .tome-forma, .runas-tome .tome-peca { position: absolute; box-sizing: border-box; }
-.runas-tome .tome-celula { border: 0.5px solid var(--tome-linha); }
-.runas-tome .tome-fio { background: var(--tome-linha); }
+.runas-tome .tome-celula { border: 0.5px solid var(--tome-linha-papel); }
+.runas-tome .tome-fio { background: var(--tome-linha-papel); }
 .runas-tome .tome-superficie {
   position: relative;
   box-sizing: border-box;
@@ -162,7 +171,8 @@
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  caret-color: var(--tome-foco);
+  color: var(--tome-tinta);
+  caret-color: var(--tome-tinta);
 }
 .runas-tome .tome-superficie :is(ul, ol, blockquote, aside, table, tbody, tr, td, th) {
   position: static;
@@ -214,10 +224,172 @@
   background: transparent;
 }
 .runas-tome :is([data-tome-marca="link"], [data-tome-marca="link_cofre"]) { text-decoration: underline; }
-.runas-tome .tome-contexto { padding: 8px; color: var(--muted, #6d655c); }
+
+/* Faixa compacta: uma linha de ícones no Início. No PC (ponteiro fino) os botões têm 32 px; no toque, 44 px. */
+.runas-tome .tome-linha-faixa { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.runas-tome .tome-icones, .runas-tome .tome-estilos-compactos { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.runas-tome .tome-estilos-compactos { gap: 6px; }
+.runas-tome .tome-estilos-compactos label { display: block; }
+.runas-tome .tome-estilos-compactos select { width: 10.5em; }
+.runas-tome .tome-lista-compacta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.runas-tome .tome-separador { inline-size: 1px; block-size: 22px; background: var(--tome-linha); margin-inline: 4px; }
+.runas-tome .tome-icone { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.runas-tome :is(.tome-icones button, .tome-icone-so) { display: inline-grid; place-items: center; padding: 0; border-color: transparent; background: transparent; font-weight: 600; }
+.runas-tome :is(.tome-icones button, .tome-icone-so):not(:disabled):hover { background: var(--tome-hover); }
+.runas-tome .tome-icones button[data-tome-formato="destaque"] { color: #2b2723; background: #f3e3a6; }
+.runas-tome .tome-icones button[data-tome-formato="destaque"][aria-pressed="true"] { outline: 2px solid var(--tome-foco); outline-offset: -2px; }
+.runas-tome .tome-icone-texto { display: inline-flex; align-items: center; gap: 6px; }
+.runas-tome .tome-oculto { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (pointer: fine) {
+  .runas-tome > .tome-faixa :is(button, select, input:not([type="checkbox"])),
+  .runas-tome .tome-busca :is(button, input:not([type="checkbox"])),
+  .runas-tome .tome-inspetor :is(button, select) { min-height: 32px; min-width: 32px; padding: 3px 8px; font-size: 13.5px; }
+  .runas-tome .tome-busca-opcoes label { min-height: 32px; }
+  .runas-tome :is(.tome-icones button, .tome-icone-so) { inline-size: 32px; padding: 0; }
+  .runas-tome .tome-paineis { padding: 6px 10px; }
+  .runas-tome .tome-faixa-topo { padding: 4px 10px; }
+}
+
+/* Barra de status: página, palavras, o que o anfitrião põe (a atualização, no app) e o zoom. */
+.runas-tome .tome-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  color: var(--tome-suave);
+  background: var(--tome-papel);
+  border-top: 1px solid var(--tome-linha);
+  font-variant-numeric: tabular-nums;
+}
+.runas-tome .tome-status-extra { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
+.runas-tome .tome-zoom { display: flex; align-items: center; gap: 2px; }
+.runas-tome .tome-zoom button { min-height: 28px; min-width: 28px; padding: 0 6px; border-color: transparent; background: transparent; color: var(--tome-texto); font-size: 12.5px; }
+@container tome (max-width: 560px) { .runas-tome .tome-status-discreto { display: none; } }
 
 /* Links automáticos: um realce do CSS, para não partir as peças de linha (links-automaticos.ts). */
 .runas-tome ::highlight(tome-link-auto) {
   text-decoration: underline dotted var(--tome-link-auto, #6f79c4);
   text-decoration-thickness: 1.5px;
 }
+
+/* Botões da faixa (Menus.tsx): grande como no Word (ícone em cima e o nome embaixo), pequeno (ícone e nome) e só ícone. */
+.runas-tome .tome-linha-faixa { min-height: 32px; }
+.runas-tome button.tome-grande {
+  display: inline-grid;
+  grid-auto-flow: row;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 64px;
+  min-height: 54px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.15;
+}
+.runas-tome button.tome-grande > .tome-icone:first-child { inline-size: 22px; block-size: 22px; }
+.runas-tome button.tome-grande.tome-abre { grid-template-columns: auto auto; column-gap: 1px; }
+.runas-tome button.tome-grande.tome-abre > .tome-icone:first-child { grid-column: 1 / -1; }
+.runas-tome button.tome-grande.tome-abre > .tome-icone:last-child { inline-size: 12px; block-size: 12px; }
+.runas-tome button:is(.tome-pequeno, .tome-icone-so) { display: inline-flex; align-items: center; gap: 5px; border-color: transparent; background: transparent; }
+.runas-tome button.tome-pequeno { padding-inline: 6px 8px; font-size: 13px; }
+.runas-tome button:is(.tome-pequeno, .tome-icone-so).tome-abre > .tome-icone:last-child { inline-size: 12px; block-size: 12px; }
+.runas-tome button.tome-icone-so.tome-abre { inline-size: auto; padding-inline: 4px; }
+.runas-tome button:is(.tome-grande, .tome-pequeno, .tome-icone-so)[aria-expanded="true"] { background: var(--tome-elevado); border-color: var(--tome-linha); }
+.runas-tome .tome-grupo-pequeno { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.runas-tome .tome-campo-faixa { display: grid; gap: 2px; font-size: 12.5px; color: var(--tome-suave); }
+.runas-tome .tome-campo-faixa select { width: 11em; color: var(--tome-texto); }
+.runas-tome .tome-linha-faixa > .tome-separador { block-size: 40px; }
+.runas-tome .tome-icone:is(span) { display: inline-block; }
+
+/* Menus e painéis que abrem embaixo do botão. */
+.runas-tome .tome-suspenso {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  max-width: min(440px, calc(100% - 8px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 6px;
+  color: var(--tome-texto);
+  background: var(--tome-papel);
+  border: 1px solid var(--tome-linha-forte);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+  font-size: 13.5px;
+}
+.runas-tome .tome-menu { display: grid; min-width: 230px; }
+.runas-tome .tome-menu [role^="menuitem"] {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 10px;
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+}
+.runas-tome .tome-menu [role^="menuitem"][aria-checked="true"] { color: var(--tome-foco); }
+.runas-tome .tome-item-texto { display: grid; }
+.runas-tome .tome-item-detalhe { font-size: 12px; color: var(--tome-suave); }
+.runas-tome .tome-menu-separador { block-size: 1px; margin: 4px 6px; background: var(--tome-linha); }
+.runas-tome .tome-dialogo { padding: 12px; min-width: 260px; }
+.runas-tome .tome-formulario { display: grid; gap: 10px; min-width: 0; margin: 0; }
+.runas-tome .tome-formulario label { display: grid; gap: 4px; }
+.runas-tome .tome-formulario-duplo { grid-template-columns: repeat(2, minmax(160px, 1fr)); width: min(400px, 100%); }
+.runas-tome .tome-formulario-duplo .tome-largo { grid-column: 1 / -1; }
+.runas-tome .tome-formulario-linha { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.runas-tome .tome-formulario-titulo { font-weight: 650; padding-top: 10px; border-top: 1px solid var(--tome-linha); }
+.runas-tome .tome-formulario label.tome-caixa-marcar { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.runas-tome .tome-caixa-marcar input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--tome-foco); }
+.runas-tome button.tome-principal { color: var(--on, #fff); background: var(--tome-foco); border-color: var(--tome-foco); font-weight: 600; }
+.runas-tome button.tome-principal:not(:disabled):hover { background: color-mix(in srgb, var(--tome-foco) 85%, var(--tome-texto)); }
+.runas-tome .tome-nota-painel { margin: 0; font-size: 12.5px; color: var(--tome-suave); }
+.runas-tome .tome-nota-painel:empty { display: none; }
+.runas-tome .tome-painel-colunas { display: grid; gap: 12px; width: 280px; max-width: 100%; }
+.runas-tome .tome-ladrilhos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.runas-tome button.tome-ladrilho { display: grid; justify-items: center; gap: 4px; padding: 8px 4px; font-size: 12.5px; }
+.runas-tome button.tome-ladrilho .tome-icone { inline-size: 30px; block-size: 30px; stroke-width: 1.4; }
+.runas-tome .tome-painel-tabela { display: grid; gap: 8px; }
+.runas-tome .tome-grade-tabela { display: grid; grid-template-columns: repeat(10, 20px); gap: 3px; }
+.runas-tome .tome-grade-tabela button {
+  inline-size: 20px; block-size: 20px; min-width: 0; min-height: 0; padding: 0;
+  border: 1px solid var(--tome-linha-forte); border-radius: 3px; background: transparent;
+}
+.runas-tome .tome-grade-tabela button[data-dentro="true"] { background: color-mix(in srgb, var(--tome-foco) 35%, transparent); border-color: var(--tome-foco); }
+.runas-tome .tome-grade-tabela button[aria-disabled="true"] { opacity: 0.45; }
+.runas-tome .tome-inspetor-secao { padding-top: 10px; border-top: 1px solid var(--tome-linha); }
+
+/* A barra sobre o texto selecionado (BarraSelecao.tsx). */
+.runas-tome .tome-barra-selecao {
+  position: fixed;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--tome-papel);
+  border: 1px solid var(--tome-linha-forte);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+.runas-tome .tome-barra-selecao button { display: inline-grid; place-items: center; inline-size: 34px; min-width: 34px; min-height: 34px; padding: 0; border-color: transparent; background: transparent; font-weight: 600; }
+.runas-tome .tome-barra-selecao button[data-tome-formato="destaque"] { color: #2b2723; background: #f3e3a6; }
+.runas-tome .tome-barra-selecao .tome-separador { block-size: 22px; margin-inline: 2px; }
+@media (pointer: fine) {
+  .runas-tome > .tome-faixa button.tome-grande { min-height: 52px; padding: 3px 7px; font-size: 12.5px; }
+  .runas-tome .tome-suspenso :is(button, select, input:not([type="checkbox"])) { min-height: 32px; padding: 3px 8px; font-size: 13.5px; }
+  .runas-tome .tome-menu [role^="menuitem"] { min-height: 34px; }
+}
+/* As abas têm a mesma altura: trocar de aba não empurra a página. */
+.runas-tome .tome-paineis > [role="tabpanel"]:not([hidden]) { display: flex; align-items: center; min-height: 54px; }
+.runas-tome .tome-paineis > [role="tabpanel"] > * { flex: 1 1 auto; }

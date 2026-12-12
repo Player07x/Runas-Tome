@@ -14,6 +14,17 @@ const ponte: PonteTome = {
   estado: sujo => ipcRenderer.send(IPC.estado, sujo),
   fechar: () => ipcRenderer.send(IPC.fechar),
   aoPedirSalvarEFechar: fn => { ipcRenderer.on(IPC.salvarEFechar, () => fn()) },
+  atualizacao: {
+    estado: () => ipcRenderer.invoke(IPC.atualizacao),
+    procurar: () => ipcRenderer.invoke(IPC.procurarAtualizacao),
+    instalar: () => ipcRenderer.invoke(IPC.instalarAtualizacao),
+    automatica: ligada => ipcRenderer.invoke(IPC.atualizacaoAutomatica, ligada),
+    aoMudar: fn => {
+      const ouvir = (_: unknown, estado: Parameters<typeof fn>[0]) => fn(estado)
+      ipcRenderer.on(IPC.mudouAtualizacao, ouvir)
+      return () => { ipcRenderer.removeListener(IPC.mudouAtualizacao, ouvir) }
+    },
+  },
 }
 
 contextBridge.exposeInMainWorld("tome", ponte)

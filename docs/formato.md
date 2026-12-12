@@ -33,6 +33,14 @@ com fontes locais e cores. Parágrafos e trechos guardam apenas o identificador 
 sendo títulos do Markdown. Os estilos decorativos e o tema são reaplicados ao reabrir o par ou o capítulo do `.tom`.
 A regra dos parágrafos gêmeos também vale para os identificadores de estilo.
 
+### Colunas e quebras
+
+As colunas do documento ficam no tema (`tomeEstilos.tema.colunas`: `{ n, vao, fio }`, com `n` de 1 a 6, `vao` em mm e
+`fio` para a linha entre as colunas). Um parágrafo ou título do topo do texto com o atributo `secao` (o mesmo objeto)
+abre ali uma seção contínua com essas colunas, que vai até o próximo bloco com `secao`, como a quebra de seção
+contínua do Word. Assim uma página pode ter partes com colunas diferentes. O atributo `quebraAntes` (`pagina`,
+`coluna` ou `direita`) põe a quebra antes do parágrafo. Os dois ficam só no auxiliar: o `.md` não muda.
+
 ### Tabelas e células mescladas
 
 A tabela do `.md` é a do Markdown, com a primeira linha como cabeçalho e o alinhamento de cada coluna na linha

@@ -25,7 +25,21 @@ export const roteiro = (escrever: boolean) => `(async () => {
   r.editor = !!superficie
   if (!superficie) return r
   r.titulo = document.title
-  r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.textContent.trim())
+  r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.firstChild.textContent.trim())
+  r.logo = !!document.querySelector(".app-logo")
+  r.inspetor = !!document.querySelector(".tome-inspetor:not([hidden])")
+  r.status = (await esperar(() => /Página \\d+ de \\d+/.test(document.querySelector(".tome-status")?.textContent ?? "") && document.querySelector(".tome-status").textContent)) ?? null
+  // A página em que cada capítulo começa, contada sem abrir o capítulo.
+  r.paginas = (await esperar(() => document.querySelectorAll("[data-capitulo] .app-pagina").length === 2 && [...document.querySelectorAll("[data-capitulo] .app-pagina")].map(p => p.textContent))) ?? null
+  r.colunas = [...document.querySelectorAll(".runas-tome [role=tabpanel] button")].some(b => b.textContent.includes("Colunas"))
+  // Selecionar texto mostra a barra de formatação sobre a seleção.
+  {
+    const t = await esperar(() => { const w = document.createTreeWalker(superficie, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("viagem")) return n; return null })
+    superficie.focus()
+    document.getSelection().setBaseAndExtent(t, t.data.indexOf("viagem"), t, t.data.indexOf("viagem") + 6)
+    r.barraSelecao = !!(await esperar(() => { const b = document.querySelector(".tome-barra-selecao"); return b && b.style.visibility !== "hidden" && b.querySelectorAll("button").length >= 6 }, 5000))
+    document.getSelection().collapse(t, 0)
+  }
   r.realceSuportado = !!(globalThis.CSS && CSS.highlights)
   r.realces = await esperar(() => CSS.highlights?.get("tome-link-auto")?.size) ?? 0
   // Alt+Enter no meio de "Forja de Brokk" abre o outro capítulo.
@@ -36,8 +50,15 @@ export const roteiro = (escrever: boolean) => `(async () => {
   r.dica = document.querySelector(".tome-dica-link")?.textContent ?? null
   superficie.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", altKey: true, bubbles: true, cancelable: true }))
   r.abriu = (await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja") && document.querySelector("[data-capitulo][aria-current=true]").textContent.trim())) ?? null
-  // Ctrl + clique em "Nove Mundos" volta ao primeiro capítulo.
-  const volta = await esperar(() => { const w = document.createTreeWalker(document.querySelector(".runas-tome .tome-superficie"), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Mundos")) return n; return null })
+  // Com zoom de 125% (Ctrl+= duas vezes), o Ctrl + clique em "Nove Mundos" volta ao primeiro capítulo.
+  for (let i = 0; i < 2; i++) document.querySelector(".runas-tome .tome-superficie").dispatchEvent(new KeyboardEvent("keydown", { key: "=", code: "Equal", ctrlKey: true, bubbles: true, cancelable: true }))
+  r.zoom = (await esperar(() => document.querySelector(".tome-zoom")?.textContent.includes("125%") && document.querySelector(".runas-tome .tome-palco").style.zoom)) ?? null
+  await new Promise(r => setTimeout(r, 300))
+  const acharMundos = () => esperar(() => { const w = document.createTreeWalker(document.querySelector(".runas-tome .tome-superficie"), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Mundos")) return n; return null })
+  // Com o zoom, o texto pode sair da janela (pequena no CI): rola até ele antes de medir.
+  ;(await acharMundos())?.parentElement.scrollIntoView({ block: "center" })
+  await new Promise(r => setTimeout(r, 400))
+  const volta = await acharMundos()
   if (volta) {
     const faixa = document.createRange()
     faixa.setStart(volta, volta.data.indexOf("Mundos") + 1)
@@ -55,6 +76,8 @@ export const roteiro = (escrever: boolean) => `(async () => {
     sup.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", altKey: true, bubbles: true, cancelable: true }))
     await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja"))
   }
+  document.querySelector(".runas-tome .tome-superficie")?.dispatchEvent(new KeyboardEvent("keydown", { key: "0", code: "Digit0", ctrlKey: true, bubbles: true, cancelable: true }))
+  r.zoomVoltou = !!(await esperar(() => document.querySelector(".tome-zoom")?.textContent.includes("100%")))
   if (!${escrever}) return r
   const nova = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
   const primeiro = await esperar(() => { const w = document.createTreeWalker(nova, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Quem")) return n; return null })
@@ -81,6 +104,7 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
 
 export function passou(r: ResultadoSmoke): boolean {
   const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
+    r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true &&
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true
   if (!r.escrever) return base

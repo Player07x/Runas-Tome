@@ -6,19 +6,21 @@ import type { EstadoFormatacao } from "./formatacao"
 
 type Edicao = { config: EstilosDocumento; executar: (comando: Command, focar?: boolean) => void }
 
-export function AplicarEstilos({ config, formato, executar }: Edicao & { formato: EstadoFormatacao | null }) {
+export function AplicarEstilos({ config, formato, executar, compacto }: Edicao & { formato: EstadoFormatacao | null; compacto?: boolean }) {
   const paragrafos = catalogoEstilos(config, "paragrafo"), caracteres = catalogoEstilos(config, "caractere")
   const p = formato?.estiloParagrafo
   const c = formato?.estiloCaractere
-  return <fieldset className="tome-acoes tome-campos">
-    <legend>Estilos</legend>
-    <label>Estilo de parágrafo
+  // Na faixa compacta os rótulos continuam para o leitor de tela, só fora da vista.
+  const Rotulo = ({ children }: { children: string }) => compacto ? <span className="tome-oculto">{children}</span> : <>{children}</>
+  return <fieldset className={compacto ? "tome-acoes tome-estilos-compactos" : "tome-acoes tome-campos"}>
+    <legend className={compacto ? "tome-oculto" : undefined}>Estilos</legend>
+    <label title={compacto ? "Estilo de parágrafo" : undefined}><Rotulo>Estilo de parágrafo</Rotulo>
       <select value={paragrafos.some(e => e.id === p) ? p : "normal"} disabled={!formato || formato.paragrafo.alinhamento === undefined}
         onChange={e => executar(aplicarEstiloParagrafo(e.currentTarget.value))}>
         {paragrafos.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
       </select>
     </label>
-    <label>Estilo de caractere
+    <label title={compacto ? "Estilo de caractere" : undefined}><Rotulo>Estilo de caractere</Rotulo>
       <select value={caracteres.some(e => e.id === c) ? c : ""} disabled={!formato?.permiteMarcas}
         onChange={e => executar(aplicarEstiloCaractere(e.currentTarget.value || null))}>
         <option value="">Sem estilo</option>
@@ -73,9 +75,7 @@ export function EditarEstilos({ config, executar }: Edicao) {
     setMensagem("Estilo salvo no documento.")
   }
 
-  return <details className="tome-configuracao">
-    <summary>Editar estilos</summary>
-    <form className="tome-acoes tome-campos" onSubmit={salvar}>
+  return <form className="tome-formulario tome-formulario-duplo" onSubmit={salvar} aria-label="Editar estilos">
       <label>Tipo de estilo
         <select value={tipo} onChange={e => {
           const t = e.currentTarget.value === "caractere" ? "caractere" : "paragrafo"
@@ -98,19 +98,16 @@ export function EditarEstilos({ config, executar }: Edicao) {
       <label>Inclinação do estilo<select value={italico} onChange={e => setItalico(e.currentTarget.value)}>
         <option value="">Padrão</option><option value="true">Itálico</option><option value="false">Regular</option>
       </select></label>
-      <button type="submit">Salvar estilo</button>
-      <span role="status" aria-atomic="true">{erro || mensagem}</span>
-    </form>
-  </details>
+      <div className="tome-acoes tome-largo"><button type="submit" className="tome-principal">Salvar estilo</button>
+        <span role="status" aria-atomic="true" className="tome-nota-painel">{erro || mensagem}</span></div>
+  </form>
 }
 
 export function EditarTema({ config, executar }: Edicao) {
   const [tema, setTema] = useState<TemaDocumento>(config.tema)
   const [mensagem, setMensagem] = useState("")
   useEffect(() => { setTema(config.tema) }, [config.tema])
-  return <details className="tome-configuracao">
-    <summary>Tema do documento</summary>
-    <form className="tome-acoes tome-campos" onSubmit={e => {
+  return <form className="tome-formulario tome-formulario-duplo" aria-label="Tema do documento" onSubmit={e => {
       e.preventDefault()
       executar(trocarTema(tema))
       setMensagem("Tema aplicado ao documento.")
@@ -125,9 +122,10 @@ export function EditarTema({ config, executar }: Edicao) {
         onChange={e => { const texto = e.currentTarget.value; setTema(t => ({ ...t, texto })) }} /></label>
       <label>Cor do papel<input value={tema.papel ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#F5F1E8"
         onChange={e => { const papel = e.currentTarget.value; setTema(t => ({ ...t, papel })) }} /></label>
-      <button type="submit">Aplicar tema</button>
-      <button type="button" onClick={() => { executar(trocarTema({})); setMensagem("Tema padrão aplicado.") }}>Tema padrão</button>
-      <span role="status" aria-atomic="true">{mensagem}</span>
-    </form>
-  </details>
+      <div className="tome-acoes tome-largo">
+        <button type="submit" className="tome-principal">Aplicar tema</button>
+        <button type="button" onClick={() => { executar(trocarTema({})); setMensagem("Tema padrão aplicado.") }}>Tema padrão</button>
+        <span role="status" aria-atomic="true" className="tome-nota-painel">{mensagem}</span>
+      </div>
+  </form>
 }

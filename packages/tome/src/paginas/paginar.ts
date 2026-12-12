@@ -1,7 +1,7 @@
 import { encherColuna, inicioDe, type Cursor, type Interrupcao } from "./colunas"
 import { CompositorDeTexto } from "./compor-texto"
 import { hifenizadorPt, type Hifenizador } from "./hifenizar"
-import type { Medidor } from "./medir"
+import { mm, type Medidor } from "./medir"
 import type { Bloco, Faixas, Livro, ModeloPagina, Numeracao, Secao } from "./modelo"
 import type { BandaPosta, ColunaPosta, FaixaPosta, Pagina, Retangulo } from "./resultado"
 import { CompositorDeTabelas } from "./tabelas"
@@ -31,6 +31,8 @@ export type Composicao = {
   reaproveitadas: number
 }
 type Memoria = { plano: Plano; brutas: PaginaBruta[]; titulo: string; capitulos: string[] }
+
+const ENTRE_SECOES = mm(3)
 
 function preparar(livro: Livro): Plano {
   if (livro.secoes.length === 1) {
@@ -195,7 +197,9 @@ export class Paginador {
         cursor = inicioDe(posterior.de)
         if (posterior.secao.comeca !== "continua" || outro.largura !== modelo.largura ||
           outro.altura !== modelo.altura || y >= outro.altura - outro.margens.baixo) return fechar({ secao: s, cursor })
-        y = Math.max(y, outro.margens.cima)
+        // Uma seção que emenda na mesma página (outras colunas) fica separada da de cima por um respiro.
+        y = Math.max(bandas.length ? y + ENTRE_SECOES : y, outro.margens.cima)
+        if (y >= outro.altura - outro.margens.baixo) return fechar({ secao: s, cursor })
         continue
       }
       if (bandas.length && y >= limite) return fechar({ secao: s, cursor })

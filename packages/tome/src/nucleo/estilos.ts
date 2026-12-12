@@ -11,7 +11,10 @@ export type EstiloNomeado = {
   italico?: boolean
 }
 
-export type TemaDocumento = { corpo?: FonteTema; titulos?: FonteTema; texto?: string; papel?: string }
+/** As colunas de uma seção: `n` de 1 a 6, `vao` (mm) entre elas e `fio`, a linha entre as colunas. */
+export type Colunas = { n: number; vao?: number; fio?: boolean }
+export const MAX_COLUNAS = 6
+export type TemaDocumento = { corpo?: FonteTema; titulos?: FonteTema; texto?: string; papel?: string; colunas?: Colunas }
 export type EstilosDocumento = { paragrafo: EstiloNomeado[]; caractere: EstiloNomeado[]; tema: TemaDocumento }
 export type TipoEstilo = "paragrafo" | "caractere"
 
@@ -36,6 +39,17 @@ export function fonteDoTema(v: unknown): FonteTema | undefined {
 export function corDoTema(v: unknown): string | undefined {
   if (typeof v === "string" && /^#[\da-f]{6}$/i.test(v)) return v.toLowerCase()
 }
+
+export function lerColunas(v: unknown): Colunas | undefined {
+  const a = objeto(v), n = a.n
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_COLUNAS) return
+  const c: Colunas = { n }
+  if (typeof a.vao === "number" && a.vao >= 0 && a.vao <= 50) c.vao = Math.round(a.vao * 10) / 10
+  if (typeof a.fio === "boolean") c.fio = a.fio
+  return c
+}
+
+export const mesmasColunas = (a: Colunas, b: Colunas) => a.n === b.n && a.vao === b.vao && a.fio === b.fio
 
 export function lerEstilo(v: unknown): EstiloNomeado | undefined {
   const a = objeto(v)
@@ -68,6 +82,8 @@ export function lerEstilos(v: unknown): EstilosDocumento {
   if (titulos) tema.titulos = titulos
   if (texto) tema.texto = texto
   if (papel) tema.papel = papel
+  const colunas = lerColunas(t.colunas)
+  if (colunas) tema.colunas = colunas
   return { paragrafo: lerCatalogo(a.paragrafo), caractere: lerCatalogo(a.caractere), tema }
 }
 

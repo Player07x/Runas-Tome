@@ -13,6 +13,9 @@ import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model"
 const ATTRS_BLOCO_AUX = {
   estilo: { default: null }, alinhamento: { default: null }, quebraAntes: { default: null },
   recuo: { default: null }, entrelinha: { default: null }, espacoAntes: { default: null }, espacoDepois: { default: null },
+  /** Começa aqui uma seção contínua com outras colunas (`Colunas`), como a quebra de seção contínua do Word. Só vale
+   * nos blocos do topo do documento. */
+  secao: { default: null },
 }
 const AUX_BLOCO = Object.keys(ATTRS_BLOCO_AUX)
 

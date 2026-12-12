@@ -29,6 +29,8 @@ type Opcoes = {
   aoEditar?: () => void
   /** Plugins de quem abre o editor; vêm antes dos do motor, para tratar o clique e as teclas primeiro. */
   extras?: Plugin[]
+  /** A página no meio da tela (contada de 1) e o total, quando um dos dois muda. */
+  aoMudarPagina?: (pagina: number, total: number) => void
 }
 type Leiaute = {
   doc: Node
@@ -303,8 +305,11 @@ class Janela {
   private alturaDaVista: number
   private larguraDoPalco?: number
   private alturaDoLivro?: number
+  /** O zoom do palco: as posições do leiaute ficam em px da página, as da tela multiplicadas por ela. */
+  escala = 1
+  private paginaAvisada = ""
 
-  constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>, private sincronizarLeiaute: () => void) {
+  constructor(private view: EditorView, private fundo: HTMLElement, private palco: HTMLElement, private origemDe: (no: Node) => Node | undefined, private gruposDOM: WeakMap<Node, HTMLElement>, private sincronizarLeiaute: () => void, private aoMudarPagina?: (pagina: number, total: number) => void) {
     this.janela = view.dom.ownerDocument.defaultView!
     this.canalRepaginacao.port1.onmessage = () => {
       if (!this.repaginacaoAgendada) return
@@ -339,6 +344,7 @@ class Janela {
         this.alturaDaVista = this.janela.innerHeight
         this.visiveis()
         this.atualizarFundos(chave.getState(this.view.state)!.geometria)
+        this.avisarPagina()
       } finally { this.frame = 0 }
     })
   }
@@ -521,12 +527,29 @@ class Janela {
     this.fundosGeo = g
   }
 
+  /** Agenda o redesenho (depois de mudar o zoom, por exemplo). */
+  redesenhar() { this.agendar() }
+
+  private avisarPagina() {
+    if (!this.aoMudarPagina) return
+    const l = chave.getState(this.view.state)!
+    const folhas = l.geometria.folhas
+    if (!folhas.length) return
+    const meio = (this.alturaDaVista / 2 - this.topoDaVista) / this.escala
+    const i = folhas.findIndex(f => meio < f.base)
+    const pagina = i < 0 ? folhas.length : i + 1
+    const chaveAviso = pagina + "/" + folhas.length
+    if (chaveAviso === this.paginaAvisada) return
+    this.paginaAvisada = chaveAviso
+    this.aoMudarPagina(pagina, folhas.length)
+  }
+
   private visiveis() {
     if (!this.pendentes.size) return
     const l = chave.getState(this.view.state)!
     if (l.doc !== this.view.state.doc) return
     // Ler innerHeight depois de mudar as posições força o Chrome a calcular o layout no meio da transação.
-    const inicio = -this.topoDaVista - 96, fim = -this.topoDaVista + this.alturaDaVista + 96
+    const inicio = (-this.topoDaVista - 96) / this.escala, fim = (-this.topoDaVista + this.alturaDaVista + 96) / this.escala
     for (const folha of l.geometria.folhas) {
       if (folha.topo > fim) break
       if (folha.base < inicio) continue
@@ -571,8 +594,11 @@ export class EditorPaginado {
   private fecharResize: () => void
   private posicaoVertical: number | null = null
   private gesto: { x: number; y: number; t: number } | null = null
+  private escala = 1
+  private espaco: number
 
   constructor(private palco: HTMLElement, editor: HTMLElement, fundo: HTMLElement, doc: Node, largura: number, opcoes: Opcoes = {}) {
+    this.espaco = largura
     this.modelo = modeloEditavel(largura)
     this.medidor = medidorCanvas()
     this.paginador = new Paginador(this.medidor)
@@ -582,11 +608,11 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
-      const livro = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+      const livro = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
       let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
       for (let i = 0; i < 3 && this.conversor.atualizarPaginas(composto); i++) {
-        const refeito = { secoes: [this.conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos)] }
+        const refeito = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
         composto = this.paginador.recompor(refeito, composto)
       }
       const geo = geometria(composto, anterior?.geometria)
@@ -657,7 +683,8 @@ export class EditorPaginado {
         },
       },
       view: v => {
-        this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM, this.sincronizarLeiaute)
+        this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM, this.sincronizarLeiaute, opcoes.aoMudarPagina)
+        this.janela.escala = this.escala
         v.dom.ownerDocument.defaultView!.addEventListener("scroll", this.janela.observarRolagem, { capture: true, passive: true })
         return { update: () => this.janela?.atualizar(), destroy: () => {
           v.dom.ownerDocument.defaultView!.removeEventListener("scroll", this.janela!.observarRolagem, true)
@@ -728,7 +755,8 @@ export class EditorPaginado {
 
   private redimensionar(espaco: number) {
     if (!espaco) return
-    const m = modeloEditavel(espaco)
+    this.espaco = espaco
+    const m = modeloEditavel(Math.floor(espaco / this.escala))
     if (m.largura === this.modelo.largura && m.colunas === this.modelo.colunas) return
     this.modelo = m
     this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
@@ -744,6 +772,23 @@ export class EditorPaginado {
       this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
     }
     this.frame = wp.requestAnimationFrame(terminar)
+  }
+
+  /**
+   * Zoom da página (1 = 100%). O palco muda pelo `zoom` do CSS, e as contas de clique e de visibilidade dividem por
+   * ela. Numa tela estreita, o leiaute que cabe é recalculado para a largura vista através do zoom.
+   */
+  definirEscala(escala: number) {
+    if (!(escala > 0) || escala === this.escala) return
+    this.escala = escala
+    this.palco.style.zoom = escala === 1 ? "" : String(escala)
+    if (this.janela) this.janela.escala = escala
+    const m = modeloEditavel(Math.floor(this.espaco / escala))
+    if (m.largura !== this.modelo.largura || m.colunas !== this.modelo.colunas) {
+      this.modelo = m
+      this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
+    }
+    this.janela?.redesenhar()
   }
 
   documentoAtual(): Node { return this.documento.projetar(this.view.state.doc).doc }
@@ -762,10 +807,10 @@ export class EditorPaginado {
     this.sincronizarLeiaute()
     const l = chave.getState(view.state)!
     const r = view.dom.getBoundingClientRect()
-    const y = e.clientY - r.top
+    const y = (e.clientY - r.top) / this.escala
     const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
     if (!folha) return false
-    const x = e.clientX - r.left, naFolha = y - folha.topo
+    const x = (e.clientX - r.left) / this.escala, naFolha = y - folha.topo
     // O sumário é texto gerado, sem cursor: o clique nele seleciona o bloco inteiro (para apagar ou copiar).
     for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
       if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue

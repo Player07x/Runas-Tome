@@ -1,4 +1,5 @@
-/* As cores do Órbita, as mesmas do Codex: o editor do Tome lê --bg, --panel, --text, --muted e --line. */
+/* As cores do Órbita, as mesmas do Codex, com o amarelo da logo como destaque (no tema claro, um ouro escuro que passa
+   no contraste da WCAG). O editor do Tome lê --bg, --panel, --text, --muted, --line e --tome-destaque. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f0f2fa, #11131a);
@@ -10,8 +11,11 @@
   --muted: light-dark(#53617c, #b0b8cd);
   --line: light-dark(#cbd3e6, #303747);
   --line-strong: light-dark(#68799a, #69799c);
-  --cyan: light-dark(#454e9c, #bec6ff);
-  --on: light-dark(#ffffff, #1a2040);
+  --acc: light-dark(#7a5800, #f2b632);
+  --acc-fundo: light-dark(#f6ecd0, #2a2412);
+  --on: light-dark(#ffffff, #1d1604);
+  --tome-destaque: var(--acc);
+  --tome-link-auto: #8a6a12;
   --red: light-dark(#a54433, #ffa48e);
   --font-sans: "Geist", system-ui, sans-serif;
 }
@@ -26,18 +30,34 @@ button {
 }
 button:hover:not(:disabled) { background: var(--panel-hover); }
 button:disabled { opacity: .55; cursor: default; }
-:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
 .app-suave { color: var(--muted); }
 .app-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
-.app-principal { background: var(--cyan); color: var(--on); border-color: var(--cyan); }
-.app-principal:hover:not(:disabled) { background: var(--cyan); filter: brightness(1.08); }
+.app-principal { background: var(--acc); color: var(--on); border-color: var(--acc); }
+.app-principal:hover:not(:disabled) { background: var(--acc); filter: brightness(1.08); }
 .app-discreto { border-color: transparent; background: transparent; color: var(--muted); }
 .app-aviso { color: var(--red); margin: 8px 0; }
 .app-aviso:empty { display: none; }
 
-.app-inicio { max-width: 720px; margin: 0 auto; padding: 56px 24px; display: grid; gap: 18px; align-content: start; }
-.app-inicio h1 { font: 600 40px/1.1 "EB Garamond", Georgia, serif; }
+.app-inicio { min-height: 100%; display: flex; flex-wrap: wrap; gap: 40px 48px; align-items: center; align-content: center; justify-content: center; padding: 48px 24px 64px; position: relative; }
+.app-inicio-livros { flex: 0 1 460px; display: grid; gap: 20px; min-width: 0; }
+.app-marca { display: flex; align-items: center; gap: 18px; }
+.app-logo-grande { width: 92px; height: 92px; flex: none; color: var(--acc); }
+.app-inicio h1 { font: 600 42px/1.05 "EB Garamond", Georgia, serif; }
+.app-marca p { margin: 6px 0 0; }
+.app-rodape { position: absolute; left: 16px; bottom: 10px; font-size: 12.5px; }
+.app-atualizacoes { flex: 0 1 380px; display: grid; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; min-width: 0; }
+.app-atualizacoes h2 { font-size: 16px; }
+.app-opcao { display: flex; gap: 10px; align-items: flex-start; }
+.app-opcao input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--acc); flex: none; }
+.app-opcao > span { display: grid; gap: 2px; }
+.app-opcao .app-suave { font-size: 13px; }
+.app-andamento { display: grid; gap: 6px; background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.app-andamento:empty { display: none; }
+.app-andamento progress { width: 100%; height: 6px; accent-color: var(--acc); }
+.app-atualizacoes a { color: var(--acc); align-self: center; }
+.app-nota { font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 10px; margin: 0; }
 .app-inicio .app-acoes button { min-height: 44px; padding-inline: 18px; }
 .app-recentes { display: grid; gap: 8px; }
 .app-recentes h2 { font-size: 17px; }
@@ -48,18 +68,27 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-recentes li > button:first-child span + span { font-size: 13px; }
 
 .app-livro { height: 100%; display: grid; grid-template-rows: auto auto 1fr; }
-.app-topo { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--deep); border-bottom: 1px solid var(--line); }
-.app-topo h1 { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-topo { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 14px; background: var(--deep); border-bottom: 1px solid var(--line); }
+.app-logo { width: 26px; height: 26px; flex: none; color: var(--acc); }
+.app-topo h1 { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.app-topo h1 .app-suave { font-weight: 400; }
+.app-acoes-topo { margin-inline-start: 8px; gap: 4px; }
+.app-acoes-topo button { min-height: 30px; padding: 2px 10px; font-size: 13px; border-color: transparent; background: transparent; }
+.app-acoes-topo button:hover:not(:disabled) { background: var(--panel-2); }
+.app-salvo { margin-inline-start: auto; font-size: 12.5px; color: light-dark(#2f6b45, #8fd0a8); }
+.app-salvo::before { content: "● "; }
+.app-nao-salvo { color: var(--muted); }
 .app-livro > .app-aviso { padding: 0 14px; }
 .app-corpo { min-height: 0; display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); }
 .app-estrutura { min-height: 0; overflow: auto; padding: 12px 10px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
 .app-estrutura h2 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-inline: 6px; }
 .app-estrutura ol, .app-estrutura ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.app-estrutura li > button { width: 100%; text-align: start; border-color: transparent; background: transparent; overflow-wrap: anywhere; }
-.app-estrutura button[aria-current="true"] { background: color-mix(in srgb, var(--cyan) 18%, transparent); font-weight: 600; }
+.app-estrutura li > button { width: 100%; text-align: start; border-color: transparent; background: transparent; overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 8px; }
+.app-estrutura button[aria-current="true"] { background: var(--acc-fundo); color: light-dark(#5c4200, #ffd166); font-weight: 600; }
+.app-pagina { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.app-aviso-versao { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 0 10px; border: 1px solid var(--acc); border-radius: 13px; background: var(--acc-fundo); color: light-dark(#5c4200, #ffd166); font-size: 12.5px; }
+.app-ponto { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
 .app-estrutura .app-titulo { font-size: 13px; color: var(--muted); min-height: 28px; padding-block: 2px; }
-.app-ferramentas { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-.app-ferramentas button { font-size: 13px; padding-inline: 9px; }
 .app-editor { min-height: 0; overflow: auto; }
 .app-editor > .runas-tome { min-height: 100%; }
 
@@ -75,3 +104,13 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
   .app-estrutura { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* Ações do capítulo aberto: "Novo capítulo" com nome; as outras só com ícone (o nome vai na dica e no leitor de tela). */
+.app-ferramentas { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.app-ferramentas button { min-height: 34px; border-color: transparent; background: transparent; }
+.app-ferramentas button:hover:not(:disabled) { background: var(--panel-2); }
+.app-novo-capitulo { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; padding-inline: 8px 10px; font-size: 13px; }
+.app-so-icone { display: inline-grid; place-items: center; inline-size: 34px; min-width: 34px; padding: 0; }
+.app-ferramentas .tome-icone { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.app-ferramentas { flex-wrap: wrap; }
+.app-novo-capitulo { flex: 1 1 100%; white-space: nowrap; margin-inline-end: 0; }

@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest"
+import { EditorState, TextSelection, type Command } from "prosemirror-state"
+import { abrirPar } from "../nucleo/par"
+import { DocumentoDaVista } from "./documento"
+import { estadoFormatacao, limparFormatacao } from "./formatacao"
+import { inserirQuebraDe } from "./quebras"
+
+function aplicar(estado: EditorState, comando: Command) {
+  let atualizado = estado
+  expect(comando(estado, tr => { atualizado = estado.apply(tr) })).toBe(true)
+  return atualizado
+}
+const abrir = (md: string) => {
+  const d = new DocumentoDaVista()
+  return { d, estado: EditorState.create({ doc: d.abrir(abrirPar(md).doc) }) }
+}
+
+describe("quebras e limpar formatação", () => {
+  it("no meio do parágrafo, divide e a parte de baixo começa na página seguinte", () => {
+    let { d, estado } = abrir("Primeira parte. Segunda parte.\n")
+    const meio = 1 + 1 + "Primeira parte. ".length
+    estado = estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, meio)))
+    estado = aplicar(estado, inserirQuebraDe("pagina"))
+    const doc = d.projetar(estado.doc).doc
+    expect(doc.childCount).toBe(2)
+    expect(doc.child(0).textContent).toBe("Primeira parte. ")
+    expect(doc.child(1).textContent).toBe("Segunda parte.")
+    expect(doc.child(1).attrs).toMatchObject({ quebraAntes: "pagina", id: null })
+    expect(estadoFormatacao(estado).quebra).toBe("pagina")
+    estado = aplicar(estado, inserirQuebraDe(null))
+    expect(d.projetar(estado.doc).doc.child(1).attrs.quebraAntes).toBeNull()
+  })
+
+  it("no começo do parágrafo, põe a quebra antes dele; numa lista não cabe", () => {
+    let { d, estado } = abrir("Um.\n\nDois.\n\n- item\n")
+    const pontos: number[] = []
+    estado.doc.descendants((no, p) => { if (no.isTextblock) pontos.push(p + 1) })
+    estado = estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, pontos[1])))
+    estado = aplicar(estado, inserirQuebraDe("coluna"))
+    expect(d.projetar(estado.doc).doc.child(1).attrs.quebraAntes).toBe("coluna")
+    const naLista = estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, pontos[2])))
+    expect(estadoFormatacao(naLista).quebra).toBeUndefined()
+    expect(inserirQuebraDe("pagina")(naLista)).toBe(false)
+  })
+
+  it("limpar formatação tira as marcas da seleção", () => {
+    let { estado } = abrir("Texto **forte** e *leve*.\n")
+    estado = estado.apply(estado.tr.setSelection(TextSelection.create(estado.doc, 2, estado.doc.content.size - 2)))
+    estado = aplicar(estado, limparFormatacao)
+    let marcas = 0
+    estado.doc.descendants(no => { if (no.isText) marcas += no.marks.length })
+    expect(marcas).toBe(0)
+  })
+})

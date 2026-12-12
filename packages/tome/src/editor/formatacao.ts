@@ -5,6 +5,9 @@ import { listaDoCursor } from "./listas"
 import { estadoNota, type EstadoNota } from "./notas"
 import { estadoReferencia, type EstadoReferencia } from "./referencias"
 import { estadoTabela, type EstadoTabela } from "./tabelas"
+import { estadoColunas, type EstadoColunas } from "./colunas"
+import { mesmasColunas } from "../nucleo/estilos"
+import { estadoQuebra, type TipoQuebra } from "./quebras"
 
 export const MARCAS = [
   { nome: "negrito", rotulo: "Negrito", atalho: "Mod-b" },
@@ -25,6 +28,18 @@ const ALINHAMENTOS = ["esquerda", "centro", "direita", "justificado"]
 
 export function alternarMarca(nome: NomeMarca): Command {
   return (estado, dispatch) => toggleMark(estado.schema.marks[nome])(estado, dispatch)
+}
+
+/** Tira da seleção as marcas da faixa e os estilos de caractere (o texto fica com o estilo do parágrafo). */
+export const limparFormatacao: Command = (estado, dispatch) => {
+  const { from, to, empty } = estado.selection
+  if (empty) return false
+  const tr = estado.tr
+  for (const { nome } of MARCAS) tr.removeMark(from, to, estado.schema.marks[nome])
+  tr.removeMark(from, to, estado.schema.marks.estilo_nome)
+  if (!tr.docChanged) return false
+  dispatch?.(tr)
+  return true
 }
 
 export function blocosSelecionados(estado: EditorState, visitar: (no: Node, pos: number) => void) {
@@ -81,6 +96,9 @@ export type EstadoFormatacao = {
   tabela?: EstadoTabela
   nota: EstadoNota
   referencia: EstadoReferencia
+  colunas: EstadoColunas
+  /** A quebra antes do parágrafo do cursor; `undefined` quando ali não cabe quebra. */
+  quebra: TipoQuebra | null | undefined
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
@@ -122,6 +140,8 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     tabela: estadoTabela(estado),
     nota: estadoNota(estado),
     referencia: estadoReferencia(estado),
+    colunas: estadoColunas(estado),
+    quebra: estadoQuebra(estado),
   }
 }
 
@@ -135,5 +155,7 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.tabela?.alinhamento === b.tabela?.alinhamento && a.nota.podeInserir === b.nota.podeInserir &&
     a.nota.podeAlternar === b.nota.podeAlternar && a.nota.naNota === b.nota.naNota &&
     a.referencia.mostrar === b.referencia.mostrar && a.referencia.podeAncorar === b.referencia.podeAncorar &&
-    a.referencia.podeInserir === b.referencia.podeInserir
+    a.referencia.podeInserir === b.referencia.podeInserir && a.quebra === b.quebra &&
+    mesmasColunas(a.colunas.colunas, b.colunas.colunas) && a.colunas.temSelecao === b.colunas.temSelecao &&
+    a.colunas.podeMarcar === b.colunas.podeMarcar
 }
