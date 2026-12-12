@@ -1,0 +1,28 @@
+import { abrirPar } from "../nucleo/par"
+import { ConversorDocumento } from "../paginas/documento"
+import { medidorCanvas, type Medidor } from "../paginas/medir"
+import { Paginador } from "../paginas/paginar"
+import { DocumentoDaVista } from "./documento"
+import { modeloEditavel } from "./vista"
+
+let medidor: Medidor | null = null
+
+/**
+ * Quantas páginas um capítulo ocupa no tamanho de página do livro, sem abrir o editor: o app sozinho usa isso para
+ * mostrar a página em que cada capítulo começa. Mede com as fontes já carregadas; imagens sem dimensão conhecida
+ * contam como o editor as conta antes de carregar.
+ */
+export function contarPaginas(md: string, aux?: string | null): number {
+  medidor ??= medidorCanvas()
+  const documento = new DocumentoDaVista()
+  const doc = documento.abrir(abrirPar(md, aux).doc)
+  const indice = documento.projetar(doc)
+  const conversor = new ConversorDocumento(medidor)
+  const secao = conversor.secaoDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(Number.MAX_SAFE_INTEGER) }, doc.attrs.tomeEstilos)
+  return Math.max(1, new Paginador(medidor).compor({ secoes: [secao] }).paginas.length)
+}
+
+/** Contagem de palavras como a do Word: sequências sem espaço, nos blocos de texto do documento. */
+export function contarPalavras(texto: string): number {
+  return texto.match(/[\p{L}\p{N}](?:[\p{L}\p{N}'’\-.]|,(?=\p{N}))*/gu)?.length ?? 0
+}

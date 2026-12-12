@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import app from "../package.json"
 import pacote from "../../../packages/tome/package.json"
 import { pedidoPermitido } from "../src/main/rede"
+import { iconeSvg } from "../src/compartilhado/logo"
 
 describe("configuração do app", () => {
   it("tem a mesma versão do pacote do Tome", () => {
@@ -30,5 +31,9 @@ describe("configuração do app", () => {
     expect(pedidoPermitido("http://localhost:9999/", "http://localhost:5173")).toBe(false)
     expect(pedidoPermitido("file:///app/index.html", undefined)).toBe(true)
     expect(pedidoPermitido("devtools://devtools", undefined)).toBe(true)
+  })
+
+  it("o ícone do sistema é o desenho da logo (build/icon.svg gerado de src/compartilhado/logo.ts)", () => {
+    expect(readFileSync(join(__dirname, "../build/icon.svg"), "utf8")).toBe(iconeSvg())
   })
 })

@@ -1,3 +1,5 @@
+import type { EstadoAtualizacao } from "./atualizacoes"
+
 /** Canais entre a janela e o processo principal. A janela nunca escolhe um caminho: quem escolhe é o diálogo. */
 export const IPC = {
   versao: "tome:versao",
@@ -13,6 +15,12 @@ export const IPC = {
   fechar: "tome:fechar",
   /** Do processo principal para a janela: o usuário pediu para salvar antes de fechar. */
   salvarEFechar: "tome:salvar-e-fechar",
+  atualizacao: "tome:atualizacao",
+  procurarAtualizacao: "tome:procurar-atualizacao",
+  instalarAtualizacao: "tome:instalar-atualizacao",
+  atualizacaoAutomatica: "tome:atualizacao-automatica",
+  /** Do processo principal para todas as janelas: o estado da atualização mudou. */
+  mudouAtualizacao: "tome:mudou-atualizacao",
 } as const
 
 export type Aberto = { caminho: string; nome: string; bytes: Uint8Array }
@@ -33,4 +41,12 @@ export type PonteTome = {
   estado(sujo: boolean): void
   fechar(): void
   aoPedirSalvarEFechar(fn: () => void): void
+  atualizacao: {
+    estado(): Promise<EstadoAtualizacao>
+    procurar(): Promise<EstadoAtualizacao>
+    /** Baixa, confere e instala a versão que a última consulta achou; o app reinicia (ou fecha, no Windows). */
+    instalar(): Promise<void>
+    automatica(ligada: boolean): Promise<void>
+    aoMudar(fn: (estado: EstadoAtualizacao) => void): () => void
+  }
 }

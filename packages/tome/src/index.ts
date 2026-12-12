@@ -4,6 +4,7 @@
  */
 export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type TomeAppProps } from "./editor/TomeApp"
 export type { LinksAutomaticos } from "./editor/links-automaticos"
+export { contarPaginas, contarPalavras } from "./editor/contar"
 export { VERSAO } from "./versao"
 
 // O núcleo do documento (fase 2): o par .md + auxiliar, o arquivo .tom e a fusão para a sincronização.

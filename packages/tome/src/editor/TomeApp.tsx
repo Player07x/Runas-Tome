@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react"
+import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react"
 import { TextSelection, type Command, type EditorState } from "prosemirror-state"
 import { lerEstilos } from "../nucleo/estilos"
 import { gravarCapitulo } from "../nucleo/cofre"
@@ -10,6 +10,8 @@ import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
 import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista"
+import { contarPalavras } from "./contar"
+import { Icone } from "./icones"
 
 export type Anfitriao = "codex" | "sozinho"
 
@@ -41,6 +43,15 @@ export type TomeAppProps = {
   idDeOutro?: (id: string) => boolean
   /** Imagens locais em URLs Blob ou data, com suas dimensões quando conhecidas. */
   resolverImagem?: (src: string) => RecursoImagem | undefined
+  /**
+   * Numeração do livro na barra de status: quantas páginas vêm antes deste documento e quantas o livro tem. Sem elas,
+   * a barra conta só as páginas do documento aberto.
+   */
+  paginas?: { antes: number; livro: number }
+  /** O documento passou a ter outro número de páginas (o anfitrião soma as do livro). */
+  aoContarPaginas?: (total: number) => void
+  /** O que o anfitrião põe na barra de status, entre a contagem e o zoom (por exemplo, o aviso de atualização). */
+  status?: ReactNode
 }
 
 /**
@@ -59,8 +70,16 @@ export type ControleTome = {
 }
 
 const NOME: Record<Anfitriao, string> = { codex: "Runas-Codex", sozinho: "app Runas-Tome" }
+const ZOOM = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const
+const CHAVE_ZOOM = "runas-tome:zoom"
+function zoomGuardado(): number {
+  try {
+    const v = Number(globalThis.localStorage?.getItem(CHAVE_ZOOM))
+    return (ZOOM as readonly number[]).includes(v) ? v : 1
+  } catch { return 1 }
+}
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, paginas, aoContarPaginas, status }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -74,7 +93,16 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [palavraInteira, setPalavraInteira] = useState(false)
   const [troca, setTroca] = useState("")
   const [substituidas, setSubstituidas] = useState<number | null>(null)
-  const [inspetor, setInspetor] = useState(false)
+  // O inspetor começa aberto onde cabe ao lado das páginas, como na maquete do PC.
+  const [inspetor, setInspetor] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1180)
+  const [pagina, setPagina] = useState({ atual: 1, total: 1 })
+  const [palavras, setPalavras] = useState(0)
+  const [escala, setEscala] = useState(zoomGuardado)
+  const escalaAtual = useRef(escala)
+  escalaAtual.current = escala
+  const contar = useRef(aoContarPaginas)
+  contar.current = aoContarPaginas
+  const totalAvisado = useRef(0)
   const inspetorId = useId()
   const [formato, setFormato] = useState<EstadoFormatacao | null>(null)
   const formatoAtual = useRef<EstadoFormatacao | null>(null)
@@ -105,6 +133,16 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   if ((md !== aberto.current.md || aux !== aberto.current.aux) && !ehIndo) aberto.current = { md, aux, versao: aberto.current.versao + 1 }
   const versao = aberto.current.versao
 
+  const contagem = useRef<ReturnType<typeof setTimeout>>(undefined)
+  function contarAgora() {
+    const view = editor.current?.view
+    if (view) setPalavras(contarPalavras(view.state.doc.textBetween(0, view.state.doc.content.size, " ", " ")))
+  }
+  function agendarContagem() {
+    clearTimeout(contagem.current)
+    contagem.current = setTimeout(contarAgora, 400)
+  }
+
   function abrirBusca(substituir = false) {
     setPainelBusca(substituir ? "substituir" : "localizar")
     busca.current?.focus()
@@ -134,6 +172,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       aoEditar: () => {
         setSujo(true)
         if (busca.current) { setResultado(null); setSubstituidas(null) }
+        agendarContagem()
+      },
+      aoMudarPagina: (atual, total) => {
+        if (totalAvisado.current !== total) { totalAvisado.current = total; contar.current?.(total) }
+        setPagina(p => p.atual === atual && p.total === total ? p : { atual, total })
       },
       extras: [pluginLinksAutomaticos({
         nomes: () => links.current?.nomes ?? [],
@@ -142,11 +185,26 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       })],
     })
     editor.current = vista
+    vista.definirEscala(escalaAtual.current)
     atualizarFormato(vista.view.state)
     setSujo(false)
     setResultado(null)
-    return () => { vista.fechar(); editor.current = null }
+    contarAgora()
+    return () => { clearTimeout(contagem.current); vista.fechar(); editor.current = null }
   }, [versao])
+
+  useEffect(() => {
+    editor.current?.definirEscala(escala)
+    try { globalThis.localStorage?.setItem(CHAVE_ZOOM, String(escala)) } catch { /* fica só nesta sessão */ }
+  }, [escala])
+
+  function mudarZoom(passo: -1 | 0 | 1) {
+    setEscala(atual => {
+      if (passo === 0) return 1
+      const i = ZOOM.indexOf(atual as typeof ZOOM[number])
+      return ZOOM[Math.max(0, Math.min(ZOOM.length - 1, (i < 0 ? ZOOM.indexOf(1) : i) + passo))]
+    })
+  }
 
   useEffect(() => {
     const view = editor.current?.view
@@ -272,9 +330,14 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   }
 
   return (
-    <section className="runas-tome" data-tome-anfitriao={anfitriao} aria-label="Editor do Tome" lang="pt-BR" onKeyDownCapture={e => {
+    <section className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === "Escape" && painelBusca) { e.preventDefault(); fecharBusca(); return }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "0"].includes(e.key)) {
+        e.preventDefault()
+        mudarZoom(e.key === "0" ? 0 : e.key === "-" ? -1 : 1)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && aoSalvar) {
         e.preventDefault()
         void salvar()
@@ -326,7 +389,18 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           </div>
         </div>
       </div>
-      <footer className="tome-contexto">{NOME[anfitriao]} · Tome {VERSAO}</footer>
+      <footer className="tome-status" aria-label="Barra de status">
+        <span>Página {(paginas?.antes ?? 0) + pagina.atual} de {paginas ? Math.max(paginas.livro, paginas.antes + pagina.total) : pagina.total}</span>
+        <span>{palavras.toLocaleString("pt-BR")} {palavras === 1 ? "palavra" : "palavras"}</span>
+        <span className="tome-status-discreto">Português (Brasil)</span>
+        <span className="tome-status-discreto" title={NOME[anfitriao]}>Tome {VERSAO}</span>
+        <span className="tome-status-extra">{status}</span>
+        <div className="tome-zoom" role="group" aria-label="Zoom">
+          <button type="button" aria-label="Diminuir zoom" title="Diminuir zoom (Ctrl+-)" disabled={escala <= ZOOM[0]} onClick={() => mudarZoom(-1)}><Icone nome="menos" /></button>
+          <button type="button" aria-label={"Zoom de " + Math.round(escala * 100) + "%: voltar a 100%"} title="Voltar a 100% (Ctrl+0)" onClick={() => mudarZoom(0)}>{Math.round(escala * 100)}%</button>
+          <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom (Ctrl++)" disabled={escala >= ZOOM[ZOOM.length - 1]} onClick={() => mudarZoom(1)}><Icone nome="mais" /></button>
+        </div>
+      </footer>
     </section>
   )
 }

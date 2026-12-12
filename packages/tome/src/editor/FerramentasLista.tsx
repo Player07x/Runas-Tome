@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react"
 import type { Command } from "prosemirror-state"
 import type { EstadoFormatacao } from "./formatacao"
+import { Icone } from "./icones"
 import { alternarTarefa, aplicarLista, configurarMarcador, configurarNumeracao, diminuirRecuoLista, MARCADORES_LISTA, recuarLista } from "./listas"
 
-type Props = { formato: EstadoFormatacao | null; executar: (comando: Command, focar?: boolean) => void }
+type Props = { formato: EstadoFormatacao | null; executar: (comando: Command, focar?: boolean) => void; compacto?: boolean }
 const TIPOS = [
   { tipo: "marcadores", rotulo: "Marcadores" },
   { tipo: "numerada", rotulo: "Numeração" },
@@ -11,7 +12,7 @@ const TIPOS = [
 ] as const
 const SIMBOLOS = ["Ponto cheio", "Círculo", "Quadrado", "Traço"]
 
-export function FerramentasLista({ formato, executar }: Props) {
+export function FerramentasLista({ formato, executar, compacto }: Props) {
   const lista = formato?.lista
   const presente = lista ? lista.tarefa !== null ? "tarefas" : lista.numerada ? "numerada" : "marcadores" : null
   const [inicio, setInicio] = useState("1")
@@ -24,14 +25,18 @@ export function FerramentasLista({ formato, executar }: Props) {
     ev.preventDefault()
     executar(configurarNumeracao(Number(inicio), separador))
   }
-  return <div className="tome-ferramentas-lista">
-    <fieldset className="tome-acoes">
-      <legend>Listas</legend>
+  const nomeLista = (rotulo: string) => rotulo === "Numeração" ? "Lista numerada" : rotulo === "Tarefas" ? "Lista de tarefas" : "Lista com marcadores"
+  return <div className={compacto ? "tome-ferramentas-lista tome-lista-compacta" : "tome-ferramentas-lista"}>
+    <fieldset className={compacto ? "tome-acoes tome-icones" : "tome-acoes"}>
+      <legend className={compacto ? "tome-oculto" : undefined}>Listas</legend>
       {TIPOS.map(({ tipo, rotulo }) => <button key={tipo} type="button" aria-pressed={presente === tipo}
-        onMouseDown={e => { if (e.button === 0) e.preventDefault() }} onClick={() => executar(aplicarLista(tipo))}>{rotulo}</button>)}
+        aria-label={compacto ? nomeLista(rotulo) : undefined} title={compacto ? nomeLista(rotulo) : undefined}
+        onMouseDown={e => { if (e.button === 0) e.preventDefault() }} onClick={() => executar(aplicarLista(tipo))}>{compacto ? <Icone nome={tipo} /> : rotulo}</button>)}
       {lista && <>
-        <button type="button" onClick={() => executar(recuarLista)}>Recuar item</button>
-        <button type="button" onClick={() => executar(diminuirRecuoLista)}>Diminuir recuo</button>
+        <button type="button" aria-label={compacto ? "Recuar item" : undefined} title={compacto ? "Recuar item (Tab)" : undefined}
+          onClick={() => executar(recuarLista)}>{compacto ? <Icone nome="recuar" /> : "Recuar item"}</button>
+        <button type="button" aria-label={compacto ? "Diminuir recuo" : undefined} title={compacto ? "Diminuir recuo (Shift+Tab)" : undefined}
+          onClick={() => executar(diminuirRecuoLista)}>{compacto ? <Icone nome="desrecuar" /> : "Diminuir recuo"}</button>
       </>}
       {lista && lista.tarefa !== null && <button type="button" aria-pressed={lista.tarefa}
         onClick={() => executar(alternarTarefa)}>Tarefa concluída</button>}

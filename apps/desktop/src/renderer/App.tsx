@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { escreverTom, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { contarPaginas, escreverTom, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
+import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
+import { Logo } from "./Logo"
 import { chaveDoDestino, destinosDoLivro, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
@@ -23,7 +26,10 @@ export function App() {
   const [recentes, setRecentes] = useState<Recente[]>([])
   const [carregando, setCarregando] = useState(true)
   const [renomear, setRenomear] = useState<{ nome: string; erro: string } | null>(null)
-  const [versao, setVersao] = useState("")
+  const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null)
+  const [paginasAbertas, setPaginasAbertas] = useState<{ id: string; total: number } | null>(null)
+  const contagens = useRef(new WeakMap<CapituloTom, number>()).current
+  const [contados, setContados] = useState(0)
   const controle = useRef<ControleTome>(null)
   const destino = useRef<string | null>(null)
   const salvarComo = useRef(false)
@@ -55,10 +61,17 @@ export function App() {
   const atualizarRecentes = useCallback(() => { void ponte.recentes().then(setRecentes) }, [])
 
   useEffect(() => {
-    void ponte.versao().then(setVersao)
+    void ponte.atualizacao.estado().then(setAtualizacao)
     void ponte.inicial().then(a => { if (a) carregar(a) }, e => setAviso(String(e?.message ?? e))).finally(() => setCarregando(false))
     atualizarRecentes()
   }, [carregar, atualizarRecentes])
+  useEffect(() => ponte.atualizacao.aoMudar(setAtualizacao), [])
+
+  async function atualizar() {
+    if (!atualizacao?.disponivel) return
+    if (!window.confirm(`Baixar e instalar o Runas-Tome ${atualizacao.disponivel.versao}? O app reinicia no fim.`)) return
+    try { await ponte.atualizacao.instalar() } catch (erro) { setAviso(mensagemDe(erro)) }
+  }
 
   /** Leva o texto do editor para o livro em memória, sem gravar no disco. */
   function guardarCapitulo(): Livro | null {
@@ -119,7 +132,7 @@ export function App() {
       const a = recente ? await ponte.abrirRecente(recente, livre) : await ponte.abrir(livre)
       if (a) carregar(a)
     } catch (erro) {
-      setAviso(erro instanceof Error ? erro.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(erro))
+      setAviso(mensagemDe(erro))
     }
   }
 
@@ -175,6 +188,29 @@ export function App() {
     },
   }), [destinos, atual, editorSujo, livro])
   const imagens = useMemo(() => livro ? resolverImagens(livro.tom.imagens) : null, [livro?.tom.imagens])
+
+  // Páginas de cada capítulo, para a página em que cada um começa: os fechados contam aos poucos, com a tela parada;
+  // o aberto conta pelo editor, ao vivo.
+  useEffect(() => {
+    const faltam = capitulos.filter((c, i) => i !== atual && !contagens.has(c))
+    if (!faltam.length) return
+    const id = requestIdleCallback(() => {
+      const c = faltam[0]
+      try { contagens.set(c, contarPaginas(c.md, c.aux)) } catch { contagens.set(c, 1) }
+      setContados(n => n + 1)
+    }, { timeout: 500 })
+    return () => cancelIdleCallback(id)
+  }, [capitulos, atual, contados])
+  const paginasDe = (c: CapituloTom, i: number) => i === atual && paginasAbertas?.id === c.id ? paginasAbertas.total : contagens.get(c)
+  const inicios: (number | undefined)[] = []
+  let soma = 1, conhecidas = true
+  capitulos.forEach((c, i) => {
+    inicios.push(conhecidas ? soma : undefined)
+    const n = paginasDe(c, i)
+    if (n === undefined) conhecidas = false
+    else soma += n
+  })
+  const totalDoLivro = conhecidas ? soma - 1 : undefined
   useEffect(() => () => imagens?.liberar(), [imagens])
 
   if (carregando) return <main className="app-inicio" aria-busy="true"><p>Abrindo…</p></main>
@@ -182,26 +218,34 @@ export function App() {
   if (!livro) {
     return (
       <main className="app-inicio">
-        <h1>Runas-Tome</h1>
-        <p className="app-suave">Livros direto nas páginas, sem internet. Um livro é um arquivo <code>.tom</code>.</p>
-        <div className="app-acoes">
-          <button type="button" className="app-principal" onClick={novo}>Novo livro</button>
-          <button type="button" onClick={() => void abrir()}>Abrir livro…</button>
-        </div>
-        {aviso && <p className="app-aviso" role="alert">{aviso}</p>}
-        <section aria-labelledby="recentes-titulo" className="app-recentes">
-          <h2 id="recentes-titulo">Abertos por último</h2>
-          {recentes.length ? <ul>
-            {recentes.map(r => <li key={r.caminho}>
-              <button type="button" disabled={!r.existe} onClick={() => void abrir(r.caminho)}>
-                <span>{r.nome}</span><span className="app-suave">{r.existe ? r.caminho : "Arquivo não encontrado"}</span>
-              </button>
-              <button type="button" className="app-discreto" onClick={() => void ponte.esquecerRecente(r.caminho).then(atualizarRecentes)}
-                aria-label={`Tirar “${r.nome}” da lista`}>Tirar da lista</button>
-            </li>)}
-          </ul> : <p className="app-suave">Nenhum livro ainda.</p>}
+        <section className="app-inicio-livros">
+          <div className="app-marca">
+            <Logo className="app-logo-grande" />
+            <div>
+              <h1>Runas-Tome</h1>
+              <p className="app-suave">Livros escritos direto nas páginas, sem internet. Um livro é um arquivo <code>.tom</code>.</p>
+            </div>
+          </div>
+          <div className="app-acoes">
+            <button type="button" className="app-principal" onClick={novo}>Novo livro</button>
+            <button type="button" onClick={() => void abrir()}>Abrir livro…</button>
+          </div>
+          {aviso && <p className="app-aviso" role="alert">{aviso}</p>}
+          <section aria-labelledby="recentes-titulo" className="app-recentes">
+            <h2 id="recentes-titulo">Abertos por último</h2>
+            {recentes.length ? <ul>
+              {recentes.map(r => <li key={r.caminho}>
+                <button type="button" disabled={!r.existe} onClick={() => void abrir(r.caminho)}>
+                  <span>{r.nome}</span><span className="app-suave">{r.existe ? r.caminho : "Arquivo não encontrado"}</span>
+                </button>
+                <button type="button" className="app-discreto" onClick={() => void ponte.esquecerRecente(r.caminho).then(atualizarRecentes)}
+                  aria-label={`Tirar “${r.nome}” da lista`}>Tirar da lista</button>
+              </li>)}
+            </ul> : <p className="app-suave">Nenhum livro ainda.</p>}
+          </section>
         </section>
-        <footer className="app-suave">Runas-Tome {versao}</footer>
+        {atualizacao && <Atualizacoes estado={atualizacao} atualizar={() => void atualizar()} />}
+        <footer className="app-rodape app-suave">Runas-Tome {atualizacao?.versao}</footer>
       </main>
     )
   }
@@ -210,12 +254,14 @@ export function App() {
   return (
     <div className="app-livro">
       <header className="app-topo">
-        <h1>{livro.nome}{sujo && <span className="app-suave"> · não salvo</span>}</h1>
-        <div className="app-acoes">
-          <button type="button" onClick={novo} title="Ctrl+N">Novo livro</button>
-          <button type="button" onClick={() => void abrir()} title="Ctrl+O">Abrir…</button>
-          <button type="button" onClick={() => void salvar(true)} title="Ctrl+Shift+S">Salvar como…</button>
+        <Logo className="app-logo" pequena />
+        <h1>{livro.nome}<span className="app-suave"> · {cap.nome}</span></h1>
+        <div className="app-acoes app-acoes-topo">
+          <button type="button" onClick={novo} title="Novo livro (Ctrl+N)">Novo livro</button>
+          <button type="button" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
+          <button type="button" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
         </div>
+        <span className={sujo ? "app-salvo app-nao-salvo" : "app-salvo"}>{sujo ? "Não salvo" : "Salvo"}</span>
       </header>
       {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
       <div className="app-corpo">
@@ -223,7 +269,9 @@ export function App() {
           <h2>Capítulos</h2>
           <ol>
             {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>{c.nome}</button>
+              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
+                <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
+              </button>
               {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
                 {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 10}px` }}>
                   <button type="button" className="app-titulo" onClick={() => irParaCapitulo(i, t.texto)}>{t.texto}</button>
@@ -245,7 +293,10 @@ export function App() {
         </nav>
         <main className="app-editor">
           <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
-            alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} />
+            alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver}
+            paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
+            aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}
+            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />
         </main>
       </div>
       <dialog ref={dialogo} className="app-dialogo" aria-labelledby="renomear-titulo" onClose={() => setRenomear(null)}>
@@ -262,4 +313,8 @@ export function App() {
       </dialog>
     </div>
   )
+}
+
+function mensagemDe(erro: unknown): string {
+  return erro instanceof Error ? erro.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(erro)
 }

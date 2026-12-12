@@ -3,9 +3,9 @@
 Editor de documentos e livros direto nas páginas, como o Word, gratuito, offline e integrado ao
 [Runas-Codex](https://github.com/Player07x/Runas-Codex): links automáticos, wiki e fichas de RPG dentro do livro.
 
-**Estado:** versão 0.5. O editor nas páginas já abre os capítulos dentro do Runas-Codex, e o app Runas-Tome sozinho
-abre e salva livros `.tom` no Linux e no Windows (instaladores em cada Release). Exportar, o celular e o resto do
-editor vêm nas próximas fases.
+**Estado:** versão 0.6. O editor nas páginas já abre os capítulos dentro do Runas-Codex, e o app Runas-Tome sozinho
+abre e salva livros `.tom` no Linux e no Windows (instaladores em cada Release), com a logo nova e atualização pelo
+próprio app. Exportar, o celular e o resto do editor vêm nas próximas fases.
 
 ## Como vai funcionar
 

@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron"
 import { IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
+import { alvoDeste, Atualizador } from "./atualizacoes"
 import { comExtensao, gravarComSeguranca, lerLivro, livroDaLinhaDeComando, nomeDoLivro } from "./arquivos"
 import { attachContextMenu, configureSpellchecker, installDictionary, spellcheckPassed, spellcheckReport } from "./ortografia"
 import { Recentes } from "./recentes"
@@ -22,6 +23,17 @@ const janelas = new Map<number, Janela>()
 const recentes = new Recentes(app.getPath("userData"))
 const rede = new BloqueioDeRede()
 const FILTRO = [{ name: "Livro do Runas-Tome", extensions: ["tom"] }]
+// No smoke o app não procura atualização: o teste não vai à internet.
+const atualizador = new Atualizador({
+  versao: app.getVersion(),
+  alvo: smoke ? null : alvoDeste(app.isPackaged),
+  perfil: app.getPath("userData"),
+  downloads: app.getPath("downloads"),
+  avisar: estado => { for (const j of janelas.values()) if (!j.janela.isDestroyed()) j.janela.webContents.send(IPC.mudouAtualizacao, estado) },
+  livrosSujos: () => [...janelas.values()].some(j => j.sujo),
+  sair: () => app.quit(),
+  reiniciar: executavel => { app.relaunch({ execPath: executavel }); app.exit(0) },
+})
 
 function janelaDe(evento: IpcMainInvokeEvent | Electron.IpcMainEvent): Janela {
   const j = janelas.get(evento.sender.id)
@@ -106,6 +118,10 @@ function registrarIpc() {
     return { caminho, nome: nomeDoLivro(caminho) }
   })
   handle(IPC.novaJanela, () => { criarJanela(null) })
+  handle(IPC.atualizacao, () => atualizador.atual())
+  handle(IPC.procurarAtualizacao, () => atualizador.procurar())
+  handle(IPC.instalarAtualizacao, () => atualizador.instalar())
+  handle(IPC.atualizacaoAutomatica, (_j, ligada) => atualizador.definirAutomatica(ligada === true))
   ipcMain.on(IPC.estado, (evento, sujo) => { janelaDe(evento).sujo = sujo === true })
   ipcMain.on(IPC.fechar, evento => {
     const j = janelaDe(evento)
@@ -191,6 +207,7 @@ void app.whenReady().then(() => {
   registrarIpc()
   if (smoke) { void rodarSmoke(); return }
   criarJanela(livroDaLinhaDeComando(process.argv))
+  void atualizador.iniciar()
   app.on("activate", () => { if (!janelas.size) criarJanela(null) })
 })
 

@@ -6,19 +6,21 @@ import type { EstadoFormatacao } from "./formatacao"
 
 type Edicao = { config: EstilosDocumento; executar: (comando: Command, focar?: boolean) => void }
 
-export function AplicarEstilos({ config, formato, executar }: Edicao & { formato: EstadoFormatacao | null }) {
+export function AplicarEstilos({ config, formato, executar, compacto }: Edicao & { formato: EstadoFormatacao | null; compacto?: boolean }) {
   const paragrafos = catalogoEstilos(config, "paragrafo"), caracteres = catalogoEstilos(config, "caractere")
   const p = formato?.estiloParagrafo
   const c = formato?.estiloCaractere
-  return <fieldset className="tome-acoes tome-campos">
-    <legend>Estilos</legend>
-    <label>Estilo de parágrafo
+  // Na faixa compacta os rótulos continuam para o leitor de tela, só fora da vista.
+  const Rotulo = ({ children }: { children: string }) => compacto ? <span className="tome-oculto">{children}</span> : <>{children}</>
+  return <fieldset className={compacto ? "tome-acoes tome-estilos-compactos" : "tome-acoes tome-campos"}>
+    <legend className={compacto ? "tome-oculto" : undefined}>Estilos</legend>
+    <label title={compacto ? "Estilo de parágrafo" : undefined}><Rotulo>Estilo de parágrafo</Rotulo>
       <select value={paragrafos.some(e => e.id === p) ? p : "normal"} disabled={!formato || formato.paragrafo.alinhamento === undefined}
         onChange={e => executar(aplicarEstiloParagrafo(e.currentTarget.value))}>
         {paragrafos.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
       </select>
     </label>
-    <label>Estilo de caractere
+    <label title={compacto ? "Estilo de caractere" : undefined}><Rotulo>Estilo de caractere</Rotulo>
       <select value={caracteres.some(e => e.id === c) ? c : ""} disabled={!formato?.permiteMarcas}
         onChange={e => executar(aplicarEstiloCaractere(e.currentTarget.value || null))}>
         <option value="">Sem estilo</option>
