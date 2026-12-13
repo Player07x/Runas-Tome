@@ -78,6 +78,25 @@ export const roteiro = (escrever: boolean) => `(async () => {
   }
   document.querySelector(".runas-tome .tome-superficie")?.dispatchEvent(new KeyboardEvent("keydown", { key: "0", code: "Digit0", ctrlKey: true, bubbles: true, cancelable: true }))
   r.zoomVoltou = !!(await esperar(() => document.querySelector(".tome-zoom")?.textContent.includes("100%")))
+  // O Enter duas vezes no fim do título divide o grupo do editor: o parágrafo de baixo vai para um grupo novo e tem de
+  // continuar no lugar dele (posto), não solto no canto do grupo. Depois o Ctrl+Z desfaz.
+  {
+    const sup = document.querySelector(".runas-tome .tome-superficie")
+    const h1 = await esperar(() => [...sup.querySelectorAll("h1.tome-bloco")].find(h => h.textContent.includes("Forja")))
+    let fim = null
+    if (h1) { const w = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) fim = n }
+    if (fim) {
+      const blocos = sup.querySelectorAll(".tome-bloco").length
+      const tecla = (key, code, ctrlKey = false) => sup.dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey, bubbles: true, cancelable: true }))
+      sup.focus()
+      document.getSelection().collapse(fim, fim.data.length)
+      await new Promise(r => setTimeout(r, 200))
+      for (let i = 0; i < 2; i++) { tecla("Enter", "Enter"); await new Promise(r => setTimeout(r, 300)) }
+      const soltos = () => [...sup.querySelectorAll(".tome-bloco")].filter(b => b.querySelector(".tome-peca") && !b.hasAttribute("data-tome-posto")).length
+      r.blocosSoltos = sup.querySelectorAll(".tome-grupo").length > 1 ? (await esperar(() => soltos() === 0, 2000)) ? 0 : soltos() : "sem divisão"
+      for (let i = 0; i < 3 && sup.querySelectorAll(".tome-bloco").length !== blocos; i++) { tecla("z", "KeyZ", true); await new Promise(r => setTimeout(r, 300)) }
+    } else r.blocosSoltos = "sem título"
+  }
   if (!${escrever}) return r
   const nova = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
   const primeiro = await esperar(() => { const w = document.createTreeWalker(nova, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Quem")) return n; return null })
@@ -104,7 +123,7 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
 
 export function passou(r: ResultadoSmoke): boolean {
   const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
-    r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true &&
+    r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true && r.blocosSoltos === 0 &&
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true
   if (!r.escrever) return base

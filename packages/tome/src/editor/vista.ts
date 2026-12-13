@@ -487,7 +487,12 @@ class Janela {
     }
     let rodape = g.altura
     for (const grupo of l.indice.grupos) {
-      if (!this.vistos.has(grupo.no) || this.gruposPendentes.has(grupo.no) || this.gruposComNotas.has(grupo.no)) {
+      const novo = !this.vistos.has(grupo.no)
+      // Um bloco que passa para outro grupo (o Enter num parágrafo vazio divide o grupo; o Backspace na divisa junta
+      // dois; a divisão dos grupos grandes) ganha um elemento novo do ProseMirror, sem posição, mesmo com a caixa igual.
+      // O `por` só mexe no elemento que ainda não tem a caixa certa.
+      if (novo) for (const original of grupo.originais.keys()) if (g.caixas.get(original)) this.pendentes.add(original)
+      if (novo || this.gruposPendentes.has(grupo.no) || this.gruposComNotas.has(grupo.no)) {
         rodape = this.posicionarGrupo(grupo, l, rodape)
       }
     }
