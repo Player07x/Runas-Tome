@@ -147,6 +147,24 @@ describe("Paginação", () => {
     expect(r.paginas[1].bandas[0].colunas[0].tabela[0].largura).toBe(3)
   })
 
+  it("no equilíbrio, não parte a tabela que cabe inteira numa coluna", () => {
+    const t: BlocoTabela = {
+      chave: {}, tipo: "tabela", linhas: Array.from({ length: 5 }, (_, i) => ({
+        celulas: [{ blocos: [texto(String(i))], colspan: 1, cabecalho: i === 0 }],
+      })), cabecalhos: 1, repetirCabecalho: true, larguraToda: false, preenchimento: 1, antes: 0, depois: 0,
+    }
+    // Duas linhas de texto e uma tabela de 60 px: equilibrada em duas colunas, a tabela iria metade para cada lado.
+    const s = secao([texto(linha(2)), t], { largura: 22, colunas: 2, altura: 200 }, { equilibrar: true })
+    const r = compor(s)
+    const colunas = r.paginas[0].bandas[0].colunas
+    expect(colunas.map(c => c.tabela.map(l => [l.indice, l.repetida]))).toEqual([[], [[0, false], [1, false], [2, false], [3, false], [4, false]]])
+    expect(r.paginas[0].bandas[0].equilibrada).toBe(true)
+    // Sem equilibrar, a primeira coluna enche antes: o texto e a tabela ficam juntos nela.
+    const cheia = compor({ ...s, equilibrar: false }).paginas[0].bandas[0].colunas
+    expect(cheia[0].tabela).toHaveLength(5)
+    expect(cheia[1]?.tabela ?? []).toHaveLength(0)
+  })
+
   it("põe a célula que desce nas linhas de baixo e não separa essas linhas numa quebra", () => {
     // Linha 1: "x" desce até a linha 2, que só tem a célula da segunda coluna. Três letras em "x" a forçam a crescer.
     const t: BlocoTabela = {

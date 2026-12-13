@@ -4,10 +4,10 @@
  * na tabela (`alinhamentos`, que vai para a linha `| :--- |` do `.md`).
  */
 import { Fragment, type Node } from "prosemirror-model"
-import { TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state"
+import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state"
 import { inserirBloco } from "./comandos"
 import {
-  CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow,
+  CellSelection, TableMap, addColumnAfter, cellAround, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow,
   deleteTable, goToNextCell, isInTable, selectedRect, splitCell,
 } from "prosemirror-tables"
 
@@ -76,6 +76,52 @@ export const inserirColunaDireita = naTabela(addColumnAfter, (a, _e, d) => [...a
 export const apagarLinha = naTabela(deleteRow)
 export const apagarColuna = naTabela(deleteColumn, (a, e, d) => [...a.slice(0, e), ...a.slice(d)])
 export const apagarTabela: Command = (estado, dispatch) => deleteTable(estado, dispatch)
+
+/**
+ * Backspace ou Delete com a tabela inteira selecionada (todas as células, ou a tabela como objeto) apaga a tabela,
+ * como no Word. Com só parte das células, as teclas esvaziam as células (o prosemirror-tables faz isso).
+ */
+export const apagarTabelaSelecionada: Command = (estado, dispatch) => {
+  const s = estado.selection
+  if (s instanceof NodeSelection && s.node.type.name === "tabela") {
+    dispatch?.(estado.tr.deleteSelection().scrollIntoView())
+    return true
+  }
+  if (!(s instanceof CellSelection)) return false
+  const t = tabelaDe(estado)
+  if (!t) return false
+  let selecionadas = 0
+  s.forEachCell(() => { selecionadas++ })
+  if (selecionadas < t.mapa.map.filter((v, i, a) => a.indexOf(v) === i).length) return false
+  return deleteTable(estado, dispatch)
+}
+
+/**
+ * A seleção que entra ou sai de uma tabela pega a tabela inteira, como no Word: arrastar de um parágrafo para dentro
+ * de uma célula não deixa a tabela pela metade (o que não se poderia apagar). As pontas vão para o texto mais perto
+ * fora da tabela; sem texto desse lado, ficam onde estavam.
+ */
+export function selecaoSobreTabelas(doc: Node, ancora: number, ponta: number): Selection {
+  const tabelaEm = (pos: number) => {
+    const $p = doc.resolve(pos)
+    for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === "tabela") return { de: $p.before(d), ate: $p.after(d) }
+    return null
+  }
+  const ta = tabelaEm(ancora), tp = tabelaEm(ponta)
+  if (ta && tp && ta.de === tp.de) {
+    const a = cellAround(doc.resolve(ancora)), h = cellAround(doc.resolve(ponta))
+    if (a && h && a.pos !== h.pos) return new CellSelection(a, h)
+    return TextSelection.between(doc.resolve(ancora), doc.resolve(ponta))
+  }
+  const fora = (pos: number, t: { de: number; ate: number } | null, outra: number) => {
+    if (!t) return pos
+    const adiante = outra > pos
+    const achado = adiante ? Selection.findFrom(doc.resolve(t.de), -1, true) : Selection.findFrom(doc.resolve(t.ate), 1, true)
+    return achado ? achado.head : pos
+  }
+  const a = fora(ancora, ta, ponta), p = fora(ponta, tp, ancora)
+  return TextSelection.between(doc.resolve(a), doc.resolve(p))
+}
 export const dividirCelula = naTabela(splitCell)
 
 /** Cria a tabela no lugar do cursor: a primeira linha é o cabeçalho, como no Markdown. */

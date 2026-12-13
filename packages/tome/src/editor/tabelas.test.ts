@@ -5,7 +5,7 @@ import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { DocumentoDaVista } from "./documento"
 import {
-  alinharColuna, apagarColuna, dividirCelula, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
+  alinharColuna, apagarColuna, apagarTabelaSelecionada, dividirCelula, selecaoSobreTabelas, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
   proximaCelula, quebraNaCelula,
 } from "./tabelas"
 
@@ -128,5 +128,35 @@ describe("tabelas editáveis", () => {
     expect(estadoTabela(e)?.podeMesclar).toBe(false)
     e = e.apply(e.tr.setSelection(CellSelection.create(e.doc, c.get("a1a2")!, c.get("b1")!)))
     expect(mesclarCelulas(e)).toBe(true)
+  })
+
+  it("Backspace com a tabela inteira selecionada apaga a tabela; com parte dela, não", () => {
+    const ctx = abrir("Antes.\n\n" + md + "\nDepois.\n")
+    const parte = celulasDe(ctx.estado, "a1", "b2")
+    expect(apagarTabelaSelecionada(parte)).toBe(false)
+    const toda = celulasDe(ctx.estado, "A", "c2")
+    const e = fazer(toda, apagarTabelaSelecionada)
+    let tabelas = 0
+    e.doc.descendants(n => { if (n.type.name === "tabela") tabelas++ })
+    expect(tabelas).toBe(0)
+    expect(e.doc.textContent).toBe("Antes.Depois.")
+  })
+
+  it("a seleção que entra numa tabela pega a tabela inteira, e a de célula em célula seleciona as células", () => {
+    const ctx = abrir("Antes.\n\n" + md + "\nDepois.\n")
+    const doc = ctx.estado.doc, c = celulas(doc)
+    let tabela = { de: 0, ate: 0 }
+    doc.descendants((n, pos) => { if (n.type.name === "tabela") tabela = { de: pos, ate: pos + n.nodeSize } })
+    const s = selecaoSobreTabelas(doc, 3, c.get("b1")! + 2)
+    expect(s.from).toBe(3)
+    expect(s.to).toBeGreaterThan(tabela.ate)
+    const volta = selecaoSobreTabelas(doc, c.get("b1")! + 2, 3)
+    expect([volta.from, volta.to]).toEqual([3, s.to])
+    expect(selecaoSobreTabelas(doc, c.get("a1")! + 2, c.get("c2")! + 2)).toBeInstanceOf(CellSelection)
+    // Apagar a seleção que atravessa a tabela tira a tabela toda.
+    const e = ctx.estado.apply(ctx.estado.tr.setSelection(s).deleteSelection())
+    let tabelas = 0
+    e.doc.descendants(n => { if (n.type.name === "tabela") tabelas++ })
+    expect(tabelas).toBe(0)
   })
 })
