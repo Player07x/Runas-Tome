@@ -162,6 +162,9 @@
 }
 .runas-tome .tome-forma, .runas-tome .tome-peca { position: absolute; box-sizing: border-box; }
 .runas-tome .tome-celula { border: 0.5px solid var(--tome-linha-papel); }
+/* O cabeçalho repetido na continuação de uma tabela partida (só no editor; o PDF sai igual ao original). */
+.runas-tome .tome-peca.tome-repetida { opacity: .55; }
+.runas-tome .tome-celula.tome-repetida { border-style: dashed; }
 .runas-tome .tome-fio { background: var(--tome-linha-papel); }
 .runas-tome .tome-superficie {
   position: relative;
@@ -196,6 +199,7 @@
 .runas-tome .tome-superficie .tome-grupo[data-tome-grupo-extras] { content-visibility: visible; contain: none; }
 .runas-tome .tome-bloco:not([data-tome-posto]) { pointer-events: auto; }
 .runas-tome .tome-bloco { margin: 0; padding: 0; border: 0; font: inherit; }
+.runas-tome .tome-texto { display: block; position: static; }
 .runas-tome .tome-bloco[data-tome-posto] {
   position: absolute;
   inset-inline: 0;

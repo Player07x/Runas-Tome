@@ -36,6 +36,7 @@ describe("colunas por seção", () => {
     const { documento, estado } = abrir()
     expect(estadoColunas(estado).colunas).toEqual(COLUNAS_PADRAO)
     expect(secoes(documento, estado).map(s => s.modelo.colunas)).toEqual([2])
+    expect(secoes(documento, estado).map(s => s.equilibrar)).toEqual([false])
   })
 
   it("muda as colunas do documento inteiro pelo tema e desfaz as seções", () => {
@@ -57,6 +58,8 @@ describe("colunas por seção", () => {
     expect(s.map(x => [x.modelo.colunas, x.blocos.length])).toEqual([[1, 3], [2, 4], [1, 33]])
     expect(s[1].modelo.linhaEntreColunas).toBeNull()
     expect(s.slice(1).every(x => x.comeca === "continua")).toBe(true)
+    // Como no Word: só a seção que termina numa quebra contínua se equilibra; o fim do capítulo não.
+    expect(s.map(x => x.equilibrar)).toEqual([true, true, false])
     // A primeira página tem as três partes: uma coluna, duas e uma de novo.
     const pagina = new Paginador(medidor).compor({ secoes: s }).paginas[0]
     expect(pagina.bandas.map(b => b.colunas.length).slice(0, 3)).toEqual([1, 2, 1])

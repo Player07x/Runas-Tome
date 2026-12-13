@@ -155,7 +155,7 @@ export class ConversorDocumento {
     const modelo = opcoes.modelo ?? modeloManual
     return {
       chave: opcoes.chave ?? this.chaveDaSecao, comeca: "continua",
-      semCabecalhoNaPrimeira: true, equilibrar: true, ...opcoes,
+      semCabecalhoNaPrimeira: true, equilibrar: false, ...opcoes,
       modelo: this.modeloDoTema(modelo), blocos: this.blocosDosGrupos(grupos),
     }
   }
@@ -185,8 +185,11 @@ export class ConversorDocumento {
       }
       partes.at(-1)!.blocos.push(bloco)
     }
-    return partes.map((p, i) => i === 0 ? { ...base, modelo: modelo(p.colunas), blocos: p.blocos } : {
-      ...base, chave: this.chavesSecoes[i - 1] ??= {}, comeca: "continua", semCabecalhoNaPrimeira: false,
+    // Como no Word: as colunas só se equilibram quando uma quebra de seção contínua termina a seção. No fim do
+    // capítulo, a primeira coluna enche antes e a segunda recebe o que sobra.
+    const equilibrar = (i: number) => i < partes.length - 1
+    return partes.map((p, i) => i === 0 ? { ...base, equilibrar: equilibrar(i), modelo: modelo(p.colunas), blocos: p.blocos } : {
+      ...base, chave: this.chavesSecoes[i - 1] ??= {}, comeca: "continua", semCabecalhoNaPrimeira: false, equilibrar: equilibrar(i),
       numeracao: base.numeracao ? { formato: base.numeracao.formato } : null, modelo: modelo(p.colunas), blocos: p.blocos,
     })
   }

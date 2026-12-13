@@ -294,13 +294,14 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
     }
     for (const t of coluna.tabela) for (const celula of t.celulas) {
       if (!t.bloco.semBordas || celula.celula.fundo) {
-        const forma = retangulo(doc, celula, t.bloco.semBordas ? "tome-forma" : "tome-forma tome-celula")
+        const forma = retangulo(doc, celula, t.bloco.semBordas ? "tome-forma" : t.repetida ? "tome-forma tome-celula tome-repetida" : "tome-forma tome-celula")
         if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
+        // O cabeçalho que a tabela repete na continuação fica mais claro no editor; o clique nele leva ao original.
         el.append(forma)
       }
       if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) for (const p of l.linha.pecas) {
         const peca = doc.createElement("span")
-        peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
+        peca.className = (p.hifen ? "tome-peca tome-hifen" : "tome-peca") + (t.repetida ? " tome-repetida" : "")
         peca.style.cssText = estiloDaPeca(l, p, l.y)
         peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
         el.append(peca)

@@ -30,6 +30,11 @@ type Opcoes = {
   modelo: ModeloPagina
   texto: CompositorDeTexto
   tabelas: CompositorDeTabelas
+  /**
+   * Altura da coluna inteira, quando a coluna está sendo equilibrada (mais baixa do que a página permite): uma tabela
+   * que cabe nessa altura não é partida, e o equilíbrio corta antes ou depois dela.
+   */
+  tabelaInteiraAte?: number
 }
 export type ColunaComposta = {
   coluna: ColunaPosta
@@ -132,7 +137,9 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       const linhas = tabelas.linhas(b, caixa.largura)
       const n = Math.min(linhas.length, Math.max(0, b.cabecalhos))
       const linha = cursor.k
-      let ate = linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
+      const inteira = linha === 0 && o.tabelaInteiraAte !== undefined &&
+        linhas.reduce((total, fila) => total + fila.altura, 0) <= o.tabelaInteiraAte + EPS
+      let ate = inteira ? linhas.length : linha === 0 ? Math.min(linhas.length, n + 1) : linha + 1
       // Linhas ligadas por uma célula que desce (rowspan) vão juntas para a mesma coluna.
       for (let k = linha; k < ate; k++) ate = Math.min(linhas.length, Math.max(ate, linhas[k].alcance))
       const repetidas = linha && b.repetirCabecalho && !fatias.length ? linhas.slice(0, n) : []

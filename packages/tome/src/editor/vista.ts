@@ -17,7 +17,7 @@ import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
 import { pluginNotas } from "./notas"
-import { proximaCelula, quebraNaCelula } from "./tabelas"
+import { apagarTabelaSelecionada, proximaCelula, quebraNaCelula, selecaoSobreTabelas } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -144,8 +144,13 @@ class BlocoVista implements NodeView {
     if (no.type === esquemaDoEditor.nodes.titulo) tag = `h${Math.min(6, Math.max(1, Number(no.attrs.nivel) || 1))}`
     else if (no.type === esquemaDoEditor.nodes.bloco_codigo) tag = "pre"
     else if (no.type === esquemaDoEditor.nodes.caixa_titulo) tag = "header"
-    this.dom = this.contentDOM = documento.createElement(tag)
+    this.dom = documento.createElement(tag)
     this.dom.className = "tome-bloco"
+    // O bloco posto na página é absoluto, e o Chromium não separa o texto de blocos absolutos: o corretor lia o fim de
+    // um bloco colado ao começo do seguinte ("ArquétiposGanhando") e marcava as duas palavras. O texto mora num
+    // elemento de bloco comum, que separa os parágrafos para o corretor, a cópia e as palavras, sem mudar o lugar de nada.
+    this.contentDOM = this.dom.appendChild(documento.createElement("span"))
+    this.contentDOM.className = "tome-texto"
     if (tag === "header") this.dom.dataset.tomeTituloCaixa = ""
     if (tag === "pre") this.dom.dataset.tomeLinguagem = String(no.attrs.linguagem ?? "")
   }
@@ -586,6 +591,33 @@ class Janela {
 
 export type ResultadoBusca = { total: number; atual: number }
 
+const palavras = new Intl.Segmenter("pt-BR", { granularity: "word" })
+
+/** A palavra (ou o espaço, ou a pontuação) em volta do ponto, como o clique duplo do Word. */
+export function palavraEm(bloco: Node, offset: number): [number, number] {
+  const texto = bloco.textBetween(0, bloco.content.size, "\n", "\ufffc")
+  let anterior: { de: number; ate: number; palavra: boolean } | undefined
+  for (const s of palavras.segment(texto)) {
+    const atual = { de: s.index, ate: s.index + s.segment.length, palavra: !!s.isWordLike }
+    if (offset < atual.ate) {
+      // No fim exato de uma palavra (antes do espaço), vale a palavra.
+      const escolhido = !atual.palavra && anterior?.palavra && anterior.ate === offset ? anterior : atual
+      return [escolhido.de, escolhido.ate]
+    }
+    anterior = atual
+  }
+  return anterior && anterior.ate === offset ? [anterior.de, anterior.ate] : [offset, offset]
+}
+
+function rolagemDe(el: HTMLElement): HTMLElement | null {
+  const janela = el.ownerDocument.defaultView!
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY } = janela.getComputedStyle(p)
+    if ((overflowY === "auto" || overflowY === "scroll") && p.scrollHeight > p.clientHeight) return p
+  }
+  return el.ownerDocument.scrollingElement as HTMLElement | null
+}
+
 export class EditorPaginado {
   readonly view: EditorView
   private documento = new DocumentoDaVista()
@@ -598,7 +630,10 @@ export class EditorPaginado {
   private frame = 0
   private fecharResize: () => void
   private posicaoVertical: number | null = null
-  private gesto: { x: number; y: number; t: number } | null = null
+  private gesto: { x: number; y: number; t: number; toque: boolean } | null = null
+  /** O clique já resolvido no `mousedown` (o `click` que vem depois não decide de novo). */
+  private cliqueResolvido = false
+  private fecharArrasto?: () => void
   private escala = 1
   private espaco: number
 
@@ -671,14 +706,18 @@ export class EditorPaginado {
         handleDOMEvents: {
           compositionstart: () => { this.compondo = true; return false },
           compositionend: () => { this.terminarComposicao(); return false },
-          pointerdown: (_, e) => { this.gesto = { x: e.clientX, y: e.clientY, t: performance.now() }; return false },
+          pointerdown: (_, e) => { this.cliqueResolvido = false; this.gesto = { x: e.clientX, y: e.clientY, t: performance.now(), toque: e.pointerType === "touch" }; return false },
+          mousedown: (v, e) => this.apertar(v, e),
           pointercancel: () => { this.gesto = null; return false },
           pointerup: (v, e) => {
             // No papel em branco, o Android pode terminar um toque sem emitir click.
             if (e.pointerType !== "touch" || e.target !== v.dom || !this.gesto) return false
             return this.posicionarCursor(v, e)
           },
-          click: (v, e) => e.detail === 1 && this.posicionarCursor(v, e),
+          click: (v, e) => {
+            if (this.cliqueResolvido) { this.cliqueResolvido = false; e.preventDefault(); return true }
+            return e.detail === 1 && this.posicionarCursor(v, e)
+          },
         },
         handleKeyDown: (v, e) => this.teclado(v, e),
         handleScrollToSelection: v => {
@@ -708,7 +747,7 @@ export class EditorPaginado {
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
           Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: chainCommands(quebraNaCelula, enterLista),
-          Backspace: juntarNaDivisa(-1), Delete: juntarNaDivisa(1),
+          Backspace: chainCommands(apagarTabelaSelecionada, juntarNaDivisa(-1)), Delete: chainCommands(apagarTabelaSelecionada, juntarNaDivisa(1)),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
@@ -801,41 +840,143 @@ export class EditorPaginado {
     this.sincronizarLeiaute()
     return chave.getState(this.view.state)!.composto.paginas.length
   }
-  fechar() { this.fecharResize(); this.view.destroy() }
+  fechar() { this.fecharArrasto?.(); this.fecharResize(); this.view.destroy() }
 
+  /**
+   * O ponto da tela no documento, pelo leiaute do Tome (nunca pelo navegador, que só vê os pedaços de texto soltos na
+   * página e pode achar o texto de outra coluna). `sumario`: o clique caiu no sumário, que é texto gerado, sem cursor.
+   * `fora`: o ponto está fora das páginas; com `limitar`, ele vale como o ponto mais perto na página mais perto.
+   */
+  private pontoNoDocumento(view: EditorView, clienteX: number, clienteY: number, limitar = false):
+    { pos: number; texto: boolean; sumario?: boolean } | null {
+    this.sincronizarLeiaute()
+    const l = chave.getState(view.state)!
+    const r = view.dom.getBoundingClientRect()
+    let y = (clienteY - r.top) / this.escala
+    let folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
+    if (!folha && limitar && l.geometria.folhas.length) {
+      const distancia = (f: (typeof l.geometria.folhas)[number]) => Math.max(0, f.topo - y, y - f.topo - f.pagina.modelo.altura)
+      folha = l.geometria.folhas.reduce((a, b) => distancia(b) < distancia(a) ? b : a)
+      y = Math.max(folha.topo, Math.min(folha.topo + folha.pagina.modelo.altura, y))
+    }
+    if (!folha) return null
+    const x = (clienteX - r.left) / this.escala, naFolha = y - folha.topo
+    for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
+      if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue
+      const s = l.indice.localizar(t.bloco.chave as Node)
+      if (s) return { pos: s.offset, texto: false, sumario: true }
+    }
+    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, x, naFolha, this.medidor)
+    if (!alvo) return null
+    const p = l.indice.localizar(alvo.chave as Node)
+    if (!p) return null
+    if (!p.no.inlineContent) return { pos: p.offset, texto: false }
+    return { pos: p.offset + 1 + Math.min(alvo.deslocamento, p.no.content.size), texto: true }
+  }
+
+  private selecaoAte(view: EditorView, ancora: number, ponto: { pos: number; texto: boolean; sumario?: boolean }): Selection {
+    const doc = view.state.doc
+    if (ponto.sumario) return NodeSelection.create(doc, ponto.pos)
+    if (!ponto.texto) {
+      const no = doc.nodeAt(ponto.pos)
+      if (ancora === ponto.pos && no && NodeSelection.isSelectable(no)) return NodeSelection.create(doc, ponto.pos)
+      return Selection.near(doc.resolve(ponto.pos))
+    }
+    // De uma célula para outra da mesma tabela, as células; entrando ou saindo de uma tabela, a tabela inteira.
+    return selecaoSobreTabelas(doc, ancora, ponto.pos)
+  }
+
+  /**
+   * O botão do mouse: o Tome decide onde o cursor fica já no aperto, e o arrasto estende a seleção pelo mesmo leiaute.
+   * O navegador não escolhe nada (o `preventDefault`), então o cursor não cai num lugar e pula para outro depois.
+   * O toque continua com o `pointerup`; o Ctrl, o Alt e o Meta ficam para os links e para quem estiver por cima.
+   */
+  private apertar(view: EditorView, e: MouseEvent): boolean {
+    if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo || this.gesto?.toque) return false
+    const ponto = this.pontoNoDocumento(view, e.clientX, e.clientY)
+    if (!ponto) return false
+    const estado = view.state
+    // Apertar dentro do texto já selecionado deixa o ProseMirror arrastar o trecho (arrastar e soltar).
+    if (e.detail === 1 && !e.shiftKey && ponto.texto && !estado.selection.empty &&
+      ponto.pos > estado.selection.from && ponto.pos < estado.selection.to) return false
+    this.fecharArrasto?.()
+    e.preventDefault()
+    view.focus()
+    this.cliqueResolvido = true
+    // O Chromium ainda pode recolher a seleção ao soltar o botão (quando um clique anterior caiu dentro de uma seleção
+    // e ficou com ele). O clique já está resolvido: o soltar não decide nada.
+    view.dom.ownerDocument.addEventListener("mouseup", ev => { if (ev.button === 0) ev.preventDefault() }, { capture: true, once: true })
+    if (ponto.texto && e.detail >= 2 && !e.shiftKey) {
+      const $p = estado.doc.resolve(ponto.pos)
+      const [de, ate] = e.detail === 2 ? palavraEm($p.parent, $p.parentOffset) : [0, $p.parent.content.size]
+      const inicio = $p.start()
+      view.dispatch(estado.tr.setSelection(TextSelection.create(estado.doc, inicio + de, inicio + ate)))
+      return true
+    }
+    const ancora = e.shiftKey ? estado.selection.anchor : ponto.pos
+    view.dispatch(estado.tr.setSelection(this.selecaoAte(view, ancora, ponto)))
+    if (ponto.sumario) return true
+    this.arrastar(view, ancora, e)
+    return true
+  }
+
+  private arrastar(view: EditorView, ancora: number, inicio: MouseEvent) {
+    const documento = view.dom.ownerDocument, janela = documento.defaultView!
+    const rolavel = rolagemDe(view.dom)
+    let ultimo = { x: inicio.clientX, y: inicio.clientY }, frame = 0, mexeu = false
+    const estender = () => {
+      const ponto = this.pontoNoDocumento(view, ultimo.x, ultimo.y, true)
+      if (!ponto || ponto.sumario) return
+      const selecao = this.selecaoAte(view, ancora, ponto)
+      if (!selecao.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(selecao))
+    }
+    // Perto da borda de cima ou de baixo, a página rola sozinha enquanto o botão segue apertado.
+    const rolar = () => {
+      frame = 0
+      if (!rolavel) return
+      const r = rolavel.getBoundingClientRect(), margem = 24
+      const passo = ultimo.y < r.top + margem ? -Math.min(40, r.top + margem - ultimo.y) :
+        ultimo.y > r.bottom - margem ? Math.min(40, ultimo.y - r.bottom + margem) : 0
+      if (!passo) return
+      rolavel.scrollTop += passo
+      estender()
+      frame = janela.requestAnimationFrame(rolar)
+    }
+    const mover = (e: MouseEvent) => {
+      if (!(e.buttons & 1)) { soltar(); return }
+      if (!mexeu && Math.hypot(e.clientX - inicio.clientX, e.clientY - inicio.clientY) < 3) return
+      mexeu = true
+      ultimo = { x: e.clientX, y: e.clientY }
+      e.preventDefault()
+      estender()
+      if (!frame) frame = janela.requestAnimationFrame(rolar)
+    }
+    const soltar = () => {
+      documento.removeEventListener("mousemove", mover, true)
+      documento.removeEventListener("mouseup", soltar, true)
+      janela.removeEventListener("blur", soltar)
+      if (frame) janela.cancelAnimationFrame(frame)
+      frame = 0
+      this.fecharArrasto = undefined
+    }
+    documento.addEventListener("mousemove", mover, true)
+    documento.addEventListener("mouseup", soltar, true)
+    janela.addEventListener("blur", soltar)
+    this.fecharArrasto = soltar
+  }
+
+  /** O toque (e o clique que não passou pelo `mousedown` do editor): o mesmo ponto, decidido pelo leiaute do Tome. */
   private posicionarCursor(view: EditorView, e: MouseEvent) {
     const gesto = this.gesto
     this.gesto = null
     if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo ||
       gesto && (Math.hypot(e.clientX - gesto.x, e.clientY - gesto.y) > 8 || performance.now() - gesto.t > 450)) return false
     if (view.dom.ownerDocument.getSelection()?.type === "Range" && !e.shiftKey) return false
-    this.sincronizarLeiaute()
-    const l = chave.getState(view.state)!
-    const r = view.dom.getBoundingClientRect()
-    const y = (e.clientY - r.top) / this.escala
-    const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
-    if (!folha) return false
-    const x = (e.clientX - r.left) / this.escala, naFolha = y - folha.topo
-    // O sumário é texto gerado, sem cursor: o clique nele seleciona o bloco inteiro (para apagar ou copiar).
-    for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
-      if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue
-      const s = l.indice.localizar(t.bloco.chave as Node)
-      if (!s) continue
-      view.focus()
-      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, s.offset)))
-      e.preventDefault()
-      return true
-    }
-    const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, x, naFolha, this.medidor)
-    if (!alvo) return false
-    const p = l.indice.localizar(alvo.chave as Node)
-    if (!p) return false
-    const pos = p.no.inlineContent ? p.offset + 1 + Math.min(alvo.deslocamento, p.no.content.size) : p.offset
-    const tr = view.state.tr
-    const selecao = p.no.inlineContent ? TextSelection.create(tr.doc, e.shiftKey ? view.state.selection.anchor : pos, pos) :
-      Selection.near(tr.doc.resolve(pos))
+    const ponto = this.pontoNoDocumento(view, e.clientX, e.clientY)
+    if (!ponto) return false
+    const ancora = e.shiftKey && ponto.texto ? view.state.selection.anchor : ponto.pos
     view.focus()
-    view.dispatch(tr.setSelection(selecao))
+    view.dispatch(view.state.tr.setSelection(this.selecaoAte(view, ancora, ponto)))
     e.preventDefault()
     return true
   }

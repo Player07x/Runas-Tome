@@ -133,7 +133,7 @@ export class Paginador {
   }
 
   private banda(plano: Plano, cursorInicial: Cursor, ate: number, modelo: ModeloPagina,
-    caixa: Retangulo, largo: boolean): BandaComposta {
+    caixa: Retangulo, largo: boolean, tabelaInteiraAte?: number): BandaComposta {
     const n = largo ? 1 : Math.max(1, Math.floor(modelo.colunas))
     const vao = n > 1 ? Math.min(modelo.vao, caixa.largura / (n - 1)) : 0
     const largura = (caixa.largura - (n - 1) * vao) / n
@@ -142,7 +142,7 @@ export class Paginador {
     for (let i = 0; i < n; i++) {
       const retangulo = { ...caixa, x: caixa.x + (largura + vao) * i, largura }
       const col = encherColuna({ inicio: cursor, ate, largo, caixa: retangulo, modelo, blocos: plano.blocos,
-        texto: this.texto, tabelas: this.tabelas })
+        texto: this.texto, tabelas: this.tabelas, tabelaInteiraAte })
       colunas.push(col.coluna)
       consultouAte = Math.max(consultouAte, col.consultouAte)
       altura = Math.max(altura, col.ocupada)
@@ -160,10 +160,12 @@ export class Paginador {
     const alvo = melhor.cursor
     let min = 0, max = caixa.altura
     let consultou = melhor.consultouAte
+    // Como no Word, o equilíbrio corta entre os blocos: uma tabela que cabe numa coluna inteira não se parte.
+    const inteira = caixa.altura
     // Tentativas que transbordam a primeira fatia ainda avançam o cursor, mas não cabem no intervalo.
     for (let i = 0; i < 20 && max - min > 0.01; i++) {
       const altura = (min + max) / 2
-      const prova = this.banda(plano, cursor, ate, modelo, { ...caixa, altura }, false)
+      const prova = this.banda(plano, cursor, ate, modelo, { ...caixa, altura }, false, inteira)
       consultou = Math.max(consultou, prova.consultouAte)
       if (comparaCursor(prova.cursor, alvo) >= 0 && prova.altura <= altura + 1e-6) {
         max = altura
@@ -171,7 +173,7 @@ export class Paginador {
       } else min = altura
     }
     // A menor altura exata obtida pelo empilhamento evita deslocar o bloco largo por um erro de arredondamento.
-    const exata = this.banda(plano, cursor, ate, modelo, { ...caixa, altura: melhor.altura }, false)
+    const exata = this.banda(plano, cursor, ate, modelo, { ...caixa, altura: melhor.altura }, false, inteira)
     if (comparaCursor(exata.cursor, alvo) >= 0 && exata.altura <= melhor.altura + 1e-6) melhor = exata
     return { ...melhor, consultouAte: Math.max(consultou, exata.consultouAte), banda: { ...melhor.banda, equilibrada: true } }
   }

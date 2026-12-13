@@ -97,6 +97,33 @@ export const roteiro = (escrever: boolean) => `(async () => {
       for (let i = 0; i < 3 && sup.querySelectorAll(".tome-bloco").length !== blocos; i++) { tecla("z", "KeyZ", true); await new Promise(r => setTimeout(r, 300)) }
     } else r.blocosSoltos = "sem título"
   }
+  // O clique é decidido pelo leiaute do Tome no mousedown (não pelo navegador), o clique duplo pega a palavra, e o
+  // texto de cada bloco fica separado do seguinte (senão o corretor lê "BrokkQuem" e marca as duas palavras).
+  {
+    const sup = document.querySelector(".runas-tome .tome-superficie")
+    const t = await esperar(() => { const w = document.createTreeWalker(sup, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("histórias")) return n; return null })
+    if (t) {
+      t.parentElement.scrollIntoView({ block: "center" })
+      await new Promise(r => setTimeout(r, 300))
+      const faixa = document.createRange()
+      faixa.setStart(t, t.data.indexOf("histórias") + 3)
+      faixa.setEnd(t, t.data.indexOf("histórias") + 4)
+      const q = faixa.getBoundingClientRect()
+      const x = q.left + 1, y = q.top + q.height / 2
+      const mouse = (tipo, detail) => document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent(tipo, { clientX: x, clientY: y, button: 0, buttons: tipo === "mousedown" ? 1 : 0, detail, bubbles: true, cancelable: true }))
+      const palavra = () => { const s = document.getSelection(); const n = s.focusNode; if (!n || n.nodeType !== 3) return null; let a = s.focusOffset, b = a; while (a > 0 && /\\p{L}/u.test(n.data[a - 1])) a--; while (b < n.data.length && /\\p{L}/u.test(n.data[b])) b++; return n.data.slice(a, b) }
+      for (const tipo of ["mousedown", "mouseup", "click"]) mouse(tipo, 1)
+      await new Promise(r => setTimeout(r, 200))
+      r.clique = document.getSelection().isCollapsed ? palavra() : "seleção: " + document.getSelection().toString()
+      for (const tipo of ["mousedown", "mouseup", "click"]) mouse(tipo, 2)
+      await new Promise(r => setTimeout(r, 200))
+      r.cliqueDuplo = document.getSelection().toString()
+    }
+    const s = document.getSelection()
+    s.selectAllChildren(sup)
+    r.blocosSeparados = /Brokk\\n+Quem/.test(s.toString())
+    s.collapse(sup, 0)
+  }
   if (!${escrever}) return r
   const nova = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
   const primeiro = await esperar(() => { const w = document.createTreeWalker(nova, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Quem")) return n; return null })
@@ -124,6 +151,7 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
 export function passou(r: ResultadoSmoke): boolean {
   const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
     r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true && r.blocosSoltos === 0 &&
+    r.clique === "histórias" && r.cliqueDuplo === "histórias" && r.blocosSeparados === true &&
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true
   if (!r.escrever) return base
