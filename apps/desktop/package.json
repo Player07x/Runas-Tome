@@ -1,6 +1,6 @@
 {
   "name": "@runas/tome-app",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Runas-Tome: editor de livros direto nas páginas, offline",
   "main": "out/main/index.js",
