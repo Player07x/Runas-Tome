@@ -530,3 +530,13 @@
 .runas-tome .tome-segmentado [aria-checked="true"] { color: var(--tome-foco); border-color: var(--tome-foco); background: var(--tome-elevado); position: relative; }
 .runas-tome .tome-subsecao > summary { min-height: 30px; display: flex; align-items: center; font-size: 13px; color: var(--tome-suave); cursor: pointer; }
 .runas-tome .tome-inspetor .tome-formulario-duplo { grid-template-columns: minmax(0, 1fr); width: auto; }
+
+/* Documento inteiro (B5): os capítulos um embaixo do outro, no papel claro, sobre a mesa. */
+.runas-tome.tome-inteiro { display: grid; justify-items: center; gap: 8px; padding: 24px 8px 48px; background: var(--tome-mesa); min-height: 100%; box-sizing: border-box; }
+.runas-tome .tome-inteiro-capitulo { display: grid; gap: 8px; justify-items: center; }
+.runas-tome .tome-inteiro-capitulo > header { display: flex; align-items: baseline; gap: 12px; width: 100%; color: var(--tome-texto); }
+.runas-tome .tome-inteiro-capitulo > header h2 { margin: 0; font: 600 18px/1.2 "EB Garamond", Georgia, serif; }
+.runas-tome .tome-inteiro-capitulo > header span { color: var(--tome-suave); font-size: 13px; }
+.runas-tome .tome-inteiro-capitulo > header button { margin-inline-start: auto; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.runas-tome .tome-inteiro-paginas { cursor: text; }
+.runas-tome.tome-inteiro .tome-pagina { background: var(--tome-folha); color: var(--tome-tinta); box-shadow: 0 2px 12px rgb(0 0 0 / .32); }

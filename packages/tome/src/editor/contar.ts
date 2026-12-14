@@ -1,7 +1,7 @@
 import { abrirPar } from "../nucleo/par"
 import { ConversorDocumento } from "../paginas/documento"
 import { medidorCanvas, type Medidor } from "../paginas/medir"
-import { Paginador } from "../paginas/paginar"
+import { Paginador, type Composicao } from "../paginas/paginar"
 import { DocumentoDaVista } from "./documento"
 import { modeloEditavel } from "./vista"
 
@@ -13,13 +13,18 @@ let medidor: Medidor | null = null
  * contam como o editor as conta antes de carregar.
  */
 export function contarPaginas(md: string, aux?: string | null): number {
+  return Math.max(1, comporCapitulo(md, aux).paginas.length)
+}
+
+/** As páginas de um capítulo como o editor as compõe, sem abrir o editor (a vista do documento inteiro as pinta). */
+export function comporCapitulo(md: string, aux?: string | null, dimensoesImagem?: (src: string) => { largura: number; altura: number } | undefined): Composicao {
   medidor ??= medidorCanvas()
   const documento = new DocumentoDaVista()
   const doc = documento.abrir(abrirPar(md, aux).doc)
   const indice = documento.projetar(doc)
-  const conversor = new ConversorDocumento(medidor)
+  const conversor = new ConversorDocumento(medidor, { dimensoesImagem })
   const secoes = conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(Number.MAX_SAFE_INTEGER) }, doc.attrs.tomeEstilos)
-  return Math.max(1, new Paginador(medidor).compor({ secoes }).paginas.length)
+  return new Paginador(medidor).compor({ secoes })
 }
 
 /** Contagem de palavras como a do Word: sequências sem espaço, nos blocos de texto do documento. */

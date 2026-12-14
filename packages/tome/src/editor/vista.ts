@@ -842,6 +842,21 @@ export class EditorPaginado {
   }
   fechar() { this.fecharArrasto?.(); this.fecharResize(); this.view.destroy() }
 
+  /** Rola até o alto da página `n` (contada de 1) e põe o cursor no primeiro texto dela. */
+  irParaPagina(n: number): boolean {
+    this.sincronizarLeiaute()
+    const l = chave.getState(this.view.state)!
+    const folha = l.geometria.folhas[Math.max(0, Math.min(l.geometria.folhas.length - 1, n - 1))]
+    if (!folha) return false
+    const r = this.view.dom.getBoundingClientRect()
+    const ponto = this.pontoNoDocumento(this.view, r.left + 1, r.top + (folha.topo + folha.pagina.modelo.margens.cima + 2) * this.escala, true)
+    if (ponto?.texto) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, ponto.pos)))
+    this.view.focus()
+    const rolavel = rolagemDe(this.view.dom)
+    if (rolavel) rolavel.scrollTop += this.view.dom.getBoundingClientRect().top + folha.topo * this.escala - rolavel.getBoundingClientRect().top - 12
+    return true
+  }
+
   /**
    * O ponto da tela no documento, pelo leiaute do Tome (nunca pelo navegador, que só vê os pedaços de texto soltos na
    * página e pode achar o texto de outra coluna). `sumario`: o clique caiu no sumário, que é texto gerado, sem cursor.

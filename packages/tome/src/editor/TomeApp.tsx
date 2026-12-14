@@ -68,6 +68,8 @@ export type ControleTome = {
   salvar(): Promise<boolean>
   /** Põe o cursor no começo do primeiro título com esse texto (sem diferença de maiúsculas) e rola até ele. */
   irPara(titulo: string): boolean
+  /** Rola até a página `n` do documento (contada de 1) e põe o cursor nela. */
+  irParaPagina(n: number): boolean
 }
 
 const NOME: Record<Anfitriao, string> = { codex: "Runas-Codex", sozinho: "app Runas-Tome" }
@@ -254,6 +256,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       return vista && original ? serializar(vista.documentoAtual(), original) : null
     },
     salvar,
+    irParaPagina: n => editor.current?.irParaPagina(n) ?? false,
     irPara: titulo => {
       const view = editor.current?.view
       if (!view) return false

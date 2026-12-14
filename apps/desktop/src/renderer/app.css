@@ -114,3 +114,6 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-ferramentas .tome-icone { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .app-ferramentas { flex-wrap: wrap; }
 .app-novo-capitulo { flex: 1 1 100%; white-space: nowrap; margin-inline-end: 0; }
+.app-estrutura-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.app-estrutura-topo button { min-height: 28px; padding: 2px 8px; font-size: 12.5px; }
+.app-estrutura-topo button[aria-pressed="true"] { color: var(--acc); border-color: var(--acc); background: var(--acc-fundo); }

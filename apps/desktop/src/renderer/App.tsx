@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { contarPaginas, DocumentoInteiro, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
@@ -21,6 +21,9 @@ type Livro = {
 export function App() {
   const [livro, setLivro] = useState<Livro | null>(null)
   const [atual, setAtual] = useState(0)
+  // O documento inteiro numa rolagem só (B5): só leitura; clicar numa página abre o capítulo ali.
+  const [inteiro, setInteiro] = useState(false)
+  const paginaDestino = useRef<number | null>(null)
   const [editorSujo, setEditorSujo] = useState(false)
   const [aviso, setAviso] = useState("")
   const [recentes, setRecentes] = useState<Recente[]>([])
@@ -111,6 +114,7 @@ export function App() {
 
   function irParaCapitulo(i: number, titulo?: string) {
     if (!livro) return
+    if (inteiro) { destino.current = titulo ?? null; setAtual(i); setInteiro(false); return }
     if (i === atual) {
       if (titulo) controle.current?.irPara(titulo)
       return
@@ -123,7 +127,19 @@ export function App() {
   useEffect(() => {
     if (destino.current) controle.current?.irPara(destino.current)
     destino.current = null
-  }, [atual, livro?.tom])
+    if (paginaDestino.current !== null && !inteiro) controle.current?.irParaPagina(paginaDestino.current)
+    paginaDestino.current = null
+  }, [atual, livro?.tom, inteiro])
+
+  function verInteiro() {
+    guardarCapitulo()
+    setInteiro(true)
+  }
+  function abrirNaPagina(i: number, pagina: number) {
+    paginaDestino.current = pagina
+    setAtual(i)
+    setInteiro(false)
+  }
 
   async function aoSalvar(doc: DocumentoSalvo): Promise<boolean> {
     const l = livroAtual.current
@@ -308,10 +324,14 @@ export function App() {
       {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
       <div className="app-corpo">
         <nav className="app-estrutura" aria-label="Capítulos do livro">
-          <h2>Capítulos</h2>
+          <div className="app-estrutura-topo">
+            <h2>Capítulos</h2>
+            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique numa página para editar ali"
+              onClick={() => inteiro ? setInteiro(false) : verInteiro()}>Documento inteiro</button>
+          </div>
           <ol>
             {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
+              <button type="button" data-capitulo={c.id} aria-current={!inteiro && i === atual} onClick={() => irParaCapitulo(i)}>
                 <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
               </button>
               {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
@@ -335,11 +355,11 @@ export function App() {
           </div>
         </nav>
         <main className="app-editor">
-          <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+          {inteiro ? <DocumentoInteiro capitulos={capitulos} inicios={inicios} aoAbrir={abrirNaPagina} resolverImagem={imagens?.resolver} /> : <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}
-            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />
+            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />}
         </main>
       </div>
       <dialog ref={dialogoSalvar} className="app-dialogo" aria-labelledby="salvar-titulo" aria-describedby="salvar-detalhe"
