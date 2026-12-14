@@ -5,6 +5,7 @@
 export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type TomeAppProps } from "./editor/TomeApp"
 export type { LinksAutomaticos } from "./editor/links-automaticos"
 export { contarPaginas, contarPalavras } from "./editor/contar"
+export { DocumentoInteiro, type CapituloInteiro } from "./editor/DocumentoInteiro"
 export { VERSAO } from "./versao"
 export { Icone, type NomeIcone } from "./editor/icones"
 

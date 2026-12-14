@@ -11,6 +11,10 @@ export const IPC = {
   esquecerRecente: "tome:esquecer-recente",
   gravar: "tome:gravar",
   novaJanela: "tome:nova-janela",
+  /** A janela voltou à tela Início: não tem mais livro aberto. */
+  fecharLivro: "tome:fechar-livro",
+  /** Do processo principal para a janela: abrir o livro pedido pelo gerenciador de arquivos (fica no `inicial`). */
+  abrirPedido: "tome:abrir-pedido",
   estado: "tome:estado",
   fechar: "tome:fechar",
   /** Do processo principal para a janela: o usuário pediu para salvar antes de fechar. */
@@ -38,6 +42,9 @@ export type PonteTome = {
   /** Grava no arquivo da janela; sem arquivo, ou com `como`, pergunta onde. Null se o usuário desistir. */
   gravar(bytes: Uint8Array, como: boolean, nomeSugerido: string): Promise<Gravado | null>
   novaJanela(): Promise<void>
+  fecharLivro(): void
+  /** O gerenciador de arquivos pediu outro livro: a janela troca de livro (perguntando antes se há algo a salvar). */
+  aoPedirAbrir(fn: () => void): void
   estado(sujo: boolean): void
   fechar(): void
   aoPedirSalvarEFechar(fn: () => void): void

@@ -123,6 +123,7 @@ function registrarIpc() {
   handle(IPC.instalarAtualizacao, () => atualizador.instalar())
   handle(IPC.atualizacaoAutomatica, (_j, ligada) => atualizador.definirAutomatica(ligada === true))
   ipcMain.on(IPC.estado, (evento, sujo) => { janelaDe(evento).sujo = sujo === true })
+  ipcMain.on(IPC.fecharLivro, evento => { const j = janelaDe(evento); j.caminho = null; j.sujo = false })
   ipcMain.on(IPC.fechar, evento => {
     const j = janelaDe(evento)
     j.podeFechar = true
@@ -190,12 +191,16 @@ async function rodarSmoke() {
   app.exit(ok ? 0 : 1)
 }
 
+// Janela única, como no Office: o livro aberto pelo gerenciador de arquivos vai para a janela que já existe, que troca
+// de livro (perguntando antes se há algo a salvar).
 app.on("second-instance", (_e, argv, pasta) => {
   const caminho = livroDaLinhaDeComando(argv, pasta)
-  if (caminho) void abrirCaminho(caminho, null, false)
-  else {
-    const qualquer = janelas.values().next().value
-    if (qualquer) mostrar(qualquer)
+  const qualquer: Janela | undefined = janelas.values().next().value
+  if (!qualquer) { criarJanela(caminho); return }
+  mostrar(qualquer)
+  if (caminho && janelaComArquivo(caminho) !== qualquer) {
+    qualquer.inicial = caminho
+    qualquer.janela.webContents.send(IPC.abrirPedido)
   }
 })
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react"
 import type { Command } from "prosemirror-state"
-import { catalogoEstilos, fonteDoTema, type EstilosDocumento, type TemaDocumento, type TipoEstilo } from "../nucleo/estilos"
+import { catalogoEstilos, fonteDoTema, type EstiloNomeado, type EstilosDocumento, type TemaDocumento, type TipoEstilo } from "../nucleo/estilos"
 import { EscolherFonte } from "./EscolherFonte"
 import { aplicarEstiloCaractere, aplicarEstiloParagrafo, salvarEstilo, trocarTema } from "./estilos"
 import type { EstadoFormatacao } from "./formatacao"
@@ -29,6 +29,39 @@ export function AplicarEstilos({ config, formato, executar, compacto }: Edicao &
       </select>
     </label>
   </fieldset>
+}
+
+/** Como o estilo aparece na lista: o nome escrito com a fonte, o peso, a inclinação e a cor dele. */
+function previa(e: EstiloNomeado, tema: TemaDocumento) {
+  const titulo = /^titulo-\d$/.test(e.id)
+  const fonte = e.fonte ?? (titulo ? tema.titulos : tema.corpo)
+  const nivel = titulo ? Number(e.id.slice(-1)) : 0
+  return {
+    fontFamily: fonte ? JSON.stringify(fonte) + ", Georgia, serif" : titulo ? "Cinzel, Georgia, serif" : "\"EB Garamond\", Georgia, serif",
+    fontWeight: e.negrito ?? titulo ? 700 : 400, fontStyle: e.italico ? "italic" : undefined,
+    fontSize: Math.min(20, Math.max(12, e.tamanho ?? (nivel === 1 ? 20 : nivel === 2 ? 17 : nivel ? 15 : 14))) + "px",
+    color: e.cor ?? undefined,
+  }
+}
+
+/** Os estilos com a prévia de cada um, como o painel Estilos do Word: clicar aplica no texto do cursor. */
+export function ListaDeEstilos({ config, formato, executar }: Edicao & { formato: EstadoFormatacao | null }) {
+  const [tipo, setTipo] = useState<TipoEstilo>("paragrafo")
+  const lista = catalogoEstilos(config, tipo)
+  const atual = tipo === "paragrafo" ? formato?.estiloParagrafo : formato?.estiloCaractere
+  const desativado = tipo === "paragrafo" ? !formato || formato.paragrafo.alinhamento === undefined : !formato?.permiteMarcas
+  return <div className="tome-estilos-lista">
+    <div className="tome-segmentado" role="radiogroup" aria-label="Tipo de estilo">
+      {(["paragrafo", "caractere"] as const).map(t => <button key={t} type="button" role="radio" aria-checked={tipo === t}
+        onClick={() => setTipo(t)}>{t === "paragrafo" ? "Parágrafo" : "Caractere"}</button>)}
+    </div>
+    <ul aria-label={tipo === "paragrafo" ? "Estilos de parágrafo" : "Estilos de caractere"}>
+      {tipo === "caractere" && <li><button type="button" aria-pressed={!atual} disabled={desativado}
+        onMouseDown={e => e.preventDefault()} onClick={() => executar(aplicarEstiloCaractere(null), true)}>Sem estilo</button></li>}
+      {lista.map(e => <li key={e.id}><button type="button" aria-pressed={atual === e.id} disabled={desativado} style={previa(e, config.tema)}
+        onMouseDown={ev => ev.preventDefault()} onClick={() => executar(tipo === "paragrafo" ? aplicarEstiloParagrafo(e.id) : aplicarEstiloCaractere(e.id), true)}>{e.nome}</button></li>)}
+    </ul>
+  </div>
 }
 
 export function EditarEstilos({ config, executar }: Edicao) {

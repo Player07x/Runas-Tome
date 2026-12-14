@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { contarPaginas, DocumentoInteiro, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
@@ -21,6 +21,9 @@ type Livro = {
 export function App() {
   const [livro, setLivro] = useState<Livro | null>(null)
   const [atual, setAtual] = useState(0)
+  // O documento inteiro numa rolagem só (B5): só leitura; clicar numa página abre o capítulo ali.
+  const [inteiro, setInteiro] = useState(false)
+  const paginaDestino = useRef<number | null>(null)
   const [editorSujo, setEditorSujo] = useState(false)
   const [aviso, setAviso] = useState("")
   const [recentes, setRecentes] = useState<Recente[]>([])
@@ -38,7 +41,30 @@ export function App() {
   livroAtual.current = livro
 
   const sujo = !!livro && (livro.alterado || editorSujo)
-  const livre = !livro || (!livro.noDisco && !sujo)
+  // A pergunta "Salvar as mudanças?" antes de trocar de livro na mesma janela.
+  const dialogoSalvar = useRef<HTMLDialogElement>(null)
+  const resposta = useRef<((r: "salvar" | "descartar" | "cancelar") => void) | null>(null)
+  function perguntar(): Promise<"salvar" | "descartar" | "cancelar"> {
+    return new Promise(resolver => {
+      resposta.current = resolver
+      dialogoSalvar.current?.showModal()
+    })
+  }
+  function responder(r: "salvar" | "descartar" | "cancelar") {
+    const f = resposta.current
+    resposta.current = null
+    if (dialogoSalvar.current?.open) dialogoSalvar.current.close()
+    f?.(r)
+  }
+  /** Antes de trocar de livro: se há algo não salvo, pergunta. `false` se o usuário desistiu (ou o salvar não gravou). */
+  async function liberar(): Promise<boolean> {
+    if (!sujo) return true
+    const r = await perguntar()
+    if (r === "cancelar") return false
+    return r === "salvar" ? salvar() : true
+  }
+  const liberarAgora = useRef(liberar)
+  liberarAgora.current = liberar
 
   useEffect(() => { ponte.estado(sujo) }, [sujo])
   useEffect(() => {
@@ -88,6 +114,7 @@ export function App() {
 
   function irParaCapitulo(i: number, titulo?: string) {
     if (!livro) return
+    if (inteiro) { destino.current = titulo ?? null; setAtual(i); setInteiro(false); return }
     if (i === atual) {
       if (titulo) controle.current?.irPara(titulo)
       return
@@ -100,7 +127,19 @@ export function App() {
   useEffect(() => {
     if (destino.current) controle.current?.irPara(destino.current)
     destino.current = null
-  }, [atual, livro?.tom])
+    if (paginaDestino.current !== null && !inteiro) controle.current?.irParaPagina(paginaDestino.current)
+    paginaDestino.current = null
+  }, [atual, livro?.tom, inteiro])
+
+  function verInteiro() {
+    guardarCapitulo()
+    setInteiro(true)
+  }
+  function abrirNaPagina(i: number, pagina: number) {
+    paginaDestino.current = pagina
+    setAtual(i)
+    setInteiro(false)
+  }
 
   async function aoSalvar(doc: DocumentoSalvo): Promise<boolean> {
     const l = livroAtual.current
@@ -125,22 +164,40 @@ export function App() {
 
   useEffect(() => {
     ponte.aoPedirSalvarEFechar(() => { void salvar().then(ok => { if (ok) ponte.fechar() }) })
+    // Um .tom aberto pelo gerenciador de arquivos com o app já aberto: troca de livro nesta janela.
+    ponte.aoPedirAbrir(() => {
+      void liberarAgora.current().then(async ok => {
+        if (!ok) return
+        try { const a = await ponte.inicial(); if (a) carregar(a) } catch (erro) { setAviso(mensagemDe(erro)) }
+      })
+    })
   }, [])
 
+  // Janela única, como no Office: abrir, criar e voltar ao Início trocam o livro desta janela.
   async function abrir(recente?: string) {
+    if (!await liberar()) return
     try {
-      const a = recente ? await ponte.abrirRecente(recente, livre) : await ponte.abrir(livre)
+      const a = recente ? await ponte.abrirRecente(recente, true) : await ponte.abrir(true)
       if (a) carregar(a)
     } catch (erro) {
       setAviso(mensagemDe(erro))
     }
   }
 
-  function novo() {
-    if (!livre) { void ponte.novaJanela(); return }
+  async function novo() {
+    if (!await liberar()) return
+    ponte.fecharLivro()
     setLivro({ tom: livroNovo(), nome: "Livro sem título", noDisco: false, alterado: false })
     setAtual(0)
     setEditorSujo(false)
+  }
+
+  async function inicio() {
+    if (!await liberar()) return
+    ponte.fecharLivro()
+    setLivro(null)
+    setEditorSujo(false)
+    atualizarRecentes()
   }
 
   function mudarEstrutura(f: (tom: Tom) => { capitulos: CapituloTom[]; atual: number }) {
@@ -171,7 +228,7 @@ export function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return
       const k = e.key.toLowerCase()
       if (k === "o" && !e.shiftKey) { e.preventDefault(); void abrir() }
-      else if (k === "n" && !e.shiftKey) { e.preventDefault(); novo() }
+      else if (k === "n" && !e.shiftKey) { e.preventDefault(); void novo() }
       else if (k === "s" && e.shiftKey && livro) { e.preventDefault(); void salvar(true) }
     }
     window.addEventListener("keydown", tecla)
@@ -227,7 +284,7 @@ export function App() {
             </div>
           </div>
           <div className="app-acoes">
-            <button type="button" className="app-principal" onClick={novo}>Novo livro</button>
+            <button type="button" className="app-principal" onClick={() => void novo()}>Novo livro</button>
             <button type="button" onClick={() => void abrir()}>Abrir livro…</button>
           </div>
           {aviso && <p className="app-aviso" role="alert">{aviso}</p>}
@@ -257,7 +314,8 @@ export function App() {
         <Logo className="app-logo" pequena />
         <h1>{livro.nome}<span className="app-suave"> · {cap.nome}</span></h1>
         <div className="app-acoes app-acoes-topo">
-          <button type="button" onClick={novo} title="Novo livro (Ctrl+N)">Novo livro</button>
+          <button type="button" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
+          <button type="button" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
           <button type="button" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
           <button type="button" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
         </div>
@@ -266,10 +324,14 @@ export function App() {
       {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
       <div className="app-corpo">
         <nav className="app-estrutura" aria-label="Capítulos do livro">
-          <h2>Capítulos</h2>
+          <div className="app-estrutura-topo">
+            <h2>Capítulos</h2>
+            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique numa página para editar ali"
+              onClick={() => inteiro ? setInteiro(false) : verInteiro()}>Documento inteiro</button>
+          </div>
           <ol>
             {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
+              <button type="button" data-capitulo={c.id} aria-current={!inteiro && i === atual} onClick={() => irParaCapitulo(i)}>
                 <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
               </button>
               {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
@@ -293,13 +355,25 @@ export function App() {
           </div>
         </nav>
         <main className="app-editor">
-          <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+          {inteiro ? <DocumentoInteiro capitulos={capitulos} inicios={inicios} aoAbrir={abrirNaPagina} resolverImagem={imagens?.resolver} /> : <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}
-            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />
+            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />}
         </main>
       </div>
+      <dialog ref={dialogoSalvar} className="app-dialogo" aria-labelledby="salvar-titulo" aria-describedby="salvar-detalhe"
+        onCancel={e => { e.preventDefault(); responder("cancelar") }}>
+        <form onSubmit={e => { e.preventDefault(); responder("salvar") }}>
+          <h2 id="salvar-titulo">Salvar as mudanças em “{livro.nome}”?</h2>
+          <p id="salvar-detalhe" className="app-suave">As mudanças que não forem salvas se perdem.</p>
+          <div className="app-acoes">
+            <button type="submit" className="app-principal" autoFocus>Salvar</button>
+            <button type="button" onClick={() => responder("descartar")}>Não salvar</button>
+            <button type="button" onClick={() => responder("cancelar")}>Cancelar</button>
+          </div>
+        </form>
+      </dialog>
       <dialog ref={dialogo} className="app-dialogo" aria-labelledby="renomear-titulo" onClose={() => setRenomear(null)}>
         {renomear && <form onSubmit={confirmarNome}>
           <h2 id="renomear-titulo">Renomear capítulo</h2>

@@ -5,7 +5,7 @@ import { gravarCapitulo } from "../nucleo/cofre"
 import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar, type Par } from "../nucleo/par"
 import { VERSAO } from "../versao"
-import { Faixa, Inspetor } from "./Ferramentas"
+import { Faixa, Inspetor, type SecaoInspetor } from "./Ferramentas"
 import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
@@ -68,6 +68,8 @@ export type ControleTome = {
   salvar(): Promise<boolean>
   /** Põe o cursor no começo do primeiro título com esse texto (sem diferença de maiúsculas) e rola até ele. */
   irPara(titulo: string): boolean
+  /** Rola até a página `n` do documento (contada de 1) e põe o cursor nela. */
+  irParaPagina(n: number): boolean
 }
 
 const NOME: Record<Anfitriao, string> = { codex: "Runas-Codex", sozinho: "app Runas-Tome" }
@@ -96,6 +98,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [substituidas, setSubstituidas] = useState<number | null>(null)
   // O inspetor começa aberto onde cabe ao lado das páginas, como na maquete do PC.
   const [inspetor, setInspetor] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1180)
+  const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
+  const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
   const [palavras, setPalavras] = useState(0)
   const [escala, setEscala] = useState(zoomGuardado)
@@ -252,6 +256,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       return vista && original ? serializar(vista.documentoAtual(), original) : null
     },
     salvar,
+    irParaPagina: n => editor.current?.irParaPagina(n) ?? false,
     irPara: titulo => {
       const view = editor.current?.view
       if (!view) return false
@@ -388,34 +393,35 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     }}>
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
-        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem}
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao}
         salvar={aoSalvar && <button type="button" disabled={!(sujo || alteradoFora) || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
-      {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
-        <div className="tome-busca-campos">
-          <label>Buscar no documento<input ref={busca} type="search" value={termo} onChange={e => setTermo(e.target.value)} /></label>
-          {painelBusca === "substituir" && <label>Substituir por<input value={troca} onChange={e => setTroca(e.target.value)} /></label>}
-        </div>
-        <div className="tome-busca-opcoes">
-          <label><input type="checkbox" checked={maiusculas} onChange={e => setMaiusculas(e.target.checked)} />Diferenciar maiúsculas e minúsculas</label>
-          <label><input type="checkbox" checked={palavraInteira} onChange={e => setPalavraInteira(e.target.checked)} />Palavra inteira</label>
-        </div>
-        <div className="tome-acoes">
-          <button type="button" disabled={!termo} onClick={() => encontrar(undefined, -1)}>Anterior</button>
-          <button type="submit" disabled={!termo}>Próximo</button>
-          {painelBusca === "substituir" && <>
+      {/* A busca flutua no canto de cima da área das páginas, numa linha só: abrir não move a página. */}
+      <div className="tome-busca-ancora">
+        {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
+          <div className="tome-busca-linha">
+            <input ref={busca} type="search" aria-label="Localizar no documento" placeholder="Localizar" value={termo} onChange={e => setTermo(e.target.value)} />
+            <span className="tome-busca-contagem" role="status" aria-atomic="true">
+              {substituidas !== null && (substituidas === 1 ? "1 trocada · " : substituidas + " trocadas · ")}
+              {resultado && (resultado.total ? resultado.atual + " de " + resultado.total : "Nenhum")}
+            </span>
+            <button type="button" className="tome-icone-so" aria-label="Anterior" title="Anterior (Shift+F3)" disabled={!termo} onClick={() => encontrar(undefined, -1)}><Icone nome="acima" /></button>
+            <button type="submit" className="tome-icone-so" aria-label="Próximo" title="Próximo (Enter ou F3)" disabled={!termo}><Icone nome="abaixo" /></button>
+            <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={maiusculas} aria-label="Diferenciar maiúsculas e minúsculas" title="Diferenciar maiúsculas e minúsculas" onClick={() => setMaiusculas(v => !v)}>Aa</button>
+            <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={palavraInteira} aria-label="Palavra inteira" title="Palavra inteira" onClick={() => setPalavraInteira(v => !v)}><span className="tome-palavra-inteira">ab</span></button>
+            <button type="button" className="tome-icone-so" aria-pressed={painelBusca === "substituir"} aria-label="Substituir" title="Substituir (Ctrl+H)"
+              onClick={() => setPainelBusca(p => p === "substituir" ? "localizar" : "substituir")}><Icone nome="substituir" /></button>
+            <button type="button" className="tome-icone-so" aria-label="Fechar busca" title="Fechar (Esc)" onClick={fecharBusca}><Icone nome="fechar" /></button>
+          </div>
+          {painelBusca === "substituir" && <div className="tome-busca-linha">
+            <input aria-label="Substituir por" placeholder="Substituir por" value={troca} onChange={e => setTroca(e.target.value)} />
             <button type="button" disabled={!termo} onClick={() => substituir(false)}>Substituir</button>
-            <button type="button" disabled={!termo} onClick={() => substituir(true)}>Substituir todas</button>
-          </>}
-          <button type="button" onClick={fecharBusca}>Fechar busca</button>
-        </div>
-        <span role="status" aria-atomic="true">
-          {substituidas !== null && (substituidas === 1 ? "1 ocorrência substituída. " : substituidas + " ocorrências substituídas. ")}
-          {resultado && (resultado.total ? resultado.atual + " de " + resultado.total : "Nenhum resultado.")}
-        </span>
-      </form>}
+            <button type="button" disabled={!termo} onClick={() => substituir(true)}>Todas</button>
+          </div>}
+        </form>}
+      </div>
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <div className="tome-area-editor" data-inspetor={inspetor}>
-        <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} />
+        <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} />
         <div className="tome-viewport">
           <div className="tome-palco" ref={palco}>
             <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />

@@ -11,6 +11,8 @@ const ponte: PonteTome = {
   esquecerRecente: caminho => ipcRenderer.invoke(IPC.esquecerRecente, caminho),
   gravar: (bytes, como, nome) => ipcRenderer.invoke(IPC.gravar, bytes, como, nome),
   novaJanela: () => ipcRenderer.invoke(IPC.novaJanela),
+  fecharLivro: () => ipcRenderer.send(IPC.fecharLivro),
+  aoPedirAbrir: fn => { ipcRenderer.on(IPC.abrirPedido, () => fn()) },
   estado: sujo => ipcRenderer.send(IPC.estado, sujo),
   fechar: () => ipcRenderer.send(IPC.fechar),
   aoPedirSalvarEFechar: fn => { ipcRenderer.on(IPC.salvarEFechar, () => fn()) },
