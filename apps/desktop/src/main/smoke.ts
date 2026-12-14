@@ -35,6 +35,9 @@ export const roteiro = (escrever: boolean) => `(async () => {
   // Selecionar texto mostra a barra de formatação sobre a seleção.
   {
     const t = await esperar(() => { const w = document.createTreeWalker(superficie, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("viagem")) return n; return null })
+    // Na janela pequena do smoke, a linha pode estar atrás da faixa: rola até ela antes de selecionar.
+    t.parentElement.scrollIntoView({ block: "center" })
+    await new Promise(r => setTimeout(r, 300))
     superficie.focus()
     document.getSelection().setBaseAndExtent(t, t.data.indexOf("viagem"), t, t.data.indexOf("viagem") + 6)
     r.barraSelecao = !!(await esperar(() => { const b = document.querySelector(".tome-barra-selecao"); return b && b.style.visibility !== "hidden" && b.querySelectorAll("button").length >= 6 }, 5000))
