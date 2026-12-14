@@ -5,6 +5,7 @@ import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { FerramentasReferencias } from "./FerramentasReferencias"
+import { InserirFicha, SecaoFicha } from "./FerramentasFicha"
 import { MenuColunas, MenuQuebras } from "./FerramentasPagina"
 import { Icone, type NomeIcone } from "./icones"
 import { BotaoGrande, Suspenso } from "./Menus"
@@ -34,9 +35,11 @@ type FaixaProps = {
   inspetor: { id: string; aberto: boolean; alternar: () => void }
   destinos: () => Destino[]
   salvar?: ReactNode
+  /** Um aviso curto na tela (um comando que não pôde ser feito). */
+  avisar: (texto: string) => void
 }
 
-export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar }: FaixaProps) {
+export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar, avisar }: FaixaProps) {
   const id = useId()
   const abas = useRef<(HTMLButtonElement | null)[]>([])
   const [escolhida, setAtiva] = useState(0)
@@ -78,6 +81,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
     </div>,
     <div key="inserir" className="tome-linha-faixa">
       <InserirTabela formato={formato} executar={executar} />
+      <InserirFicha formato={formato} executar={executar} avisar={avisar} />
       <span className="tome-separador" aria-hidden="true" />
       <BotaoGrande rotulo="Quebra de página" icone="quebraPagina" dica="O texto depois do cursor começa na página seguinte"
         desativado={formato?.quebra === undefined} onClick={() => executar(inserirQuebraDe("pagina"), true)} />
@@ -123,7 +127,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
 }
 
 const MEDIDAS = [
-  { attr: "recuo", rotulo: "Recuo da primeira linha (mm)", valores: [0, 2.5, 5, 10, 15, 20, 30] },
+  { attr: "recuo", rotulo: "Recuo 1ª linha (mm)", valores: [0, 2.5, 5, 10, 15, 20, 30] },
   { attr: "entrelinha", rotulo: "Entrelinhas", valores: [1, 1.15, 1.5, 2, 2.5, 3] },
   { attr: "espacoAntes", rotulo: "Espaço antes (pt)", valores: [0, 3, 6, 12, 18, 24, 36, 48] },
   { attr: "espacoDepois", rotulo: "Espaço depois (pt)", valores: [0, 3, 6, 12, 18, 24, 36, 48] },
@@ -136,38 +140,42 @@ export function Inspetor({ id, aberto, formato, executar }: {
   const capitular = formato?.paragrafo.capitular
   const alinhamento = formato?.paragrafo.alinhamento
   return <aside className="tome-inspetor" id={id} aria-labelledby={titulo} hidden={!aberto}>
-    <div className="tome-inspetor-titulo" id={titulo}>Parágrafo</div>
-    <label>Alinhamento
-      <select value={alinhamento === "" ? "misto" : typeof alinhamento === "string" ? alinhamento : "padrao"} disabled={alinhamento === undefined}
-        onChange={e => executar(formatarParagrafo("alinhamento", e.currentTarget.value === "padrao" ? null : e.currentTarget.value))}>
-        {alinhamento === "" && <option value="misto" disabled>Valores variados</option>}
-        <option value="padrao">Padrão</option>
-        {ALINHAMENTOS.map(({ valor, rotulo }) => <option key={valor} value={valor}>{rotulo.replace("Alinhar à", "À")}</option>)}
-      </select>
-    </label>
-    {MEDIDAS.map(({ attr, rotulo, valores }) => {
-      const valor = formato?.paragrafo[attr]
-      const personalizado = typeof valor === "number" && !(valores as readonly number[]).includes(valor)
-      return <label key={attr}>{rotulo}
-        <select value={valor === "" ? "misto" : valor == null ? "padrao" : String(valor)} disabled={valor === undefined}
-          onChange={e => executar(formatarParagrafo(attr, e.currentTarget.value === "padrao" ? null : Number(e.currentTarget.value)))}>
-          {valor === "" && <option value="misto" disabled>Valores variados</option>}
+    <h2 className="tome-oculto" id={titulo}>Inspetor</h2>
+    <SecaoFicha formato={formato} executar={executar} />
+    <details className="tome-secao" open>
+      <summary>Parágrafo</summary>
+      <label className="tome-linha-campo">Alinhamento
+        <select value={alinhamento === "" ? "misto" : typeof alinhamento === "string" ? alinhamento : "padrao"} disabled={alinhamento === undefined}
+          onChange={e => executar(formatarParagrafo("alinhamento", e.currentTarget.value === "padrao" ? null : e.currentTarget.value))}>
+          {alinhamento === "" && <option value="misto" disabled>Valores variados</option>}
           <option value="padrao">Padrão</option>
-          {personalizado && <option value={valor}>{valor.toLocaleString("pt-BR")}</option>}
-          {valores.map(n => <option key={n} value={n}>{n.toLocaleString("pt-BR")}</option>)}
+          {ALINHAMENTOS.map(({ valor, rotulo }) => <option key={valor} value={valor}>{rotulo.replace("Alinhar à", "À")}</option>)}
         </select>
       </label>
-    })}
-    <button type="button" aria-pressed={capitular === "" ? "mixed" : capitular === true} disabled={capitular === undefined}
-      onClick={() => executar(formatarParagrafo("capitular", capitular !== true))}>Capitular</button>
-    {formato && <>
-      <div className="tome-inspetor-titulo tome-inspetor-secao">{formato.colunas.temSelecao ? "Texto selecionado" : "Seção"}</div>
-      <label>Colunas
+      {MEDIDAS.map(({ attr, rotulo, valores }) => {
+        const valor = formato?.paragrafo[attr]
+        const personalizado = typeof valor === "number" && !(valores as readonly number[]).includes(valor)
+        return <label key={attr} className="tome-linha-campo">{rotulo}
+          <select value={valor === "" ? "misto" : valor == null ? "padrao" : String(valor)} disabled={valor === undefined}
+            onChange={e => executar(formatarParagrafo(attr, e.currentTarget.value === "padrao" ? null : Number(e.currentTarget.value)))}>
+            {valor === "" && <option value="misto" disabled>Valores variados</option>}
+            <option value="padrao">Padrão</option>
+            {personalizado && <option value={valor}>{valor.toLocaleString("pt-BR")}</option>}
+            {valores.map(n => <option key={n} value={n}>{n.toLocaleString("pt-BR")}</option>)}
+          </select>
+        </label>
+      })}
+      <button type="button" aria-pressed={capitular === "" ? "mixed" : capitular === true} disabled={capitular === undefined}
+        onClick={() => executar(formatarParagrafo("capitular", capitular !== true))}>Capitular</button>
+    </details>
+    {formato && <details className="tome-secao" open>
+      <summary>Colunas</summary>
+      <label className="tome-linha-campo">{formato.colunas.temSelecao ? "No texto selecionado" : "Nesta seção"}
         <select value={formato.colunas.colunas.n} disabled={formato.colunas.temSelecao && !formato.colunas.podeMarcar}
           onChange={e => executar(aplicarColunas({ ...formato.colunas.colunas, n: Number(e.currentTarget.value) }, formato.colunas.temSelecao ? "selecao" : "secao"))}>
           {Array.from({ length: MAX_COLUNAS }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? "Uma" : n === 2 ? "Duas" : n === 3 ? "Três" : n}</option>)}
         </select>
       </label>
-    </>}
+    </details>}
   </aside>
 }

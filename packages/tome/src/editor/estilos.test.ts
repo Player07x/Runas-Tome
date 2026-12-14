@@ -86,9 +86,10 @@ describe("estilos e tema do documento", () => {
   })
 
   it("ignora fontes e cores arbitrárias vindas de um auxiliar estranho", () => {
-    const a = lerEstilos({ tema: { corpo: "url(https://exemplo.invalid)", texto: "red;display:none", papel: "#AABBCC" },
-      caractere: [{ id: "a", nome: "Válido", tamanho: 10000, fonte: "fantasia", cor: "#F0F1F2" }] })
+    const a = lerEstilos({ tema: { corpo: "url(https://exemplo.invalid)", titulos: 'X", serif; } body { color: red', texto: "red;display:none", papel: "#AABBCC" },
+      caractere: [{ id: "a", nome: "Válido", tamanho: 10000, fonte: "Fonte do Sistema 2", cor: "#F0F1F2" }] })
     expect(a.tema).toEqual({ papel: "#aabbcc" })
-    expect(a.caractere).toEqual([{ id: "a", nome: "Válido", cor: "#f0f1f2" }])
+    // Uma fonte instalada no sistema passa pelo nome da família; um nome com aspas, ponto e vírgula ou chaves, não.
+    expect(a.caractere).toEqual([{ id: "a", nome: "Válido", fonte: "Fonte do Sistema 2", cor: "#f0f1f2" }])
   })
 })

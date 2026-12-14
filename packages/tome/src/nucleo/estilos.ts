@@ -1,5 +1,6 @@
+/** As fontes que vêm com o Tome. O tema e os estilos aceitam também as instaladas no sistema, pelo nome da família. */
 export const FONTES_TEMA = ["EB Garamond", "Cinzel", "Georgia", "Arial", "Geist", "Source Serif 4", "Atkinson Hyperlegible Next"] as const
-export type FonteTema = typeof FONTES_TEMA[number]
+export type FonteTema = string
 
 export type EstiloNomeado = {
   id: string
@@ -33,8 +34,14 @@ const PADROES: Record<TipoEstilo, readonly EstiloNomeado[]> = {
 
 const VAZIO: EstilosDocumento = { paragrafo: [], caractere: [], tema: {} }
 const objeto = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {}
+/**
+ * O nome de uma família de fonte, se é aceitável: letras, números, espaço e `.-_'&+`, até 64 caracteres. O nome vai
+ * para o CSS (entre aspas) e para o auxiliar; nada além disso passa.
+ */
 export function fonteDoTema(v: unknown): FonteTema | undefined {
-  return FONTES_TEMA.find(fonte => fonte === v)
+  if (typeof v !== "string") return undefined
+  const nome = v.trim()
+  return nome.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{N} ._'&+-]*$/u.test(nome) ? nome : undefined
 }
 export function corDoTema(v: unknown): string | undefined {
   if (typeof v === "string" && /^#[\da-f]{6}$/i.test(v)) return v.toLowerCase()

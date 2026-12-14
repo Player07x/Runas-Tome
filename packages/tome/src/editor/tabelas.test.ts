@@ -5,7 +5,7 @@ import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { DocumentoDaVista } from "./documento"
 import {
-  alinharColuna, apagarColuna, apagarTabelaSelecionada, dividirCelula, selecaoSobreTabelas, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
+  alinharColuna, apagarColuna, apagarSelecaoDeTabela, dividirCelula, selecaoSobreTabelas, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
   proximaCelula, quebraNaCelula,
 } from "./tabelas"
 
@@ -133,9 +133,9 @@ describe("tabelas editáveis", () => {
   it("Backspace com a tabela inteira selecionada apaga a tabela; com parte dela, não", () => {
     const ctx = abrir("Antes.\n\n" + md + "\nDepois.\n")
     const parte = celulasDe(ctx.estado, "a1", "b2")
-    expect(apagarTabelaSelecionada(parte)).toBe(false)
+    expect(apagarSelecaoDeTabela(parte)).toBe(false)
     const toda = celulasDe(ctx.estado, "A", "c2")
-    const e = fazer(toda, apagarTabelaSelecionada)
+    const e = fazer(toda, apagarSelecaoDeTabela)
     let tabelas = 0
     e.doc.descendants(n => { if (n.type.name === "tabela") tabelas++ })
     expect(tabelas).toBe(0)
@@ -158,5 +158,13 @@ describe("tabelas editáveis", () => {
     let tabelas = 0
     e.doc.descendants(n => { if (n.type.name === "tabela") tabelas++ })
     expect(tabelas).toBe(0)
+  })
+
+  it("Backspace com linhas ou colunas inteiras selecionadas apaga essas linhas ou colunas", () => {
+    const ctx = abrir(md)
+    const linha = fazer(celulasDe(ctx.estado, "a1", "c1"), apagarSelecaoDeTabela)
+    expect(salvar(linha, ctx).md).toBe("| A | B | C |\n| --- | --- | ---: |\n| a2 | b2 | c2 |\n")
+    const coluna = fazer(celulasDe(ctx.estado, "B", "b2"), apagarSelecaoDeTabela)
+    expect(salvar(coluna, ctx).md).toBe("| A | C |\n| --- | ---: |\n| a1 | c1 |\n| a2 | c2 |\n")
   })
 })

@@ -8,6 +8,7 @@ import { Fragment, type Mark, type Node } from "prosemirror-model"
 import { atributosAux, esquema, marcaAux } from "../esquema"
 import { lerMarkdown, separarFrontmatter, type Fonte } from "./ler"
 import { linhasDoMarkdown } from "../tabelas"
+import { escreverCampos, lerCampos, type CampoFicha } from "../fichas"
 
 /** O nó sem o que é do auxiliar (atributos, marcas e o `id`): é o que o `.md` consegue guardar. */
 export function projetar(no: Node): Node {
@@ -317,7 +318,8 @@ export function escreverBloco(no: Node, anterior: string | null = null): string 
       const t = titulo.childCount ? " " + escreverLinha(titulo, "linha") : ""
       const primeira = `[!${a.tipo}]${a.dobra ?? ""}${t}`
       const resto = blocos(corpo)
-      const texto = resto ? primeira + (corpo[0]?.type.name === "paragrafo" ? "\n" : "\n\n") + resto : primeira
+      const colado = corpo[0]?.type.name === "paragrafo" || corpo[0]?.type.name === "ficha_campos"
+      const texto = resto ? primeira + (colado ? "\n" : "\n\n") + resto : primeira
       return prefixar(texto, "> ", "> ")
     }
     case "lista": case "lista_numerada": {
@@ -350,6 +352,12 @@ export function escreverBloco(no: Node, anterior: string | null = null): string 
       return `${cerca}${a.linguagem}\n${t}${t && !t.endsWith("\n") ? "\n" : ""}${cerca}`
     }
     case "regua": return "---"
+    case "ficha_campos": {
+      const campos = Array.isArray(a.campos) ? a.campos as CampoFicha[] : []
+      // A linha do `.md` volta igual enquanto diz os mesmos campos (outra pontuação, rótulo repetido no valor).
+      if (typeof a.md === "string" && JSON.stringify(lerCampos(a.md)) === JSON.stringify(campos)) return a.md
+      return escreverCampos(campos) || null
+    }
     case "tabela": {
       // As posições cobertas por uma célula mesclada saem vazias: a mesclagem fica no auxiliar.
       const linhas = linhasDoMarkdown(no, a.alinhamentos.length)

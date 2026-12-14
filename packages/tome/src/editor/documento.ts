@@ -99,6 +99,8 @@ const desenho: Record<string, Pick<NodeSpec, "toDOM" | "parseDOM"> & { tableRole
   matematica_bloco: atomico("matematica_bloco", no => String(no.attrs.tex), true),
   // O sumário é pintado no papel; o bloco é só o lugar dele (para selecionar e apagar).
   sumario: atomico("sumario", () => "", true),
+  // Os campos da ficha também são pintados no papel ("3 PM · Feitiço"); editam-se no inspetor.
+  ficha_campos: atomico("ficha_campos", () => "", true),
   bruto: atomico("bruto", no => String(no.attrs.md), true),
   html: atomico("html", no => String(no.attrs.md)),
   comentario: atomico("comentario", () => ""),

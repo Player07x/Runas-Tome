@@ -78,10 +78,11 @@ export const apagarColuna = naTabela(deleteColumn, (a, e, d) => [...a.slice(0, e
 export const apagarTabela: Command = (estado, dispatch) => deleteTable(estado, dispatch)
 
 /**
- * Backspace ou Delete com a tabela inteira selecionada (todas as células, ou a tabela como objeto) apaga a tabela,
- * como no Word. Com só parte das células, as teclas esvaziam as células (o prosemirror-tables faz isso).
+ * Backspace ou Delete com a tabela inteira selecionada (todas as células, ou a tabela como objeto) apaga a tabela, e
+ * com linhas ou colunas inteiras, apaga essas linhas ou colunas, como no Word. Com só algumas células, as teclas
+ * esvaziam as células (o prosemirror-tables faz isso).
  */
-export const apagarTabelaSelecionada: Command = (estado, dispatch) => {
+export const apagarSelecaoDeTabela: Command = (estado, dispatch) => {
   const s = estado.selection
   if (s instanceof NodeSelection && s.node.type.name === "tabela") {
     dispatch?.(estado.tr.deleteSelection().scrollIntoView())
@@ -92,8 +93,11 @@ export const apagarTabelaSelecionada: Command = (estado, dispatch) => {
   if (!t) return false
   let selecionadas = 0
   s.forEachCell(() => { selecionadas++ })
-  if (selecionadas < t.mapa.map.filter((v, i, a) => a.indexOf(v) === i).length) return false
-  return deleteTable(estado, dispatch)
+  if (selecionadas >= t.mapa.map.filter((v, i, a) => a.indexOf(v) === i).length) return deleteTable(estado, dispatch)
+  // Linhas ou colunas inteiras selecionadas: as teclas apagam as linhas (ou colunas), como no Word.
+  if (s.isRowSelection()) return apagarLinha(estado, dispatch)
+  if (s.isColSelection()) return apagarColuna(estado, dispatch)
+  return false
 }
 
 /**

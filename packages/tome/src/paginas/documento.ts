@@ -3,6 +3,7 @@ import { catalogoEstilos, lerColunas, lerEstilos, type Colunas, type EstilosDocu
 import { esquema } from "../nucleo/esquema"
 import { grade } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
+import { separarCampos, tipoDaFicha, type CampoFicha, type TipoFicha } from "../nucleo/fichas"
 import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
 import { mm, pt, type Medidor } from "./medir"
 import type { Bloco, BlocoImagem, BlocoTabela, BlocoTexto, CelulaTabela, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
@@ -10,8 +11,9 @@ import { linhasDaPagina, type Pagina } from "./resultado"
 
 const FAMILIA_CORPO = '"EB Garamond", Georgia, serif'
 const FAMILIA_TITULO = '"Cinzel", Georgia, serif'
+/** A família com a substituta: sem a fonte instalada, o texto sai em Georgia (ou Arial, numa fonte sem serifa). */
 const familiaDoTema = (f: FonteTema) =>
-  JSON.stringify(f) + (f === "Arial" || f === "Geist" || f === "Atkinson Hyperlegible Next" ? ", Arial, sans-serif" : ", Georgia, serif")
+  JSON.stringify(f) + (/mono|code|console/i.test(f) ? ", monospace" : f === "Arial" || f === "Geist" || /sans|grotesk|hyperlegible|^(inter|roboto|ubuntu|noto sans|open sans|lato|helvetica|verdana|tahoma|segoe ui)\b/i.test(f) ? ", Arial, sans-serif" : ", Georgia, serif")
 const SIMBOLOS = new Set(["•", "◦", "▪", "–"])
 const ESPACO_LISTA = mm(5)
 const ESPACO_CAIXA = mm(3)
@@ -53,9 +55,15 @@ type Contexto = {
   subtipo?: "nota" | "celula" | "cabecalho" | "caixa"
   alinhamento?: Alinhamento
   inicial?: boolean
+  /** Dentro de uma ficha de RPG (`[!magia]`…): o título e os rótulos ganham a cor da ficha. */
+  ficha?: TipoFicha | "statblock"
 }
 const NORMAL: Contexto = { esquerda: 0, direita: 0 }
 const RECUO_SUMARIO = mm(4)
+/** As cores da ficha no papel (o ouro do livro impresso do Codex). */
+const FICHA_COR = "#7a5a1e", FICHA_SUAVE = "#6d655c", FICHA_FUNDO = "#f6efdf", FICHA_FIO = "#c9a86a"
+/** O valor do campo como texto: sem `*`, `_` nem os colchetes dos links (`[[Nota|Nome]]` vira "Nome"). */
+const semMarkdown = (s: string) => s.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_=~`]/g, "").trim()
 
 /** As opções do bloco do sumário que o Tome usa (as do plugin Automatic Table of Contents): título e níveis. */
 export function opcoesDoSumario(texto: string): { titulo: string; min: number; max: number } {
@@ -93,7 +101,7 @@ function alinhar(v: unknown): Alinhamento | undefined {
 }
 function mesmoContexto(a: Contexto, b: Contexto): boolean {
   return a.esquerda === b.esquerda && a.direita === b.direita && a.largo === b.largo && a.moldura === b.moldura &&
-    a.marcador === b.marcador && a.subtipo === b.subtipo && a.alinhamento === b.alinhamento && a.inicial === b.inicial
+    a.marcador === b.marcador && a.subtipo === b.subtipo && a.alinhamento === b.alinhamento && a.inicial === b.inicial && a.ficha === b.ficha
 }
 
 export class ConversorDocumento {
@@ -435,6 +443,42 @@ export class ConversorDocumento {
     return blocos
   }
 
+  /**
+   * Os campos da ficha no papel, como no livro impresso do Codex: os rótulos óbvios somem ("3 PM · Feitiço"), a criatura
+   * ganha a linha de atributos, e os outros campos saem com o rótulo em versalete. É texto gerado (sem cursor): clicar
+   * seleciona os campos, que se editam no inspetor.
+   */
+  private camposDaFicha(no: Node, tipo: TipoFicha | "statblock", c: Contexto): Bloco {
+    return this.blocoGuardado(no, c, () => {
+      const lista = atributo(no, "campos")
+      const campos = (Array.isArray(lista) ? lista : []).filter((x): x is CampoFicha =>
+        !!x && typeof (x as CampoFicha).rotulo === "string" && typeof (x as CampoFicha).valor === "string")
+      const { etiquetas, atributos, campos: outros } = separarCampos(tipo, campos.map(x => ({ rotulo: semMarkdown(x.rotulo), valor: semMarkdown(x.valor) })))
+      const texto = (partes: { texto: string; rotulo?: boolean }[], contexto: Contexto, italico = false) => {
+        const filhos = partes.filter(p => p.texto).map(p => esquema.text(p.texto, p.rotulo
+          ? [esquema.marks.negrito.create(), esquema.marks.estilo_texto.create({ cor: FICHA_COR, versalete: true })]
+          : italico ? [esquema.marks.italico.create(), esquema.marks.estilo_texto.create({ cor: FICHA_SUAVE })] : []))
+        const bloco = this.texto(nos.paragrafo.create(null, filhos), contexto, new Map())
+        bloco.gerado = true
+        return bloco
+      }
+      // A tabela ocupa a caixa inteira; o texto dela recua como o título e o corpo da ficha.
+      const base: Contexto = { ...c, subtipo: "celula", esquerda: ESPACO_CAIXA, direita: ESPACO_CAIXA, alinhamento: "esquerda" }
+      const linhas: BlocoTabela["linhas"] = []
+      const largura = Math.max(1, atributos.length)
+      if (etiquetas.length) linhas.push({ celulas: [{ blocos: [texto([{ texto: etiquetas.join(" · ") }], base, true)], colspan: largura, cabecalho: false }] })
+      if (atributos.length) linhas.push({ celulas: atributos.map(a => ({
+        blocos: [texto([{ texto: a.rotulo, rotulo: true }, { texto: "\n" + a.valor }], { ...base, alinhamento: "centro" })], colspan: 1, cabecalho: false,
+      })) })
+      if (outros.length) linhas.push({ celulas: [{ blocos: [texto(outros.flatMap((campo, i) => [
+        ...i ? [{ texto: " · " }] : [], { texto: campo.rotulo, rotulo: true }, { texto: " " + campo.valor }]), base)], colspan: largura, cabecalho: false }] })
+      return {
+        chave: no, largo: c.largo, moldura: c.moldura, tipo: "tabela", linhas, cabecalhos: 0, repetirCabecalho: false,
+        larguraToda: true, preenchimento: mm(0.4), antes: 0, depois: mm(1.5), semBordas: true,
+      }
+    })
+  }
+
   private blocoGuardado(no: Node, contexto: Contexto, criar: () => Bloco, dependeDe: readonly BlocoTexto[] = []): Bloco {
     const anteriores = this.outros.get(no) ?? []
     const existente = anteriores.find(e => mesmoContexto(contexto, e.contexto) &&
@@ -465,8 +509,11 @@ export class ConversorDocumento {
   private moldura(no: Node, tipo: string): Moldura {
     let moldura = this.molduras.get(no)
     if (!moldura) {
-      moldura = { id: no, tipo, manterJunto: tipo !== "citacao",
-        bordaEsquerda: "var(--line-strong, #99814e)", fundo: tipo === "citacao" ? null : "var(--panel-2, #f0e5cc)" }
+      moldura = tipoDaFicha(tipo)
+        // A ficha: papel dourado claro com o fio fino em volta, como a ficha do livro impresso do Codex.
+        ? { id: no, tipo, manterJunto: true, fundo: FICHA_FUNDO, borda: FICHA_FIO }
+        : { id: no, tipo, manterJunto: tipo !== "citacao",
+          bordaEsquerda: "var(--line-strong, #99814e)", fundo: tipo === "citacao" ? null : "var(--panel-2, #f0e5cc)" }
       this.molduras.set(no, moldura)
     }
     return moldura
@@ -494,12 +541,16 @@ export class ConversorDocumento {
       const tipo = no.type === nos.citacao ? "citacao" : cadeia(atributo(no, "tipo"))
       const largo = c.largo || ["largo", "livro-largo", "largura-toda"].includes(tipo)
       const moldura = largo ? c.moldura : this.moldura(no, tipo)
+      const ficha = no.type === nos.caixa ? tipoDaFicha(tipo) ?? undefined : undefined
       no.forEach(filho => {
         if (filho.type === nos.caixa_titulo && !filho.textContent.trim()) return
-        this.acrescentar(filho, {
+        const dentro: Contexto = {
           ...c, largo, moldura, inicial: false, esquerda: c.esquerda + (largo ? 0 : ESPACO_CAIXA),
           direita: c.direita + (largo ? 0 : ESPACO_CAIXA), subtipo: filho.type === nos.caixa_titulo ? "caixa" : c.subtipo,
-        }, notas, destino)
+          ...(ficha ? { ficha } : {}),
+        }
+        if (filho.type === nos.ficha_campos) { if (ficha) destino.push(this.camposDaFicha(filho, ficha, dentro)); return }
+        this.acrescentar(filho, dentro, notas, destino)
       })
       return
     }
@@ -580,20 +631,21 @@ export class ConversorDocumento {
     const codigo = no.type === nos.bloco_codigo
     const literal = no.type === nos.bruto ? cadeia(atributo(no, "md")) :
       no.type === nos.matematica_bloco ? cadeia(atributo(no, "tex")) : null
-    const tamanho = pt(estiloPar?.tamanho ?? (nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 :
+    const tamanho = pt(estiloPar?.tamanho ?? (nivel === 1 ? 24 : nivel === 2 ? 16 : nivel ? 13 : c.ficha && c.subtipo === "caixa" ? this.estilo.corpoPt * 1.1 :
       c.subtipo === "cabecalho" || codigo ? 8 : c.subtipo === "celula" || c.subtipo === "nota" ? 9 : this.estilo.corpoPt))
     const fatorEntrelinha = medidaDeParagrafo(no, "entrelinha", 1, 3) ?? (nivel === 1 ? 1.15 : this.estilo.entrelinha)
     let maiorCorpo = tamanho
     const recuo = medidaDeParagrafo(no, "recuo", 0, 30)
     const espacoAntes = medidaDeParagrafo(no, "espacoAntes", 0, 48)
     const espacoDepois = medidaDeParagrafo(no, "espacoDepois", 0, 48)
-    const fonteTema = estiloPar?.fonte ?? (nivel ? this.tema.titulos : this.tema.corpo)
-    const familia = codigo ? "monospace" : fonteTema ? familiaDoTema(fonteTema) : nivel ? this.estilo.fonteTitulo : this.estilo.fonteCorpo
+    const tituloDaFicha = !!c.ficha && c.subtipo === "caixa"
+    const fonteTema = estiloPar?.fonte ?? (nivel || tituloDaFicha ? this.tema.titulos : this.tema.corpo)
+    const familia = codigo ? "monospace" : fonteTema ? familiaDoTema(fonteTema) : nivel || tituloDaFicha ? this.estilo.fonteTitulo : this.estilo.fonteCorpo
     const alinhamento = alinhar(atributo(no, "alinhamento")) ?? c.alinhamento ??
       (nivel || codigo || literal !== null || c.subtipo ? "esquerda" : this.estilo.alinhamento)
     const forte = estiloPar?.negrito ?? (!!nivel || c.subtipo === "caixa" || c.subtipo === "cabecalho")
     const fonte = `${estiloPar?.italico ? "italic " : ""}${forte ? 700 : 400} ${tamanho}px ${familia}`
-    const corBase = estiloPar?.cor ?? this.tema.texto ?? null
+    const corBase = estiloPar?.cor ?? (tituloDaFicha ? FICHA_COR : this.tema.texto ?? null)
     const trechos: Trecho[] = []
     let posicoes: number[] | undefined, referencias: Map<number, NotaRodape> | undefined
     let texto = ""
@@ -630,8 +682,12 @@ export class ConversorDocumento {
       const italico = marcas.includes("italico") || (estiloChar?.italico ?? estiloPar?.italico)
       const tamanhoFinal = (sobrescrito || subscrito ? 0.72 : 1) * (tamanhoTrecho ? pt(tamanhoTrecho) : tamanho)
       if (estiloChar?.tamanho && tamanhoFinal > maiorCorpo) maiorCorpo = tamanhoFinal
-      const font = `${italico ? "italic " : ""}${peso} ${tamanhoFinal}px ${marcas.includes("codigo") ? "monospace" : familiaTrecho ? JSON.stringify(familiaTrecho) : estiloChar?.fonte ? familiaDoTema(estiloChar.fonte) : familia}`
-      const aparencia = { fonte: font, marcas, cor: cadeia(estilo?.attrs.cor) || estiloChar?.cor || corBase,
+      // Na ficha, o rótulo em negrito no texto ("**Ampliação:**") sai em versalete, na cor da ficha.
+      const rotuloDaFicha = !!c.ficha && c.subtipo !== "caixa" && marcas.includes("negrito") && filho.isText &&
+        (filho.text ?? "").length <= 30 && (/:\s*$/.test(filho.text ?? "") || /^\s*:/.test(no.childAfter(ate).node?.text ?? ""))
+      const versalete = estilo?.attrs.versalete === true || rotuloDaFicha
+      const font = `${italico ? "italic " : ""}${versalete ? "small-caps " : ""}${peso} ${tamanhoFinal}px ${marcas.includes("codigo") ? "monospace" : familiaTrecho ? JSON.stringify(familiaTrecho) : estiloChar?.fonte ? familiaDoTema(estiloChar.fonte) : familia}`
+      const aparencia = { fonte: font, marcas, cor: cadeia(estilo?.attrs.cor) || estiloChar?.cor || (rotuloDaFicha ? FICHA_COR : corBase),
         deslocamento: sobrescrito ? -tamanho * 0.35 : subscrito ? tamanho * 0.2 : 0 }
       if (filho.isText) incluir(filho.text ?? "", posicao, ate, aparencia)
       else if (filho.type === nos.quebra) incluir("\n", posicao, ate, aparencia)

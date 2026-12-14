@@ -214,6 +214,38 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
 
   useEffect(() => { mudou.current?.(sujo) }, [sujo])
 
+  // O aviso (documento salvo, um comando que não deu) aparece por uns segundos sobre a página e some.
+  useEffect(() => {
+    if (!mensagem) return
+    const t = setTimeout(() => setMensagem(""), 4000)
+    return () => clearTimeout(t)
+  }, [mensagem])
+
+  // A altura da faixa, da barra de status e da área que rola: o inspetor fica preso entre as duas enquanto as páginas
+  // rolam (o CSS lê as três medidas).
+  const raiz = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = raiz.current
+    if (!el) return
+    const janela = el.ownerDocument.defaultView!
+    let rolavel: HTMLElement | null = null
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const { overflowY } = janela.getComputedStyle(p)
+      if (overflowY === "auto" || overflowY === "scroll") { rolavel = p; break }
+    }
+    const medir = () => {
+      const faixa = el.querySelector<HTMLElement>(":scope > .tome-faixa"), status = el.querySelector<HTMLElement>(":scope > .tome-status")
+      el.style.setProperty("--tome-faixa-altura", (faixa?.offsetHeight ?? 0) + "px")
+      el.style.setProperty("--tome-status-altura", (status?.offsetHeight ?? 0) + "px")
+      el.style.setProperty("--tome-vista-altura", (rolavel?.clientHeight ?? janela.innerHeight) + "px")
+    }
+    const ro = new janela.ResizeObserver(medir)
+    for (const alvo of [el.querySelector(":scope > .tome-faixa"), el.querySelector(":scope > .tome-status"), rolavel]) if (alvo) ro.observe(alvo)
+    janela.addEventListener("resize", medir)
+    medir()
+    return () => { ro.disconnect(); janela.removeEventListener("resize", medir) }
+  }, [])
+
   useImperativeHandle(ref, () => ({
     documento: () => {
       const vista = editor.current, original = fonte.current
@@ -269,11 +301,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     setSubstituidas(feito.substituidas)
   }
 
-  function executar(comando: Command, focar = false) {
+  function executar(comando: Command, focar = false): boolean {
     const view = editor.current?.view
-    if (!view || view.composing) return
+    if (!view || view.composing) return false
     // Com `focar`, o foco volta ao texto depois do comando, como no Word (Ctrl+Z, digitação e setas seguem dali).
-    if (comando(view.state, view.dispatch, view) && focar) view.focus()
+    const feito = comando(view.state, view.dispatch, view)
+    if (feito && focar) view.focus()
+    return feito
   }
 
   function inserirQuebra() {
@@ -331,7 +365,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   }
 
   return (
-    <section className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
+    <section ref={raiz} className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === "Escape" && painelBusca) { e.preventDefault(); fecharBusca(); return }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "0"].includes(e.key)) {
@@ -354,7 +388,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     }}>
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
-        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []}
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem}
         salvar={aoSalvar && <button type="button" disabled={!(sujo || alteradoFora) || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
       {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
         <div className="tome-busca-campos">
@@ -379,8 +413,6 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           {resultado && (resultado.total ? resultado.atual + " de " + resultado.total : "Nenhum resultado.")}
         </span>
       </form>}
-      {mensagem && <div className="tome-mensagem" role="status">{mensagem}</div>}
-      {linkAtual && <div className="tome-mensagem tome-dica-link" role="status">“{linkAtual}”: Alt+Enter ou Ctrl + clique abre.</div>}
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <div className="tome-area-editor" data-inspetor={inspetor}>
         <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} />
@@ -390,6 +422,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
             <div ref={area} />
           </div>
         </div>
+      </div>
+      {/* Os avisos flutuam sobre a página, presos acima da barra de status: não empurram o texto. */}
+      <div className="tome-avisos">
+        {mensagem && <div className="tome-mensagem" role="status">{mensagem}</div>}
+        {linkAtual && <div className="tome-mensagem tome-dica-link" role="status">“{linkAtual}”: Alt+Enter ou Ctrl + clique abre.</div>}
       </div>
       <footer className="tome-status" aria-label="Barra de status">
         <span>Página {(paginas?.antes ?? 0) + pagina.atual} de {paginas ? Math.max(paginas.livro, paginas.antes + pagina.total) : pagina.total}</span>
