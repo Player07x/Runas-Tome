@@ -479,3 +479,54 @@
 .runas-tome .tome-fonte-lista [role="option"]:hover, .runas-tome .tome-fonte-lista [data-ativo="true"] { background: var(--tome-hover); }
 .runas-tome .tome-fonte-lista [aria-selected="true"] { color: var(--tome-foco); font-weight: 600; }
 .runas-tome .tome-fonte-grupo { padding: 6px 8px 2px; font: 600 11.5px/1.3 var(--font-sans, system-ui, sans-serif); color: var(--tome-suave); text-transform: uppercase; letter-spacing: .04em; }
+
+/* Busca flutuante (B6): uma linha no canto de cima da área das páginas, presa logo abaixo da faixa. Não empurra nada. */
+.runas-tome .tome-busca-ancora { position: sticky; top: var(--tome-faixa-altura, 0px); z-index: 5; height: 0; }
+.runas-tome .tome-busca-ancora .tome-busca {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  display: grid;
+  gap: 4px;
+  width: min(520px, calc(100% - 32px));
+  padding: 4px;
+  border: 1px solid var(--tome-linha-forte);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .3);
+}
+.runas-tome .tome-busca-linha { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.runas-tome .tome-busca-linha input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 3px 8px; font-size: 14px; }
+.runas-tome .tome-busca-linha > button:not(.tome-icone-so) { min-height: 32px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
+.runas-tome .tome-busca-linha .tome-icone-so { inline-size: 32px; min-width: 32px; min-height: 32px; }
+.runas-tome .tome-busca-contagem { flex: none; padding-inline: 6px; font-size: 12.5px; color: var(--tome-suave); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.runas-tome .tome-busca-opcao { font-size: 13px; }
+.runas-tome .tome-palavra-inteira { border-bottom: 1.5px solid currentColor; line-height: 1.1; padding-inline: 1px; }
+
+/* Faixa compacta (B7): no PC, as abas, as ferramentas da aba e o Inspetor/Salvar numa linha só quando cabem; os
+   botões grandes viram ícone e nome lado a lado. */
+@media (pointer: fine) {
+  @container tome (min-width: 681px) {
+    .runas-tome > .tome-faixa { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; padding-inline: 6px; }
+    .runas-tome > .tome-faixa > .tome-faixa-topo { display: contents; }
+    .runas-tome > .tome-faixa .tome-abas { order: 1; gap: 0; padding-block: 3px; }
+    .runas-tome > .tome-faixa .tome-paineis { order: 2; flex: 1 1 0; min-width: min(100%, 420px); padding: 3px 4px; border-inline-start: 1px solid var(--tome-linha); }
+    .runas-tome > .tome-faixa .tome-faixa-atalhos { order: 3; margin-inline-start: auto; padding-block: 3px; }
+    .runas-tome > .tome-faixa .tome-abas button { min-height: 30px; padding: 2px 9px; }
+  }
+  .runas-tome button.tome-grande { grid-auto-flow: column; gap: 5px; min-height: 32px; min-width: 32px; padding: 3px 8px; font-size: 13px; }
+  .runas-tome button.tome-grande > .tome-icone:first-child { inline-size: 18px; block-size: 18px; }
+  .runas-tome .tome-linha-faixa > .tome-separador { block-size: 22px; }
+}
+
+/* Estilos no inspetor, com a prévia de cada um. */
+.runas-tome .tome-estilos-lista { display: grid; gap: 6px; }
+.runas-tome .tome-estilos-lista ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.runas-tome .tome-estilos-lista li button { width: 100%; text-align: start; border-color: transparent; background: transparent; min-height: 32px; padding: 3px 8px; line-height: 1.2; }
+.runas-tome .tome-estilos-lista li button[aria-pressed="true"] { border-color: var(--tome-foco); }
+.runas-tome .tome-segmentado { display: flex; }
+.runas-tome .tome-segmentado button { flex: 1; min-height: 30px; padding: 2px 8px; font-size: 13px; border-radius: 0; }
+.runas-tome .tome-segmentado button:first-child { border-radius: 6px 0 0 6px; }
+.runas-tome .tome-segmentado button:last-child { border-radius: 0 6px 6px 0; margin-inline-start: -1px; }
+.runas-tome .tome-segmentado [aria-checked="true"] { color: var(--tome-foco); border-color: var(--tome-foco); background: var(--tome-elevado); position: relative; }
+.runas-tome .tome-subsecao > summary { min-height: 30px; display: flex; align-items: center; font-size: 13px; color: var(--tome-suave); cursor: pointer; }
+.runas-tome .tome-inspetor .tome-formulario-duplo { grid-template-columns: minmax(0, 1fr); width: auto; }

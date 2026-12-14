@@ -1,7 +1,7 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import type { Command } from "prosemirror-state"
 import type { EstilosDocumento } from "../nucleo/estilos"
-import { AplicarEstilos, EditarEstilos, EditarTema } from "./EstilosETema"
+import { AplicarEstilos, EditarEstilos, EditarTema, ListaDeEstilos } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { FerramentasReferencias } from "./FerramentasReferencias"
@@ -16,7 +16,8 @@ import type { Destino } from "./referencias"
 import { alternarMarca, formatarParagrafo, limparFormatacao, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
 // "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
-const ABAS = ["Início", "Inserir", "Layout", "Referências", "Revisão", "Tabela"] as const
+// A Revisão saiu: só repetia o Localizar e o Substituir, que estão no Início e na busca (Ctrl+F, Ctrl+H).
+const ABAS = ["Início", "Inserir", "Layout", "Referências", "Tabela"] as const
 const ALINHAMENTOS = [
   { valor: "esquerda", rotulo: "Alinhar à esquerda" }, { valor: "centro", rotulo: "Centralizar" },
   { valor: "direita", rotulo: "Alinhar à direita" }, { valor: "justificado", rotulo: "Justificar" },
@@ -37,9 +38,12 @@ type FaixaProps = {
   salvar?: ReactNode
   /** Um aviso curto na tela (um comando que não pôde ser feito). */
   avisar: (texto: string) => void
+  /** Abre o inspetor numa seção (os estilos e o tema moram lá, ao lado das páginas). */
+  abrirSecao: (secao: SecaoInspetor) => void
 }
+export type SecaoInspetor = "estilos" | "tema"
 
-export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar, avisar }: FaixaProps) {
+export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar, avisar, abrirSecao }: FaixaProps) {
   const id = useId()
   const abas = useRef<(HTMLButtonElement | null)[]>([])
   const [escolhida, setAtiva] = useState(0)
@@ -91,18 +95,10 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <MenuColunas formato={formato} executar={executar} />
       <MenuQuebras formato={formato} executar={executar} inserirQuebraLinha={inserirQuebra} />
       <span className="tome-separador" aria-hidden="true" />
-      <Suspenso rotulo="Estilos" icone="estilos" papel="dialog" dica="Criar e editar os estilos de parágrafo e de caractere">
-        {() => <EditarEstilos config={estilos} executar={executar} />}
-      </Suspenso>
-      <Suspenso rotulo="Tema" icone="tema" papel="dialog" dica="Fontes e cores do documento">
-        {() => <EditarTema config={estilos} executar={executar} />}
-      </Suspenso>
+      <BotaoGrande rotulo="Estilos" icone="estilos" dica="Os estilos com prévia, no painel ao lado das páginas" onClick={() => abrirSecao("estilos")} />
+      <BotaoGrande rotulo="Tema" icone="tema" dica="Fontes e cores do documento, no painel ao lado das páginas" onClick={() => abrirSecao("tema")} />
     </div>,
     <FerramentasReferencias key="referencias" formato={formato} executar={executar} destinos={destinos} />,
-    <div key="revisao" className="tome-linha-faixa">
-      <BotaoGrande rotulo="Localizar" icone="localizar" dica="Localizar (Ctrl+F)" onClick={() => abrirBusca()} />
-      <BotaoGrande rotulo="Substituir" icone="substituir" dica="Localizar e substituir (Ctrl+H)" onClick={() => abrirBusca(true)} />
-    </div>,
     <FerramentasTabela key="tabela" formato={formato} executar={executar} />,
   ]
   return <div className="tome-faixa">
@@ -133,9 +129,20 @@ const MEDIDAS = [
   { attr: "espacoDepois", rotulo: "Espaço depois (pt)", valores: [0, 3, 6, 12, 18, 24, 36, 48] },
 ] as const satisfies readonly { attr: AtributoParagrafo; rotulo: string; valores: readonly number[] }[]
 
-export function Inspetor({ id, aberto, formato, executar }: {
+export function Inspetor({ id, aberto, formato, executar, estilos, pedida }: {
   id: string; aberto: boolean; formato: EstadoFormatacao | null; executar: (comando: Command, focar?: boolean) => void
+  estilos: EstilosDocumento
+  /** A seção que a faixa pediu (abre, rola até ela e põe o foco no título). `vez` muda a cada pedido. */
+  pedida: { secao: SecaoInspetor; vez: number } | null
 }) {
+  const secoes = useRef<Partial<Record<SecaoInspetor, HTMLDetailsElement | null>>>({})
+  useEffect(() => {
+    const el = pedida && secoes.current[pedida.secao]
+    if (!el) return
+    el.open = true
+    el.scrollIntoView({ block: "nearest" })
+    el.querySelector("summary")?.focus()
+  }, [pedida])
   const titulo = id + "-titulo"
   const capitular = formato?.paragrafo.capitular
   const alinhamento = formato?.paragrafo.alinhamento
@@ -177,5 +184,17 @@ export function Inspetor({ id, aberto, formato, executar }: {
         </select>
       </label>
     </details>}
+    <details className="tome-secao" ref={el => { secoes.current.estilos = el }}>
+      <summary>Estilos</summary>
+      <ListaDeEstilos config={estilos} formato={formato} executar={executar} />
+      <details className="tome-subsecao">
+        <summary>Criar e editar estilos</summary>
+        <EditarEstilos config={estilos} executar={executar} />
+      </details>
+    </details>
+    <details className="tome-secao" ref={el => { secoes.current.tema = el }}>
+      <summary>Tema</summary>
+      <EditarTema config={estilos} executar={executar} />
+    </details>
   </aside>
 }
