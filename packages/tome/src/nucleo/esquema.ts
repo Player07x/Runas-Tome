@@ -44,10 +44,15 @@ const nos: Record<string, NodeSpec> = {
   /** Callout do Obsidian (`> [!magia] Título`): fichas, caixas temáticas, colunas e bloco largo do Codex. */
   caixa: {
     group: "bloco",
-    content: "caixa_titulo bloco*",
+    content: "caixa_titulo ficha_campos? bloco*",
     defining: true,
     attrs: { tipo: { default: "nota" }, dobra: { default: null } },
   },
+  /**
+   * Os campos de uma ficha (`**Custo:** 3 PM · **Tipo:** Feitiço`), logo depois do título do callout. `md`: a linha
+   * como estava no `.md`, que volta igual enquanto os campos não mudam.
+   */
+  ficha_campos: { atom: true, selectable: true, attrs: { campos: { default: [] }, md: { default: null } } },
   /** O título da caixa, na primeira linha (`[!tipo] título`). Vazio quando o `.md` não tem título. */
   caixa_titulo: { content: "inline*", attrs: { ...ID }, defining: true },
   lista: {

@@ -7,6 +7,7 @@
  * do documento. O bloco que tinha esse HTML fica marcado como `convertido`: ao salvar, ele sai em Markdown básico e a
  * formatação vai para o auxiliar. HTML que o Tome não entende fica guardado como está.
  */
+import { lerCampos, tipoDaFicha } from "../fichas"
 import type { SyntaxNode } from "@lezer/common"
 import { Fragment, type Mark, type Node } from "prosemirror-model"
 import { esquema, marcaAux } from "../esquema"
@@ -440,7 +441,12 @@ class Blocos {
     const fimTitulo = fimLinha < 0 || fimLinha > primeiro.to ? primeiro.to : fimLinha
     const titulo = this.lt.textual("caixa_titulo", {}, primeiro, primeiro.from + m[0].length, fimTitulo)
     const corpo: Node[] = []
-    if (fimTitulo < primeiro.to) corpo.push(this.lt.textual("paragrafo", {}, primeiro, fimTitulo + 1, primeiro.to))
+    // Numa ficha, o resto do primeiro parágrafo (logo abaixo do título) são os campos, se for só `**Rótulo:** valor`.
+    const restoMd = fimTitulo < primeiro.to ? this.md.slice(fimTitulo + 1, primeiro.to) : ""
+    const linhasCampos = restoMd.split("\n").map(l => l.replace(/^[ \t]*(?:>[ \t]?)*/, "")).join("\n")
+    const campos = tipoDaFicha(m[1]) && restoMd ? lerCampos(linhasCampos) : null
+    if (campos) corpo.push(n.ficha_campos.create({ campos, md: linhasCampos.trim() }))
+    else if (fimTitulo < primeiro.to) corpo.push(this.lt.textual("paragrafo", {}, primeiro, fimTitulo + 1, primeiro.to))
     for (let c = primeiro.nextSibling; c; c = c.nextSibling) if (!MARCADORES.has(c.name)) corpo.push(...this.bloco(c))
     return n.caixa.create({ tipo: m[1], dobra: m[2] || null }, [titulo, ...corpo])
   }

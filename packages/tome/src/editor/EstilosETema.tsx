@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import type { Command } from "prosemirror-state"
-import { catalogoEstilos, FONTES_TEMA, fonteDoTema, type EstilosDocumento, type TemaDocumento, type TipoEstilo } from "../nucleo/estilos"
+import { catalogoEstilos, fonteDoTema, type EstilosDocumento, type TemaDocumento, type TipoEstilo } from "../nucleo/estilos"
+import { EscolherFonte } from "./EscolherFonte"
 import { aplicarEstiloCaractere, aplicarEstiloParagrafo, salvarEstilo, trocarTema } from "./estilos"
 import type { EstadoFormatacao } from "./formatacao"
 
@@ -28,10 +29,6 @@ export function AplicarEstilos({ config, formato, executar, compacto }: Edicao &
       </select>
     </label>
   </fieldset>
-}
-
-function OpcoesFonte() {
-  return <><option value="">Padrão</option>{FONTES_TEMA.map(f => <option key={f} value={f}>{f}</option>)}</>
 }
 
 export function EditarEstilos({ config, executar }: Edicao) {
@@ -89,7 +86,7 @@ export function EditarEstilos({ config, executar }: Edicao) {
         </select>
       </label>
       <label>Nome do estilo<input required maxLength={64} value={nome} onChange={e => setNome(e.currentTarget.value)} /></label>
-      <label>Fonte do estilo<select value={fonte} onChange={e => setFonte(e.currentTarget.value)}><OpcoesFonte /></select></label>
+      <EscolherFonte rotulo="Fonte do estilo" valor={fonte} aoEscolher={setFonte} />
       <label>Tamanho do estilo (pt)<input type="number" min={6} max={48} step="any" value={tamanho} onChange={e => setTamanho(e.currentTarget.value)} /></label>
       <label>Cor do estilo<input value={cor} pattern="#[0-9A-Fa-f]{6}" placeholder="#334466" onChange={e => setCor(e.currentTarget.value)} /></label>
       <label>Peso do estilo<select value={negrito} onChange={e => setNegrito(e.currentTarget.value)}>
@@ -112,12 +109,8 @@ export function EditarTema({ config, executar }: Edicao) {
       executar(trocarTema(tema))
       setMensagem("Tema aplicado ao documento.")
     }}>
-      <label>Fonte do corpo<select value={tema.corpo ?? ""} onChange={e => { const corpo = fonteDoTema(e.currentTarget.value); setTema(t => ({ ...t, corpo })) }}>
-        <OpcoesFonte />
-      </select></label>
-      <label>Fonte dos títulos<select value={tema.titulos ?? ""} onChange={e => { const titulos = fonteDoTema(e.currentTarget.value); setTema(t => ({ ...t, titulos })) }}>
-        <OpcoesFonte />
-      </select></label>
+      <EscolherFonte rotulo="Fonte do corpo" valor={tema.corpo ?? ""} aoEscolher={f => { const corpo = fonteDoTema(f); setTema(t => ({ ...t, corpo })) }} />
+      <EscolherFonte rotulo="Fonte dos títulos" valor={tema.titulos ?? ""} aoEscolher={f => { const titulos = fonteDoTema(f); setTema(t => ({ ...t, titulos })) }} />
       <label>Cor do texto<input value={tema.texto ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#334466"
         onChange={e => { const texto = e.currentTarget.value; setTema(t => ({ ...t, texto })) }} /></label>
       <label>Cor do papel<input value={tema.papel ?? ""} pattern="#[0-9A-Fa-f]{6}" placeholder="#F5F1E8"

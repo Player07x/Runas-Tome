@@ -1,3 +1,4 @@
+import { estadoFicha, mesmaFicha, type EstadoFicha } from "./fichas"
 import { toggleMark } from "prosemirror-commands"
 import type { Mark, Node } from "prosemirror-model"
 import type { Command, EditorState } from "prosemirror-state"
@@ -99,6 +100,8 @@ export type EstadoFormatacao = {
   colunas: EstadoColunas
   /** A quebra antes do parágrafo do cursor; `undefined` quando ali não cabe quebra. */
   quebra: TipoQuebra | null | undefined
+  /** Presente com o cursor numa ficha de RPG (ou com os campos dela selecionados). */
+  ficha?: EstadoFicha
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
@@ -142,6 +145,7 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     referencia: estadoReferencia(estado),
     colunas: estadoColunas(estado),
     quebra: estadoQuebra(estado),
+    ficha: estadoFicha(estado),
   }
 }
 
@@ -157,5 +161,5 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.referencia.mostrar === b.referencia.mostrar && a.referencia.podeAncorar === b.referencia.podeAncorar &&
     a.referencia.podeInserir === b.referencia.podeInserir && a.quebra === b.quebra &&
     mesmasColunas(a.colunas.colunas, b.colunas.colunas) && a.colunas.temSelecao === b.colunas.temSelecao &&
-    a.colunas.podeMarcar === b.colunas.podeMarcar
+    a.colunas.podeMarcar === b.colunas.podeMarcar && mesmaFicha(a.ficha, b.ficha)
 }

@@ -16,6 +16,10 @@ const CAMINHOS = {
   menos: "M5 12h14",
   mais: "M12 5v14M5 12h14",
   abaixo: "M7 10l5 5 5-5",
+  acima: "M7 14l5-5 5 5",
+  fechar: "M6 6l12 12M18 6L6 18",
+  ficha: "M7 4h10a2 2 0 0 1 2 2v13l-3-2-3 2-3-2-3 2V6a2 2 0 0 1 2-2zM9 9h6M9 13h6",
+  fonte: "M4 19l5-14h1l5 14M6.2 13.5h6.6M16 19v-6.5a2.5 2.5 0 0 1 5 0V19M16 15.5h5",
   // Inserir e Layout
   tabela: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14M15 5v14",
   quebraPagina: "M6 3v5h12V3M6 21v-5h12v5M3 12h2.5M8.5 12h3M14.5 12h3M20.5 12H21",
