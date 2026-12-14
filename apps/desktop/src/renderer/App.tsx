@@ -38,7 +38,30 @@ export function App() {
   livroAtual.current = livro
 
   const sujo = !!livro && (livro.alterado || editorSujo)
-  const livre = !livro || (!livro.noDisco && !sujo)
+  // A pergunta "Salvar as mudanças?" antes de trocar de livro na mesma janela.
+  const dialogoSalvar = useRef<HTMLDialogElement>(null)
+  const resposta = useRef<((r: "salvar" | "descartar" | "cancelar") => void) | null>(null)
+  function perguntar(): Promise<"salvar" | "descartar" | "cancelar"> {
+    return new Promise(resolver => {
+      resposta.current = resolver
+      dialogoSalvar.current?.showModal()
+    })
+  }
+  function responder(r: "salvar" | "descartar" | "cancelar") {
+    const f = resposta.current
+    resposta.current = null
+    if (dialogoSalvar.current?.open) dialogoSalvar.current.close()
+    f?.(r)
+  }
+  /** Antes de trocar de livro: se há algo não salvo, pergunta. `false` se o usuário desistiu (ou o salvar não gravou). */
+  async function liberar(): Promise<boolean> {
+    if (!sujo) return true
+    const r = await perguntar()
+    if (r === "cancelar") return false
+    return r === "salvar" ? salvar() : true
+  }
+  const liberarAgora = useRef(liberar)
+  liberarAgora.current = liberar
 
   useEffect(() => { ponte.estado(sujo) }, [sujo])
   useEffect(() => {
@@ -125,22 +148,40 @@ export function App() {
 
   useEffect(() => {
     ponte.aoPedirSalvarEFechar(() => { void salvar().then(ok => { if (ok) ponte.fechar() }) })
+    // Um .tom aberto pelo gerenciador de arquivos com o app já aberto: troca de livro nesta janela.
+    ponte.aoPedirAbrir(() => {
+      void liberarAgora.current().then(async ok => {
+        if (!ok) return
+        try { const a = await ponte.inicial(); if (a) carregar(a) } catch (erro) { setAviso(mensagemDe(erro)) }
+      })
+    })
   }, [])
 
+  // Janela única, como no Office: abrir, criar e voltar ao Início trocam o livro desta janela.
   async function abrir(recente?: string) {
+    if (!await liberar()) return
     try {
-      const a = recente ? await ponte.abrirRecente(recente, livre) : await ponte.abrir(livre)
+      const a = recente ? await ponte.abrirRecente(recente, true) : await ponte.abrir(true)
       if (a) carregar(a)
     } catch (erro) {
       setAviso(mensagemDe(erro))
     }
   }
 
-  function novo() {
-    if (!livre) { void ponte.novaJanela(); return }
+  async function novo() {
+    if (!await liberar()) return
+    ponte.fecharLivro()
     setLivro({ tom: livroNovo(), nome: "Livro sem título", noDisco: false, alterado: false })
     setAtual(0)
     setEditorSujo(false)
+  }
+
+  async function inicio() {
+    if (!await liberar()) return
+    ponte.fecharLivro()
+    setLivro(null)
+    setEditorSujo(false)
+    atualizarRecentes()
   }
 
   function mudarEstrutura(f: (tom: Tom) => { capitulos: CapituloTom[]; atual: number }) {
@@ -171,7 +212,7 @@ export function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return
       const k = e.key.toLowerCase()
       if (k === "o" && !e.shiftKey) { e.preventDefault(); void abrir() }
-      else if (k === "n" && !e.shiftKey) { e.preventDefault(); novo() }
+      else if (k === "n" && !e.shiftKey) { e.preventDefault(); void novo() }
       else if (k === "s" && e.shiftKey && livro) { e.preventDefault(); void salvar(true) }
     }
     window.addEventListener("keydown", tecla)
@@ -227,7 +268,7 @@ export function App() {
             </div>
           </div>
           <div className="app-acoes">
-            <button type="button" className="app-principal" onClick={novo}>Novo livro</button>
+            <button type="button" className="app-principal" onClick={() => void novo()}>Novo livro</button>
             <button type="button" onClick={() => void abrir()}>Abrir livro…</button>
           </div>
           {aviso && <p className="app-aviso" role="alert">{aviso}</p>}
@@ -257,7 +298,8 @@ export function App() {
         <Logo className="app-logo" pequena />
         <h1>{livro.nome}<span className="app-suave"> · {cap.nome}</span></h1>
         <div className="app-acoes app-acoes-topo">
-          <button type="button" onClick={novo} title="Novo livro (Ctrl+N)">Novo livro</button>
+          <button type="button" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
+          <button type="button" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
           <button type="button" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
           <button type="button" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
         </div>
@@ -300,6 +342,18 @@ export function App() {
             status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />
         </main>
       </div>
+      <dialog ref={dialogoSalvar} className="app-dialogo" aria-labelledby="salvar-titulo" aria-describedby="salvar-detalhe"
+        onCancel={e => { e.preventDefault(); responder("cancelar") }}>
+        <form onSubmit={e => { e.preventDefault(); responder("salvar") }}>
+          <h2 id="salvar-titulo">Salvar as mudanças em “{livro.nome}”?</h2>
+          <p id="salvar-detalhe" className="app-suave">As mudanças que não forem salvas se perdem.</p>
+          <div className="app-acoes">
+            <button type="submit" className="app-principal" autoFocus>Salvar</button>
+            <button type="button" onClick={() => responder("descartar")}>Não salvar</button>
+            <button type="button" onClick={() => responder("cancelar")}>Cancelar</button>
+          </div>
+        </form>
+      </dialog>
       <dialog ref={dialogo} className="app-dialogo" aria-labelledby="renomear-titulo" onClose={() => setRenomear(null)}>
         {renomear && <form onSubmit={confirmarNome}>
           <h2 id="renomear-titulo">Renomear capítulo</h2>
