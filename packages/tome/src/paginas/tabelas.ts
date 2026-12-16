@@ -1,7 +1,7 @@
 import { moverLinha, type CompositorDeTexto } from "./compor-texto"
 import type { Medidor } from "./medir"
 import type { BlocoTabela, BlocoTexto, CelulaTabela } from "./modelo"
-import type { LinhaTabelaPosta } from "./resultado"
+import type { CelulaPosta, LinhaTabelaPosta } from "./resultado"
 
 function medidaIntrinseca(bloco: BlocoTexto, medidor: Medidor): [number, number] {
   let minimo = 0, maximo = 0, palavra = 0, linha = 0
@@ -83,7 +83,8 @@ export class CompositorDeTabelas {
     const alvo = bloco.larguraToda ? largura : Math.min(largura, max)
     const desejado = Math.max(0, alvo - min)
     const flex = max - min
-    const larguras = minimo.map((v, i) => alvo < min
+    // Larguras escolhidas (arrastando a divisa ou distribuindo): frações da largura inteira, sem medir o conteúdo.
+    const larguras = bloco.larguras?.length === n ? bloco.larguras.map(f => f * largura) : minimo.map((v, i) => alvo < min
       ? v * alvo / min
       : v + (desejado <= flex && flex ? (maximo[i] - v) * desejado / flex : maximo[i] - v + (desejado - flex) / n))
     const xs = larguras.map((_v, i) => soma(larguras.slice(0, i)))
@@ -112,10 +113,11 @@ export class CompositorDeTabelas {
         const rs = descer(indice, celula)
         alcance = Math.max(alcance, indice + rs)
         const { w, x, texto } = compostas[indice][k]
-        return {
-          celula, x, y: 0, largura: w, altura: soma(alturas.slice(indice, indice + rs)),
-          linhas: texto.linhas.map(l => ({ ...l, y: l.y + bloco.preenchimento })),
-        }
+        const altura = soma(alturas.slice(indice, indice + rs))
+        // Alinhamento vertical: a sobra da célula vai para cima (base) ou se divide (meio).
+        const sobra = Math.max(0, altura - texto.altura - espaco)
+        const desce = bloco.preenchimento + (celula.vertical === "base" ? sobra : celula.vertical === "meio" ? sobra / 2 : 0)
+        return { celula, x, y: 0, largura: w, altura, linhas: texto.linhas.map(l => ({ ...l, y: l.y + desce })) }
       })
       return { bloco, indice, repetida: false, x: 0, y: 0, largura: total, altura: alturas[indice], alcance, celulas }
     })
@@ -131,5 +133,30 @@ export function moverTabela(linha: LinhaTabelaPosta, x: number, y: number, repet
       ...celula, x: celula.x + x, y,
       linhas: celula.linhas.map(l => ({ ...l, y: l.y + y, repetida, linha: moverLinha(l.linha, x) })),
     })),
+  }
+}
+
+/** As cores do papel que a aparência usa: quem pinta (o editor ou a página pronta) diz quais são as suas. */
+export type TonsDaTabela = { linha: string; faixa: string; destaque: string }
+/** Cada lado: a cor da borda, ou null sem borda. `fundo`: a cor de fundo, ou null. */
+export type AparenciaCelula = { fundo: string | null; cima: string | null; baixo: string | null; esquerda: string | null; direita: string | null }
+
+/**
+ * Como a célula aparece: o estilo da tabela dá as bordas e o fundo, e o que foi escolhido na própria célula vem por
+ * cima. Uma divisa entre duas células aparece se qualquer uma das duas a tiver (os comandos de borda mudam as duas).
+ */
+export function aparenciaDaCelula(linha: LinhaTabelaPosta, celula: CelulaPosta, tons: TonsDaTabela): AparenciaCelula {
+  const b = linha.bloco, c = celula.celula
+  const corDaLinha = b.borda ?? tons.linha
+  const estilo = b.semBordas ? "sem-bordas" : b.estilo ?? (b.listrada ? "listrada" : "grade")
+  const horizontal = estilo !== "sem-bordas", vertical = estilo !== "sem-bordas" && estilo !== "simples"
+  const lado = (escolhido: boolean | string | undefined, padrao: boolean) =>
+    escolhido === undefined ? (padrao ? corDaLinha : null) : escolhido === false ? null : escolhido === true ? corDaLinha : escolhido
+  const corpo = linha.indice - b.cabecalhos
+  const fundoDoEstilo = estilo === "destaque" && c.cabecalho ? tons.destaque : estilo === "listrada" && !c.cabecalho && corpo % 2 === 0 ? tons.faixa : null
+  return {
+    fundo: c.fundo ?? fundoDoEstilo,
+    cima: lado(c.bordas?.cima, horizontal), baixo: lado(c.bordas?.baixo, horizontal),
+    esquerda: lado(c.bordas?.esquerda, vertical), direita: lado(c.bordas?.direita, vertical),
   }
 }

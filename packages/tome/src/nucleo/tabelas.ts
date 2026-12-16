@@ -107,3 +107,40 @@ export function linhasDoMarkdown(tabela: Node, minimo = 0): (Node | null)[][] {
     return saida
   })
 }
+
+// ---------- aparência (o que vem do auxiliar é conferido aqui: um auxiliar estranho não quebra a página) ----------
+
+export type LadoBorda = boolean | string
+export type BordasCelula = { cima?: LadoBorda; baixo?: LadoBorda; esquerda?: LadoBorda; direita?: LadoBorda }
+export const LADOS = ["cima", "baixo", "esquerda", "direita"] as const
+export type Lado = (typeof LADOS)[number]
+export const ESTILOS_TABELA = ["grade", "listrada", "destaque", "simples", "sem-bordas"] as const
+export type EstiloTabela = (typeof ESTILOS_TABELA)[number]
+export type AlinhamentoVertical = "topo" | "meio" | "base"
+
+/** Só cores em hexadecimal (#rgb, #rrggbb, com ou sem transparência). */
+export const cor = (v: unknown): string | null => typeof v === "string" && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? v : null
+export const estiloDaTabela = (v: unknown): EstiloTabela | null => (ESTILOS_TABELA as readonly unknown[]).includes(v) ? v as EstiloTabela : null
+export const verticalDaCelula = (v: unknown): AlinhamentoVertical | null => v === "topo" || v === "meio" || v === "base" ? v : null
+
+export function bordasDaCelula(v: unknown): BordasCelula | null {
+  if (!v || typeof v !== "object") return null
+  const out: BordasCelula = {}
+  for (const lado of LADOS) {
+    const x = (v as Record<string, unknown>)[lado]
+    if (typeof x === "boolean") out[lado] = x
+    else if (cor(x)) out[lado] = cor(x)!
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/**
+ * As larguras das colunas como frações da largura disponível (a coluna da página), ou null se não servirem para
+ * `colunas` colunas. A soma fica em até 1: passando disso, as frações diminuem na mesma proporção.
+ */
+export function largurasDaTabela(v: unknown, colunas: number): number[] | null {
+  if (!Array.isArray(v) || v.length !== colunas || !colunas) return null
+  if (!v.every(x => typeof x === "number" && Number.isFinite(x) && x > 0)) return null
+  const total = (v as number[]).reduce((a, b) => a + b, 0)
+  return total > 1 ? (v as number[]).map(x => x / total) : [...(v as number[])]
+}

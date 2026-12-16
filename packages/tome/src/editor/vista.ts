@@ -1,7 +1,7 @@
 import { Mark, type Node } from "prosemirror-model"
 import { type Command, EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "prosemirror-state"
 import { baseKeymap, chainCommands } from "prosemirror-commands"
-import { CellSelection, cellAround, inSameTable, tableEditing } from "prosemirror-tables"
+import { CellSelection, TableMap, cellAround, inSameTable, tableEditing } from "prosemirror-tables"
 import { history, redo, undo } from "prosemirror-history"
 import { keymap } from "prosemirror-keymap"
 import { ReplaceStep } from "prosemirror-transform"
@@ -11,13 +11,13 @@ import { ConversorDocumento, modeloManual } from "../paginas/documento"
 import { medidorCanvas, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador, type Composicao } from "../paginas/paginar"
-import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type Pagina } from "../paginas/resultado"
+import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type LinhaTabelaPosta, type Pagina } from "../paginas/resultado"
 import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
 import { pluginNotas } from "./notas"
-import { apagarSelecaoDeTabela, proximaCelula, quebraNaCelula, selecaoSobreTabelas } from "./tabelas"
+import { apagarSelecaoDeTabela, definirLarguras, proximaCelula, quebraNaCelula, selecaoSobreTabelas } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
 import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
 
@@ -708,6 +708,13 @@ export class EditorPaginado {
           compositionend: () => { this.terminarComposicao(); return false },
           pointerdown: (_, e) => { this.cliqueResolvido = false; this.gesto = { x: e.clientX, y: e.clientY, t: performance.now(), toque: e.pointerType === "touch" }; return false },
           mousedown: (v, e) => this.apertar(v, e),
+          // Na divisa entre duas colunas de uma tabela, o ponteiro mostra que dá para arrastar.
+          mousemove: (v, e) => {
+            if (e.buttons) return false
+            const sobre = !!this.divisaNoPonto(v, e.clientX, e.clientY)
+            if (sobre !== (v.dom.style.cursor === "col-resize")) v.dom.style.cursor = sobre ? "col-resize" : ""
+            return false
+          },
           pointercancel: () => { this.gesto = null; return false },
           pointerup: (v, e) => {
             // No papel em branco, o Android pode terminar um toque sem emitir click.
@@ -935,6 +942,13 @@ export class EditorPaginado {
    */
   private apertar(view: EditorView, e: MouseEvent): boolean {
     if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo || this.gesto?.toque) return false
+    const divisa = e.detail === 1 && !e.shiftKey ? this.divisaNoPonto(view, e.clientX, e.clientY) : null
+    if (divisa) {
+      e.preventDefault()
+      this.cliqueResolvido = true
+      this.arrastarDivisa(view, divisa, e)
+      return true
+    }
     const ponto = this.pontoNoDocumento(view, e.clientX, e.clientY)
     if (!ponto) return false
     const estado = view.state
@@ -1001,6 +1015,91 @@ export class EditorPaginado {
       frame = 0
       this.fecharArrasto = undefined
     }
+    documento.addEventListener("mousemove", mover, true)
+    documento.addEventListener("mouseup", soltar, true)
+    janela.addEventListener("blur", soltar)
+    this.fecharArrasto = soltar
+  }
+
+  /** A divisa entre duas colunas de uma tabela sob o ponteiro (a uns 4 px de tolerância na tela), ou null. */
+  private divisaNoPonto(view: EditorView, clienteX: number, clienteY: number): { pagina: Pagina; linha: LinhaTabelaPosta; coluna: number; caixa: number } | null {
+    if (!view.editable) return null
+    const l = chave.getState(view.state)
+    if (!l) return null
+    const r = view.dom.getBoundingClientRect()
+    const y = (clienteY - r.top) / this.escala, x = (clienteX - r.left) / this.escala, folga = 4 / this.escala
+    const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
+    if (!folha) return null
+    const naFolha = y - folha.topo
+    for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
+      if (t.bloco.semBordas || naFolha < t.y || naFolha > t.y + t.altura) continue
+      for (const c of t.celulas) {
+        const i = c.celula.coluna ?? 0
+        if (i > 0 && Math.abs(x - c.x) <= folga) return { pagina: folha.pagina, linha: t, coluna: i, caixa: coluna.largura }
+      }
+    }
+    return null
+  }
+
+  /**
+   * Arrasta a divisa entre as colunas `coluna - 1` e `coluna`: uma guia acompanha o ponteiro e, ao soltar, as larguras
+   * das colunas viram frações da coluna da página, numa transação só (um desfazer volta tudo).
+   */
+  private arrastarDivisa(view: EditorView, divisa: { pagina: Pagina; linha: LinhaTabelaPosta; coluna: number; caixa: number }, inicio: MouseEvent) {
+    const l = chave.getState(view.state)!
+    // A chave do bloco é o nó do núcleo; a grade vem da tabela do editor, no lugar que o índice dá.
+    const achado = l.indice.localizar(divisa.linha.bloco.chave as Node)
+    const tabela = achado ? view.state.doc.nodeAt(achado.offset) : null
+    if (!achado || tabela?.type.spec.tableRole !== "table") return
+    const n = TableMap.get(tabela).width
+    // Onde cada coluna começa, pelas células desta tabela nesta página (com células mescladas, interpola).
+    const linhas = this.colunasDaPagina(divisa.pagina).flatMap(c => c.tabela).filter(t => t.bloco === divisa.linha.bloco)
+    const x0 = divisa.linha.x, total = divisa.linha.largura
+    const inicios: (number | undefined)[] = Array(n + 1).fill(undefined)
+    inicios[0] = x0
+    inicios[n] = x0 + total
+    for (const t of linhas) for (const c of t.celulas) if (c.celula.coluna !== undefined) inicios[c.celula.coluna] = c.x
+    for (let i = 1; i < n; i++) if (inicios[i] === undefined) {
+      let j = i + 1
+      while (inicios[j] === undefined) j++
+      inicios[i] = inicios[i - 1]! + (inicios[j]! - inicios[i - 1]!) / (j - i + 1)
+    }
+    const xs = inicios as number[]
+    const k = divisa.coluna, minimo = 12
+    const documento = view.dom.ownerDocument, janela = documento.defaultView!
+    const r0 = view.dom.getBoundingClientRect()
+    const guia = documento.createElement("div")
+    const corGuia = getComputedStyle(view.dom).getPropertyValue("--tome-foco").trim() || "#4a62d8"
+    const folha = chave.getState(view.state)!.geometria.folhas.find(f => f.pagina === divisa.pagina)!
+    const topo = r0.top + (folha.topo + Math.min(...linhas.map(t => t.y))) * this.escala
+    const fundo = r0.top + (folha.topo + Math.max(...linhas.map(t => t.y + t.altura))) * this.escala
+    Object.assign(guia.style, {
+      position: "fixed", top: topo + "px", height: Math.max(0, fundo - topo) + "px", width: "0", borderLeft: `1px dashed ${corGuia}`,
+      pointerEvents: "none", zIndex: "50", left: inicio.clientX + "px",
+    })
+    documento.body.append(guia)
+    let novo = xs[k]
+    const mover = (e: MouseEvent) => {
+      if (!(e.buttons & 1)) { soltar(); return }
+      e.preventDefault()
+      const r = view.dom.getBoundingClientRect()
+      novo = Math.min(xs[k + 1] - minimo, Math.max(xs[k - 1] + minimo, (e.clientX - r.left) / this.escala))
+      guia.style.left = r.left + novo * this.escala + "px"
+    }
+    const soltar = () => {
+      documento.removeEventListener("mousemove", mover, true)
+      documento.removeEventListener("mouseup", soltar, true)
+      janela.removeEventListener("blur", soltar)
+      guia.remove()
+      this.fecharArrasto = undefined
+      if (Math.abs(novo - xs[k]) < 0.5) return
+      const fim = [...xs]
+      fim[k] = novo
+      // Frações da coluna da página: uma tabela mais estreita que a coluna continua do mesmo tamanho.
+      const larguras = Array.from({ length: n }, (_v, i) => (fim[i + 1] - fim[i]) / divisa.caixa)
+      definirLarguras(achado.offset, larguras)(view.state, tr => view.dispatch(tr))
+    }
+    this.fecharArrasto?.()
     documento.addEventListener("mousemove", mover, true)
     documento.addEventListener("mouseup", soltar, true)
     janela.addEventListener("blur", soltar)

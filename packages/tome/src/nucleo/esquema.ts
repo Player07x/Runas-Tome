@@ -75,19 +75,37 @@ const nos: Record<string, NodeSpec> = {
     attrs: { ...ID, linguagem: { default: "" } },
   },
   regua: { group: "bloco" },
-  tabela: { group: "bloco", content: "linha+", isolating: true, attrs: { alinhamentos: { default: [] } } },
+  /**
+   * `alinhamentos` vai para o `.md` (a linha `| :--- |`); o resto é do Word e mora no auxiliar: o estilo da tabela, a
+   * largura de cada coluna (frações da largura disponível; null deixa o Tome medir pelo conteúdo), o ajuste (à página ou
+   * ao conteúdo) e se o cabeçalho se repete quando a tabela continua noutra coluna ou página.
+   */
+  tabela: {
+    group: "bloco", content: "linha+", isolating: true,
+    attrs: {
+      alinhamentos: { default: [] }, estilo: { default: null }, larguras: { default: null }, ajuste: { default: null },
+      repetirCabecalho: { default: true }, corBorda: { default: null },
+    },
+    aux: ["estilo", "larguras", "ajuste", "repetirCabecalho", "corBorda"],
+  },
   linha: { content: "(celula | cabecalho)+" },
   celula: {
     content: "paragrafo",
     isolating: true,
-    attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null } },
-    aux: ["colspan", "rowspan", "largura"],
+    attrs: {
+      colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null },
+      fundo: { default: null }, bordas: { default: null }, vertical: { default: null },
+    },
+    aux: ["colspan", "rowspan", "largura", "fundo", "bordas", "vertical"],
   },
   cabecalho: {
     content: "paragrafo",
     isolating: true,
-    attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null } },
-    aux: ["colspan", "rowspan", "largura"],
+    attrs: {
+      colspan: { default: 1 }, rowspan: { default: 1 }, largura: { default: null },
+      fundo: { default: null }, bordas: { default: null }, vertical: { default: null },
+    },
+    aux: ["colspan", "rowspan", "largura", "fundo", "bordas", "vertical"],
   },
   matematica_bloco: { group: "bloco", atom: true, attrs: { tex: { default: "" } } },
   /**

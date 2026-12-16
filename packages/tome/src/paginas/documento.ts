@@ -1,7 +1,7 @@
 import type { Node } from "prosemirror-model"
 import { catalogoEstilos, lerColunas, lerEstilos, type Colunas, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
-import { grade } from "../nucleo/tabelas"
+import { bordasDaCelula, cor, estiloDaTabela, grade, largurasDaTabela, verticalDaCelula } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
 import { separarCampos, tipoDaFicha, type CampoFicha, type TipoFicha } from "../nucleo/fichas"
 import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
@@ -570,15 +570,22 @@ export class ConversorDocumento {
           const cabecalho = celula.type === nos.cabecalho
           const alinhamento = Array.isArray(alinhamentos) ? alinhar(alinhamentos[coluna]) : undefined
           const p = this.texto(celula.firstChild!, { ...NORMAL, subtipo: cabecalho ? "cabecalho" : "celula", alinhamento }, notas)
-          celulas.push({ blocos: [p], colspan, rowspan, coluna, cabecalho })
+          celulas.push({
+            blocos: [p], colspan, rowspan, coluna, cabecalho, fundo: cor(atributo(celula, "fundo")),
+            bordas: bordasDaCelula(atributo(celula, "bordas")), vertical: verticalDaCelula(atributo(celula, "vertical")),
+          })
         }
         if (cabecalhos === linhas.length && celulas.every(celula => celula.cabecalho)) cabecalhos++
         linhas.push({ celulas })
       }
       const dependeDe = linhas.flatMap(l => l.celulas.flatMap(celula => celula.blocos))
+      const ajuste = atributo(no, "ajuste")
       destino.push(this.blocoGuardado(no, c, () => ({
-        ...comum, tipo: "tabela", linhas, cabecalhos, repetirCabecalho: true,
-        larguraToda: c.largo || this.estilo.tabelaLarguraToda, preenchimento: mm(2), antes: mm(2), depois: mm(2),
+        ...comum, tipo: "tabela", linhas, cabecalhos, repetirCabecalho: atributo(no, "repetirCabecalho") !== false,
+        larguraToda: c.largo || (ajuste === "conteudo" ? false : ajuste === "pagina" ? true : this.estilo.tabelaLarguraToda),
+        larguras: largurasDaTabela(atributo(no, "larguras"), grade(no).colunas),
+        estilo: estiloDaTabela(atributo(no, "estilo")), borda: cor(atributo(no, "corBorda")),
+        preenchimento: mm(2), antes: mm(2), depois: mm(2),
       }), dependeDe))
       return
     }
