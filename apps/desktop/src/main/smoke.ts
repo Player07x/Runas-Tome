@@ -152,6 +152,7 @@ export const roteiro = (escrever: boolean) => `(async () => {
       const agora = await esperar(() => { const sup = document.querySelector(".runas-tome .tome-superficie"); const w = document.createTreeWalker(sup, NodeFilter.SHOW_TEXT); let m; while ((m = w.nextNode())) if (m.data.includes("viagem")) return m; return null })
       if (agora) { const f = document.createRange(); f.setStart(agora, agora.data.indexOf("viagem") + 2); f.setEnd(agora, agora.data.indexOf("viagem") + 3); i.deslocamento = Math.round(Math.abs(f.getBoundingClientRect().top - q.top)) }
       i.foco = n?.nodeType === 3 ? n.data.slice(0, 40) + "|" + sel.focusOffset : String(n?.nodeName)
+      i.cabecalhos = [...document.querySelectorAll(".tome-inteiro-cabecalho")].map(h => h.offsetHeight)
       i.larguras = [document.querySelector(".tome-contexto .tome-pagina")?.style.width, document.querySelector(".tome-palco")?.style.width, document.querySelector(".tome-palco")?.offsetWidth]
       // De volta ao segundo capítulo, agora pintado depois do editor, e fora do documento inteiro.
       const segundo = await esperar(() => document.querySelector(".tome-contexto:last-child .tome-pagina"))
@@ -198,7 +199,9 @@ export function passou(r: ResultadoSmoke): boolean {
 
 /** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */
 function inteiroPassou(valor: unknown): boolean {
-  const i = valor as { pintadas?: number; editando?: boolean; abriu?: unknown; palavra?: unknown; deslocamento?: number; voltou?: boolean; saiu?: boolean } | undefined
+  const i = valor as { pintadas?: number; editando?: boolean; abriu?: unknown; palavra?: unknown; deslocamento?: number; cabecalhos?: number[]; voltou?: boolean; saiu?: boolean } | undefined
   return !!i && (i.pintadas ?? 0) > 0 && i.editando === true && i.abriu === "Nove" && i.palavra === "viagem" &&
-    typeof i.deslocamento === "number" && i.deslocamento <= 4 && i.voltou === true && i.saiu === true
+    typeof i.deslocamento === "number" && i.deslocamento <= 4 &&
+    // Cabeçalhos de alturas diferentes fazem a folha pular quando a rolagem não tem como compensar (no topo).
+    !!i.cabecalhos?.length && i.cabecalhos.every(a => a === i.cabecalhos![0]) && i.voltou === true && i.saiu === true
 }
