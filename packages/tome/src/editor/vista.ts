@@ -1047,10 +1047,11 @@ export class EditorPaginado {
    */
   private arrastarDivisa(view: EditorView, divisa: { pagina: Pagina; linha: LinhaTabelaPosta; coluna: number; caixa: number }, inicio: MouseEvent) {
     const l = chave.getState(view.state)!
-    const no = divisa.linha.bloco.chave as Node
-    const achado = l.indice.localizar(no)
-    if (!achado) return
-    const n = TableMap.get(no).width
+    // A chave do bloco é o nó do núcleo; a grade vem da tabela do editor, no lugar que o índice dá.
+    const achado = l.indice.localizar(divisa.linha.bloco.chave as Node)
+    const tabela = achado ? view.state.doc.nodeAt(achado.offset) : null
+    if (!achado || tabela?.type.spec.tableRole !== "table") return
+    const n = TableMap.get(tabela).width
     // Onde cada coluna começa, pelas células desta tabela nesta página (com células mescladas, interpola).
     const linhas = this.colunasDaPagina(divisa.pagina).flatMap(c => c.tabela).filter(t => t.bloco === divisa.linha.bloco)
     const x0 = divisa.linha.x, total = divisa.linha.largura

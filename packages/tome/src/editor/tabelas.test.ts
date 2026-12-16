@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { EditorState, TextSelection, type Command } from "prosemirror-state"
 import { CellSelection, tableEditing } from "prosemirror-tables"
+import { history, redo, undo } from "prosemirror-history"
 import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar } from "../nucleo/par"
 import { DocumentoDaVista } from "./documento"
@@ -250,3 +251,21 @@ describe("tabelas do Word", () => {
     expect(sombrearCelulas("red; background: url(x)")(e)).toBe(false)
   })
 })
+
+describe("larguras arrastadas no histórico", () => {
+  it("desfazer e refazer o arrasto da divisa", () => {
+    const par = abrirPar("| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n"), vista = new DocumentoDaVista()
+    let e = EditorState.create({ doc: vista.abrir(par.doc), plugins: [history(), tableEditing()] })
+    let pos = -1
+    e.doc.descendants((no, p) => { if (no.type.name === "tabela") pos = p })
+    const larguras = () => e.doc.nodeAt(pos)!.attrs.larguras
+    const passo = (c: Command) => { c(e, tr => { e = e.apply(tr) }) }
+    passo(definirLarguras(pos, [0.2, 0.3, 0.5]))
+    expect(larguras()).toEqual([0.2, 0.3, 0.5])
+    passo(undo)
+    expect(larguras()).toBeNull()
+    passo(redo)
+    expect(larguras()).toEqual([0.2, 0.3, 0.5])
+  })
+})
+

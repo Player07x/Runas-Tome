@@ -171,6 +171,27 @@ export const roteiro = (escrever: boolean) => `(async () => {
   document.execCommand("insertText", false, "Teste do smoke. ")
   await new Promise(r => setTimeout(r, 300))
   r.sujo = document.title.includes("•")
+  // Tabelas do Word (0.8): inserir uma tabela 2×2 pela faixa e escolher “Cabeçalho em destaque”; a primeira linha ganha
+  // fundo na página, e o estilo vai para o auxiliar ao salvar (conferido em conferirArquivo).
+  {
+    const tb = r.tabela = {}
+    const aba = nome => [...document.querySelectorAll("[role=tab]")].find(b => b.textContent.trim() === nome)
+    const naFaixa = nome => [...document.querySelectorAll(".tome-faixa button")].find(b => (b.getAttribute("aria-label") || b.textContent).trim() === nome)
+    aba("Inserir")?.click()
+    await new Promise(r => setTimeout(r, 200))
+    naFaixa("Tabela")?.click()
+    const grade = await esperar(() => document.getElementById("tome-grade-2-2"))
+    grade?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }))
+    grade?.click()
+    tb.celulas = (await esperar(() => document.querySelectorAll(".tome-celula").length >= 4 && document.querySelectorAll(".tome-celula").length)) ?? 0
+    aba("Tabela")?.click()
+    await new Promise(r => setTimeout(r, 200))
+    naFaixa("Estilo")?.click()
+    const item = await esperar(() => [...document.querySelectorAll("[role=menu] [role^=menuitem]")].find(b => b.textContent.trim().startsWith("Cabeçalho em destaque")))
+    item?.click()
+    const fundo = () => { const c = document.querySelector(".tome-celula"); const cor = c && getComputedStyle(c).backgroundColor; return cor && cor !== "rgba(0, 0, 0, 0)" && cor !== "transparent" ? cor : null }
+    tb.fundoCabecalho = (await esperar(fundo)) ?? null
+  }
   nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
   r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
   return r
@@ -179,11 +200,13 @@ export const roteiro = (escrever: boolean) => `(async () => {
 export type ResultadoSmoke = Record<string, unknown>
 
 /** Depois do Ctrl+S: o capítulo editado tem o texto novo, e o outro continua igual, byte a byte. */
-export async function conferirArquivo(caminho: string): Promise<{ editado: boolean; intacto: boolean }> {
+export async function conferirArquivo(caminho: string): Promise<{ editado: boolean; intacto: boolean; estiloTabela: boolean }> {
   const tom = lerTom(new Uint8Array(await readFile(caminho)))
   const editado = tom.capitulos.find(c => c.id === "smokedois2")?.md.includes("Teste do smoke.") ?? false
   const intacto = tom.capitulos.find(c => c.id === "smokeum01")?.md === CAPITULOS[0].md
-  return { editado, intacto }
+  // O estilo da tabela inserida pelo smoke fica no auxiliar do capítulo editado.
+  const estiloTabela = /"estilo":\s*"destaque"/.test(tom.capitulos.find(c => c.id === "smokedois2")?.aux ?? "")
+  return { editado, intacto, estiloTabela }
 }
 
 export function passou(r: ResultadoSmoke): boolean {
@@ -193,8 +216,10 @@ export function passou(r: ResultadoSmoke): boolean {
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true && inteiroPassou(r.inteiro)
   if (!r.escrever) return base
-  const arquivo = r.arquivo as { editado: boolean; intacto: boolean } | undefined
-  return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true
+  const arquivo = r.arquivo as { editado: boolean; intacto: boolean; estiloTabela: boolean } | undefined
+  const tabela = r.tabela as { celulas?: number; fundoCabecalho?: unknown } | undefined
+  return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true &&
+    (tabela?.celulas ?? 0) >= 4 && typeof tabela?.fundoCabecalho === "string" && arquivo.estiloTabela === true
 }
 
 /** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */
