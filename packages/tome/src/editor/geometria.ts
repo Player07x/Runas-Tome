@@ -2,6 +2,8 @@ import { Decoration } from "prosemirror-view"
 import type { Node } from "prosemirror-model"
 import { alturaDaImagem } from "../paginas/compor-texto"
 import { tamanhoDaFonte } from "../paginas/medir"
+import { vestirCelula } from "../paginas/pintar"
+import { aparenciaDaCelula, type TonsDaTabela } from "../paginas/tabelas"
 import { linhasDaPagina, type FaixaPosta, type ImagemPosta, type LinhaPosta, type Pagina, type Retangulo } from "../paginas/resultado"
 import type { Peca } from "../paginas/linhas"
 import type { Composicao } from "../paginas/paginar"
@@ -110,7 +112,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
     if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
     for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
     for (const t of c.tabela) for (const celula of t.celulas) {
-      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, celula.celula.fundo, t.bloco.semBordas)
+      detalhes.push(celula.x, celula.y, celula.largura, celula.altura, JSON.stringify(aparenciaDaCelula(t, celula, TONS)))
       if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     }
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
@@ -273,6 +275,12 @@ function retangulo(doc: Document, r: Retangulo, classe: string): HTMLElement {
   return el
 }
 
+/** As cores das tabelas no editor: as do papel do tema. */
+const TONS: TonsDaTabela = {
+  linha: "var(--tome-linha-papel)", faixa: "color-mix(in srgb, currentColor 7%, transparent)",
+  destaque: "color-mix(in srgb, currentColor 12%, transparent)",
+}
+
 export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
   const { pagina } = folha
   const el = retangulo(doc, { x: 0, y: folha.topo, largura: pagina.modelo.largura, altura: pagina.modelo.altura }, "tome-papel")
@@ -293,10 +301,11 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
       el.append(forma)
     }
     for (const t of coluna.tabela) for (const celula of t.celulas) {
-      if (!t.bloco.semBordas || celula.celula.fundo) {
-        const forma = retangulo(doc, celula, t.bloco.semBordas ? "tome-forma" : t.repetida ? "tome-forma tome-celula tome-repetida" : "tome-forma tome-celula")
-        if (celula.celula.fundo) forma.style.backgroundColor = celula.celula.fundo
-        // O cabeçalho que a tabela repete na continuação fica mais claro no editor; o clique nele leva ao original.
+      const aparencia = aparenciaDaCelula(t, celula, TONS)
+      if (aparencia.fundo || aparencia.cima || aparencia.baixo || aparencia.esquerda || aparencia.direita) {
+        const forma = retangulo(doc, celula, t.repetida ? "tome-forma tome-celula tome-repetida" : "tome-forma tome-celula")
+        // O cabeçalho que a tabela repete na continuação fica tracejado no editor; o clique nele leva ao original.
+        vestirCelula(forma, aparencia, t.repetida)
         el.append(forma)
       }
       if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) for (const p of l.linha.pecas) {

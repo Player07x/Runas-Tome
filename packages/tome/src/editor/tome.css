@@ -161,10 +161,9 @@
   box-shadow: 0 2px 12px rgb(0 0 0 / .32);
 }
 .runas-tome .tome-forma, .runas-tome .tome-peca { position: absolute; box-sizing: border-box; }
-.runas-tome .tome-celula { border: 0.5px solid var(--tome-linha-papel); }
+.runas-tome .tome-celula { box-sizing: border-box; }
 /* O cabeçalho repetido na continuação de uma tabela partida (só no editor; o PDF sai igual ao original). */
 .runas-tome .tome-peca.tome-repetida { opacity: .55; }
-.runas-tome .tome-celula.tome-repetida { border-style: dashed; }
 .runas-tome .tome-fio { background: var(--tome-linha-papel); }
 .runas-tome .tome-superficie {
   position: relative;
@@ -370,6 +369,15 @@
 }
 .runas-tome .tome-grade-tabela button[data-dentro="true"] { background: color-mix(in srgb, var(--tome-foco) 35%, transparent); border-color: var(--tome-foco); }
 .runas-tome .tome-grade-tabela button[aria-disabled="true"] { opacity: 0.45; }
+/* Bordas e sombreamento da tabela (FerramentasTabela.tsx). */
+.runas-tome :is(.tome-painel-bordas, .tome-cores) { display: grid; gap: 8px; justify-items: start; }
+.runas-tome .tome-grade-bordas { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; }
+.runas-tome .tome-amostras { display: grid; grid-template-columns: repeat(7, 28px); gap: 4px; }
+.runas-tome .tome-amostra {
+  inline-size: 28px; block-size: 28px; min-width: 0; min-height: 0; padding: 0;
+  border: 1px solid var(--tome-linha-forte); border-radius: 4px;
+}
+.runas-tome .tome-amostra[aria-pressed="true"] { outline: 2px solid var(--tome-foco); outline-offset: 1px; }
 .runas-tome .tome-inspetor-secao { padding-top: 10px; border-top: 1px solid var(--tome-linha); }
 
 /* A barra sobre o texto selecionado (BarraSelecao.tsx). */

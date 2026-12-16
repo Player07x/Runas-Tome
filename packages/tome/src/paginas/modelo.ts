@@ -5,6 +5,7 @@
  * Medidas em px do CSS. `chave` é a identidade do bloco no documento (o nó do ProseMirror): é por ela que o editor
  * acha a posição de um bloco e que a recomposição sabe o que não mudou.
  */
+import type { AlinhamentoVertical, BordasCelula, EstiloTabela } from "../nucleo/tabelas"
 import type { Alinhamento, Capitular, Trecho } from "./linhas"
 
 export type EstiloParagrafo = {
@@ -74,7 +75,10 @@ export type BlocoImagem = Comum & {
 }
 
 /** `coluna`: onde a célula começa na grade; sem ela, logo depois da anterior. `rowspan` desce pelas linhas de baixo. */
-export type CelulaTabela = { blocos: BlocoTexto[]; colspan: number; rowspan?: number; coluna?: number; cabecalho: boolean; fundo?: string | null }
+export type CelulaTabela = {
+  blocos: BlocoTexto[]; colspan: number; rowspan?: number; coluna?: number; cabecalho: boolean; fundo?: string | null
+  bordas?: BordasCelula | null; vertical?: AlinhamentoVertical | null
+}
 export type BlocoTabela = Comum & {
   tipo: "tabela"
   linhas: { celulas: CelulaTabela[] }[]
@@ -87,6 +91,9 @@ export type BlocoTabela = Comum & {
   depois: number
   borda?: string | null
   listrada?: boolean
+  estilo?: EstiloTabela | null
+  /** A largura de cada coluna como fração da largura disponível (a soma é até 1); sem elas, o Tome mede o conteúdo. */
+  larguras?: number[] | null
   /** Sem as linhas das células (o sumário). */
   semBordas?: boolean
 }

@@ -7,6 +7,10 @@ import { Fragment, type Node } from "prosemirror-model"
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state"
 import { inserirBloco } from "./comandos"
 import {
+  LADOS, bordasDaCelula, cor, estiloDaTabela, largurasDaTabela, verticalDaCelula,
+  type AlinhamentoVertical, type BordasCelula, type EstiloTabela, type Lado,
+} from "../nucleo/tabelas"
+import {
   CellSelection, TableMap, addColumnAfter, cellAround, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow,
   deleteTable, goToNextCell, isInTable, selectedRect, splitCell,
 } from "prosemirror-tables"
@@ -43,7 +47,10 @@ function ajustarCabecalho(tr: Transaction, pos: number) {
 }
 
 /** Roda um comando da biblioteca e acerta o cabeçalho e o alinhamento das colunas na mesma transação. */
-function naTabela(comando: Command, colunas?: (antes: AlinhamentoColuna[], esquerda: number, direita: number) => AlinhamentoColuna[]): Command {
+/** O que acontece com uma lista por coluna (alinhamentos, larguras) quando as colunas mudam; null na coluna nova. */
+type Colunas = <T>(antes: (T | null)[], esquerda: number, direita: number) => (T | null)[]
+
+function naTabela(comando: Command, colunas?: Colunas): Command {
   return (estado, dispatch) => {
     const t = tabelaDe(estado)
     if (!t) return false
@@ -62,6 +69,13 @@ function naTabela(comando: Command, colunas?: (antes: AlinhamentoColuna[], esque
         const novos = colunas(antes, rect.left, rect.right).slice(0, largura)
         while (novos.length < largura) novos.push(null)
         tr.setNodeAttribute(pos, "alinhamentos", novos)
+        // As larguras escolhidas seguem as colunas: a nova entra com a média das outras.
+        const fracoes = largurasDaTabela(t.no.attrs.larguras, t.mapa.width)
+        if (fracoes) {
+          const media = fracoes.reduce((a, b) => a + b, 0) / t.mapa.width
+          const mudadas = colunas<number>(fracoes, rect.left, rect.right).slice(0, largura).map(f => f ?? media)
+          tr.setNodeAttribute(pos, "larguras", largurasDaTabela(mudadas, largura))
+        }
       }
     }
     dispatch(tr.scrollIntoView())
@@ -236,6 +250,13 @@ export type EstadoTabela = {
   podeDividir: boolean
   /** O alinhamento das colunas selecionadas; "" quando é diferente entre elas. */
   alinhamento: AlinhamentoColuna | ""
+  estilo: EstiloTabela
+  /** O fundo das células selecionadas; "" quando é diferente entre elas. */
+  fundo: string | null | ""
+  vertical: AlinhamentoVertical | ""
+  repetirCabecalho: boolean
+  ajuste: "conteudo" | "pagina" | "larguras" | null
+  corBorda: string | null
 }
 
 export function estadoTabela(estado: EditorState): EstadoTabela | undefined {
@@ -243,10 +264,19 @@ export function estadoTabela(estado: EditorState): EstadoTabela | undefined {
   if (!t) return undefined
   const rect = selectedRect(estado)
   const lista = Array.from({ length: rect.right - rect.left }, (_v, i) => (t.no.attrs.alinhamentos as AlinhamentoColuna[])[rect.left + i] ?? null)
+  const celulas = celulasSelecionadas(estado)?.celulas ?? []
+  const unico = <T,>(valores: T[]): T | "" => valores.every(v => v === valores[0]) ? valores[0] : ""
+  const ajuste = t.no.attrs.ajuste
   return {
     podeMesclar: mesclarCelulas(estado),
     podeDividir: dividirCelula(estado),
     alinhamento: lista.every(a => a === lista[0]) ? lista[0] : "",
+    estilo: estiloDaTabela(t.no.attrs.estilo) ?? "grade",
+    fundo: unico(celulas.map(c => cor(c.no.attrs.fundo))),
+    vertical: unico(celulas.map(c => verticalDaCelula(c.no.attrs.vertical) ?? "topo")),
+    repetirCabecalho: t.no.attrs.repetirCabecalho !== false,
+    ajuste: largurasDaTabela(t.no.attrs.larguras, t.mapa.width) ? "larguras" : ajuste === "conteudo" || ajuste === "pagina" ? ajuste : null,
+    corBorda: cor(t.no.attrs.corBorda),
   }
 }
 
@@ -258,4 +288,142 @@ export const quebraNaCelula: Command = (estado, dispatch) => {
   if (celula !== "cell" && celula !== "header_cell") return false
   dispatch?.(estado.tr.replaceSelectionWith(estado.schema.nodes.quebra.create()).scrollIntoView())
   return true
+}
+
+// ---------- aparência: estilo, fundo, bordas, alinhamento vertical, larguras ----------
+
+type CelulaSelecionada = { pos: number; no: Node; area: { left: number; right: number; top: number; bottom: number } }
+
+/** As células da seleção (ou a célula do cursor), com a posição no documento e a área na grade. */
+function celulasSelecionadas(estado: EditorState) {
+  if (!isInTable(estado)) return null
+  const rect = selectedRect(estado)
+  const celulas: CelulaSelecionada[] = rect.map.cellsInRect(rect).map(rel => ({
+    pos: rect.tableStart + rel, no: rect.table.nodeAt(rel)!, area: rect.map.findCell(rel),
+  }))
+  return { rect, celulas }
+}
+
+/** Muda atributos de células: cada posição recebe os atributos novos por cima dos que tem. */
+function mudarCelulas(estado: EditorState, mudar: (c: CelulaSelecionada) => Record<string, unknown> | null): Transaction | null {
+  const sel = celulasSelecionadas(estado)
+  if (!sel) return null
+  const tr = estado.tr
+  for (const c of sel.celulas) {
+    const attrs = mudar(c)
+    if (attrs) tr.setNodeMarkup(c.pos, null, { ...c.no.attrs, ...attrs }, c.no.marks)
+  }
+  return tr
+}
+
+/** O sombreamento (cor de fundo) das células selecionadas; null tira. */
+export function sombrearCelulas(valor: string | null): Command {
+  return (estado, dispatch) => {
+    if (valor !== null && !cor(valor)) return false
+    const tr = mudarCelulas(estado, () => ({ fundo: valor }))
+    if (!tr) return false
+    dispatch?.(tr)
+    return true
+  }
+}
+
+export function alinharVertical(valor: AlinhamentoVertical): Command {
+  return (estado, dispatch) => {
+    const tr = mudarCelulas(estado, () => ({ vertical: valor === "topo" ? null : valor }))
+    if (!tr) return false
+    dispatch?.(tr)
+    return true
+  }
+}
+
+export type TipoBorda = "todas" | "externas" | "internas" | "nenhuma" | Lado | "estilo"
+
+/**
+ * Bordas como no Word, sobre as células selecionadas: todas, só as de fora, só as de dentro, nenhuma ou um lado (o de
+ * fora da seleção). Uma divisa é de duas células: a célula vizinha do outro lado recebe o mesmo, para "nenhuma" tirar a
+ * linha de verdade. "estilo" volta às bordas do estilo da tabela.
+ */
+export function bordasDasCelulas(tipo: TipoBorda): Command {
+  return (estado, dispatch) => {
+    const sel = celulasSelecionadas(estado)
+    if (!sel) return false
+    if (!dispatch) return true
+    const { rect, celulas } = sel
+    const { map, table, tableStart } = rect
+    const novas = new Map<number, BordasCelula | null>()
+    const atual = (pos: number) => novas.has(pos) ? novas.get(pos)! : bordasDaCelula(table.nodeAt(pos - tableStart)!.attrs.bordas)
+    const por = (pos: number, lado: Lado, valor: boolean | undefined) => {
+      const b = { ...(atual(pos) ?? {}) }
+      if (valor === undefined) delete b[lado]
+      else b[lado] = valor
+      novas.set(pos, Object.keys(b).length ? b : null)
+    }
+    const oposto: Record<Lado, Lado> = { cima: "baixo", baixo: "cima", esquerda: "direita", direita: "esquerda" }
+    /** As células do outro lado de um lado da área. */
+    const vizinhas = (a: CelulaSelecionada["area"], lado: Lado): number[] => {
+      const out = new Set<number>()
+      if (lado === "cima" && a.top > 0) for (let c = a.left; c < a.right; c++) out.add(map.map[(a.top - 1) * map.width + c])
+      if (lado === "baixo" && a.bottom < map.height) for (let c = a.left; c < a.right; c++) out.add(map.map[a.bottom * map.width + c])
+      if (lado === "esquerda" && a.left > 0) for (let r = a.top; r < a.bottom; r++) out.add(map.map[r * map.width + a.left - 1])
+      if (lado === "direita" && a.right < map.width) for (let r = a.top; r < a.bottom; r++) out.add(map.map[r * map.width + a.right])
+      return [...out].map(rel => tableStart + rel)
+    }
+    for (const c of celulas) {
+      const a = c.area
+      const fora: Record<Lado, boolean> = { cima: a.top === rect.top, baixo: a.bottom === rect.bottom, esquerda: a.left === rect.left, direita: a.right === rect.right }
+      for (const lado of LADOS) {
+        const valor: boolean | undefined | null =
+          tipo === "todas" ? true : tipo === "nenhuma" ? false : tipo === "estilo" ? undefined :
+          tipo === "externas" ? (fora[lado] ? true : null) : tipo === "internas" ? (fora[lado] ? null : true) :
+          tipo === lado && fora[lado] ? true : null
+        if (valor === null) continue
+        por(c.pos, lado, valor)
+        // A vizinha de fora da seleção divide a divisa: recebe o mesmo, exceto ao voltar ao estilo.
+        if (fora[lado] && valor !== undefined) for (const v of vizinhas(a, lado)) por(v, oposto[lado], valor)
+      }
+    }
+    const tr = estado.tr
+    for (const [pos, bordas] of novas) {
+      const no = tr.doc.nodeAt(pos)!
+      tr.setNodeMarkup(pos, null, { ...no.attrs, bordas }, no.marks)
+    }
+    dispatch(tr)
+    return true
+  }
+}
+
+/** Muda atributos da tabela em volta do cursor. */
+function naPropriaTabela(attrs: (no: Node, colunas: number) => Record<string, unknown>): Command {
+  return (estado, dispatch) => {
+    const t = tabelaDe(estado)
+    if (!t) return false
+    dispatch?.(estado.tr.setNodeMarkup(t.pos, null, { ...t.no.attrs, ...attrs(t.no, t.mapa.width) }, t.no.marks))
+    return true
+  }
+}
+
+export const estiloDeTabela = (estilo: EstiloTabela): Command => naPropriaTabela(() => ({ estilo: estilo === "grade" ? null : estilo }))
+export const corDaBorda = (valor: string | null): Command => naPropriaTabela(() => ({ corBorda: valor && cor(valor) ? valor : null }))
+export const alternarRepetirCabecalho: Command = naPropriaTabela(no => ({ repetirCabecalho: no.attrs.repetirCabecalho === false }))
+
+/**
+ * Ajuste como no Word: ao conteúdo (a tabela só fica tão larga quanto o texto pede), à página (ocupa a largura toda)
+ * ou distribuir (todas as colunas com a mesma largura, na largura toda).
+ */
+export function ajustarTabela(modo: "conteudo" | "pagina" | "distribuir"): Command {
+  return naPropriaTabela((_no, colunas) => modo === "distribuir"
+    ? { ajuste: null, larguras: Array(colunas).fill(1 / colunas) }
+    : { ajuste: modo, larguras: null })
+}
+
+/** As larguras das colunas da tabela em `pos` (frações; o arrasto da divisa usa isto). */
+export function definirLarguras(pos: number, larguras: number[]): Command {
+  return (estado, dispatch) => {
+    const no = estado.doc.nodeAt(pos)
+    if (no?.type.name !== "tabela") return false
+    const fracoes = largurasDaTabela(larguras, TableMap.get(no).width)
+    if (!fracoes) return false
+    dispatch?.(estado.tr.setNodeMarkup(pos, null, { ...no.attrs, larguras: fracoes, ajuste: null }, no.marks))
+    return true
+  }
 }

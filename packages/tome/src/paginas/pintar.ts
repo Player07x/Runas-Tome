@@ -1,3 +1,4 @@
+import { aparenciaDaCelula, type AparenciaCelula, type TonsDaTabela } from "./tabelas"
 import { alturaDaImagem } from "./compor-texto"
 import type { Composicao } from "./paginar"
 import type { FaixaPosta, LinhaPosta, Retangulo } from "./resultado"
@@ -92,6 +93,21 @@ const FOLHA = `
 .runas-tome .tome-imagem-ausente { display: grid; place-items: center; background: var(--panel-2, #f0e5cc); overflow: hidden; }
 `
 
+/** As cores das tabelas na página pronta (e no PDF). */
+const TONS: TonsDaTabela = {
+  linha: "var(--line, #bea56f)", faixa: "var(--panel-2, #f0e5cc)", destaque: "color-mix(in srgb, currentColor 12%, transparent)",
+}
+
+/** As bordas lado a lado e o fundo da célula, como a aparência mandou. `tracejada`: o cabeçalho repetido no editor. */
+export function vestirCelula(el: HTMLElement, a: AparenciaCelula, tracejada = false) {
+  const linha = (c: string | null) => c ? `0.5px ${tracejada ? "dashed" : "solid"} ${c}` : "none"
+  el.style.borderTop = linha(a.cima)
+  el.style.borderBottom = linha(a.baixo)
+  el.style.borderLeft = linha(a.esquerda)
+  el.style.borderRight = linha(a.direita)
+  el.style.backgroundColor = a.fundo ?? ""
+}
+
 export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: OpcoesPintor = {}): void {
   const doc = raiz.ownerDocument
   raiz.classList.add("runas-tome")
@@ -165,8 +181,7 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
             retangulo(celula, { ...c, x: c.x - t.x, y: c.y - t.y })
             celula.setAttribute("role", c.celula.cabecalho ? "columnheader" : "cell")
             celula.style.boxSizing = "border-box"
-            if (!t.bloco.semBordas) celula.style.border = `0.5px solid ${t.bloco.borda ?? "var(--line, #bea56f)"}`
-            if (c.celula.fundo || t.bloco.listrada && t.indice % 2 === 1) celula.style.backgroundColor = c.celula.fundo ?? "var(--panel-2, #f0e5cc)"
+            vestirCelula(celula, aparenciaDaCelula(t, c, TONS))
             celula.append(...c.linhas.map(l => pintarLinha(doc, l, c, opcoes.imagem)))
             faixa.append(celula)
           }

@@ -6,7 +6,8 @@ import { abrirPar, salvarPar } from "../nucleo/par"
 import { DocumentoDaVista } from "./documento"
 import {
   alinharColuna, apagarColuna, apagarSelecaoDeTabela, dividirCelula, selecaoSobreTabelas, estadoTabela, inserirColunaEsquerda, inserirTabela, mesclarCelulas,
-  proximaCelula, quebraNaCelula,
+  proximaCelula, quebraNaCelula, sombrearCelulas, bordasDasCelulas, alinharVertical, ajustarTabela, definirLarguras,
+  estiloDeTabela, alternarRepetirCabecalho, apagarColuna as apagarColunaTabela,
 } from "./tabelas"
 
 function abrir(md: string) {
@@ -166,5 +167,86 @@ describe("tabelas editáveis", () => {
     expect(salvar(linha, ctx).md).toBe("| A | B | C |\n| --- | --- | ---: |\n| a2 | b2 | c2 |\n")
     const coluna = fazer(celulasDe(ctx.estado, "B", "b2"), apagarSelecaoDeTabela)
     expect(salvar(coluna, ctx).md).toBe("| A | C |\n| --- | ---: |\n| a1 | c1 |\n| a2 | c2 |\n")
+  })
+})
+
+describe("tabelas do Word", () => {
+  const atributos = (e: EditorState, texto: string) => e.doc.nodeAt(celulas(e.doc).get(texto)!)!.attrs
+  const tabelaDe = (e: EditorState) => { let t: Node | undefined; e.doc.descendants(n => { if (n.type.name === "tabela") t = n }); return t! }
+
+  it("guarda estilo, fundo, bordas, alinhamento e larguras no auxiliar, sem mudar o .md, e reabre igual", () => {
+    const ctx = abrir(md)
+    let e = celulasDe(ctx.estado, "a1", "b2")
+    e = fazer(e, sombrearCelulas("#e3ebe0"))
+    e = fazer(e, alinharVertical("meio"))
+    e = fazer(e, estiloDeTabela("listrada"))
+    e = fazer(e, ajustarTabela("distribuir"))
+    e = fazer(e, alternarRepetirCabecalho)
+    const salvo = salvar(e, ctx)
+    expect(salvo.md).toBe(md)
+    const doc = new DocumentoDaVista().abrir(abrirPar(salvo.md, salvo.aux).doc)
+    let tabela: Node | undefined
+    const vistas = new Map<string, Node>()
+    doc.descendants(n => { if (n.type.name === "tabela") tabela = n; if (n.type.name === "celula") vistas.set(n.textContent, n) })
+    expect(tabela!.attrs).toMatchObject({ estilo: "listrada", repetirCabecalho: false, larguras: [1 / 3, 1 / 3, 1 / 3] })
+    expect(vistas.get("b2")!.attrs).toMatchObject({ fundo: "#e3ebe0", vertical: "meio" })
+    expect(vistas.get("c1")!.attrs).toMatchObject({ fundo: null, vertical: null })
+  })
+
+  it("sem bordas tira a linha dos dois lados da divisa, e as bordas do estilo voltam", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "b1")
+    e = fazer(e, bordasDasCelulas("nenhuma"))
+    expect(atributos(e, "b1").bordas).toEqual({ cima: false, baixo: false, esquerda: false, direita: false })
+    expect(atributos(e, "a1").bordas).toEqual({ direita: false })
+    expect(atributos(e, "c1").bordas).toEqual({ esquerda: false })
+    expect(atributos(e, "B").bordas).toEqual({ baixo: false })
+    expect(atributos(e, "b2").bordas).toEqual({ cima: false })
+    e = fazer(e, bordasDasCelulas("estilo"))
+    expect(atributos(e, "b1").bordas).toBeNull()
+  })
+
+  it("bordas externas só nos lados de fora da seleção", () => {
+    const ctx = abrir(md)
+    let e = celulasDe(ctx.estado, "a1", "b2")
+    e = fazer(e, bordasDasCelulas("externas"))
+    expect(atributos(e, "a1").bordas).toEqual({ cima: true, esquerda: true })
+    expect(atributos(e, "b2").bordas).toEqual({ baixo: true, direita: true })
+    expect(atributos(e, "c1").bordas).toEqual({ esquerda: true })
+  })
+
+  it("as larguras seguem as colunas apagadas e inseridas", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "a1")
+    const pos = (() => { let p = -1; e.doc.descendants((n, q) => { if (n.type.name === "tabela") p = q }); return p })()
+    e = fazer(e, definirLarguras(pos, [0.2, 0.3, 0.5]))
+    e = cursor(e, "b1")
+    e = fazer(e, apagarColunaTabela)
+    expect(tabelaDe(e).attrs.larguras).toEqual([0.2, 0.5])
+    e = cursor(e, "a1")
+    e = fazer(e, inserirColunaEsquerda)
+    const l = tabelaDe(e).attrs.larguras as number[]
+    expect(l).toHaveLength(3)
+    expect(l.reduce((a, b) => a + b, 0)).toBeCloseTo(1)
+    expect(l[1] / l[2]).toBeCloseTo(0.4)
+    e = fazer(e, ajustarTabela("conteudo"))
+    expect(tabelaDe(e).attrs).toMatchObject({ larguras: null, ajuste: "conteudo" })
+  })
+
+  it("o estado da guia mostra o que está aplicado", () => {
+    const ctx = abrir(md)
+    let e = cursor(ctx.estado, "a1")
+    expect(estadoTabela(e)).toMatchObject({ estilo: "grade", fundo: null, vertical: "topo", repetirCabecalho: true, ajuste: null })
+    e = fazer(e, sombrearCelulas("#d9d9d9"))
+    e = fazer(e, estiloDeTabela("destaque"))
+    expect(estadoTabela(e)).toMatchObject({ estilo: "destaque", fundo: "#d9d9d9" })
+    e = celulasDe(e, "a1", "b1")
+    expect(estadoTabela(e)!.fundo).toBe("")
+  })
+
+  it("recusa uma cor que não é hexadecimal", () => {
+    const ctx = abrir(md)
+    const e = cursor(ctx.estado, "a1")
+    expect(sombrearCelulas("red; background: url(x)")(e)).toBe(false)
   })
 })
