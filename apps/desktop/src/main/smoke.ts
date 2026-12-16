@@ -127,6 +127,40 @@ export const roteiro = (escrever: boolean) => `(async () => {
     r.blocosSeparados = /Brokk\\n+Quem/.test(s.toString())
     s.collapse(sup, 0)
   }
+  // Documento inteiro (B5): o capítulo aberto fica no editor, o outro aparece pintado na mesma rolagem; clicar numa
+  // palavra do pintado passa a edição para ele, com o cursor naquela palavra e a página parada na tela.
+  {
+    const botao = [...document.querySelectorAll(".app-estrutura-topo button")].find(b => b.textContent.includes("Documento inteiro"))
+    botao?.click()
+    const i = r.inteiro = {}
+    i.pintadas = (await esperar(() => document.querySelectorAll(".tome-contexto .tome-pagina").length)) ?? 0
+    i.editando = !!document.querySelector(".tome-inteiro-cabecalho[data-editando] h2")?.textContent.includes("Forja")
+    const t = await esperar(() => { const c = document.querySelector(".tome-contexto"); if (!c) return null; const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("viagem")) return n; return null })
+    if (t) {
+      t.parentElement.scrollIntoView({ block: "center" })
+      await new Promise(r => setTimeout(r, 300))
+      const faixa = document.createRange()
+      faixa.setStart(t, t.data.indexOf("viagem") + 2)
+      faixa.setEnd(t, t.data.indexOf("viagem") + 3)
+      const q = faixa.getBoundingClientRect()
+      const x = q.left + 1, y = q.top + q.height / 2
+      document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true }))
+      i.abriu = (await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Nove") && document.querySelector(".tome-inteiro-cabecalho[data-editando] h2")?.textContent.includes("Nove") && "Nove")) ?? null
+      await new Promise(r => setTimeout(r, 300))
+      const sel = document.getSelection(), n = sel.focusNode
+      if (n && n.nodeType === 3) { let a = sel.focusOffset, b = a; while (a > 0 && /\\p{L}/u.test(n.data[a - 1])) a--; while (b < n.data.length && /\\p{L}/u.test(n.data[b])) b++; i.palavra = n.data.slice(a, b) }
+      const agora = await esperar(() => { const sup = document.querySelector(".runas-tome .tome-superficie"); const w = document.createTreeWalker(sup, NodeFilter.SHOW_TEXT); let m; while ((m = w.nextNode())) if (m.data.includes("viagem")) return m; return null })
+      if (agora) { const f = document.createRange(); f.setStart(agora, agora.data.indexOf("viagem") + 2); f.setEnd(agora, agora.data.indexOf("viagem") + 3); i.deslocamento = Math.round(Math.abs(f.getBoundingClientRect().top - q.top)) }
+      i.foco = n?.nodeType === 3 ? n.data.slice(0, 40) + "|" + sel.focusOffset : String(n?.nodeName)
+      i.larguras = [document.querySelector(".tome-contexto .tome-pagina")?.style.width, document.querySelector(".tome-palco")?.style.width, document.querySelector(".tome-palco")?.offsetWidth]
+      // De volta ao segundo capítulo, agora pintado depois do editor, e fora do documento inteiro.
+      const segundo = await esperar(() => document.querySelector(".tome-contexto:last-child .tome-pagina"))
+      if (segundo) { const r2 = segundo.getBoundingClientRect(); segundo.dispatchEvent(new MouseEvent("click", { clientX: r2.left + 60, clientY: r2.top + 120, button: 0, detail: 1, bubbles: true, cancelable: true })) }
+      i.voltou = !!(await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja")))
+    }
+    botao?.click()
+    i.saiu = !!(await esperar(() => !document.querySelector(".tome-contexto")))
+  }
   if (!${escrever}) return r
   const nova = await esperar(() => document.querySelector(".runas-tome .tome-superficie"))
   const primeiro = await esperar(() => { const w = document.createTreeWalker(nova, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("Quem")) return n; return null })
@@ -156,8 +190,15 @@ export function passou(r: ResultadoSmoke): boolean {
     r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true && r.blocosSoltos === 0 &&
     r.clique === "histórias" && r.cliqueDuplo === "histórias" && r.blocosSeparados === true &&
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
-    r.ortografia === true
+    r.ortografia === true && inteiroPassou(r.inteiro)
   if (!r.escrever) return base
   const arquivo = r.arquivo as { editado: boolean; intacto: boolean } | undefined
   return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true
+}
+
+/** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */
+function inteiroPassou(valor: unknown): boolean {
+  const i = valor as { pintadas?: number; editando?: boolean; abriu?: unknown; palavra?: unknown; deslocamento?: number; voltou?: boolean; saiu?: boolean } | undefined
+  return !!i && (i.pintadas ?? 0) > 0 && i.editando === true && i.abriu === "Nove" && i.palavra === "viagem" &&
+    typeof i.deslocamento === "number" && i.deslocamento <= 4 && i.voltou === true && i.saiu === true
 }

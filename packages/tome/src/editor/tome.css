@@ -534,9 +534,17 @@
 /* Documento inteiro (B5): os capítulos um embaixo do outro, no papel claro, sobre a mesa. */
 .runas-tome.tome-inteiro { display: grid; justify-items: center; gap: 8px; padding: 24px 8px 48px; background: var(--tome-mesa); min-height: 100%; box-sizing: border-box; }
 .runas-tome .tome-inteiro-capitulo { display: grid; gap: 8px; justify-items: center; }
-.runas-tome .tome-inteiro-capitulo > header { display: flex; align-items: baseline; gap: 12px; width: 100%; color: var(--tome-texto); }
-.runas-tome .tome-inteiro-capitulo > header h2 { margin: 0; font: 600 18px/1.2 "EB Garamond", Georgia, serif; }
-.runas-tome .tome-inteiro-capitulo > header span { color: var(--tome-suave); font-size: 13px; }
-.runas-tome .tome-inteiro-capitulo > header button { margin-inline-start: auto; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.runas-tome .tome-inteiro-cabecalho { display: flex; align-items: baseline; gap: 12px; width: 100%; color: var(--tome-texto); }
+.runas-tome .tome-inteiro-cabecalho h2 { margin: 0; font: 600 18px/1.2 "EB Garamond", Georgia, serif; }
+.runas-tome .tome-inteiro-cabecalho span { color: var(--tome-suave); font-size: 13px; }
+.runas-tome .tome-inteiro-cabecalho button { margin-inline-start: auto; min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.runas-tome .tome-inteiro-cabecalho .tome-inteiro-editando { margin-inline-start: auto; color: var(--tome-foco); font-weight: 600; }
 .runas-tome .tome-inteiro-paginas { cursor: text; }
-.runas-tome.tome-inteiro .tome-pagina { background: var(--tome-folha); color: var(--tome-tinta); box-shadow: 0 2px 12px rgb(0 0 0 / .32); }
+.runas-tome :is(.tome-inteiro, .tome-contexto) .tome-pagina { background: var(--tome-folha); color: var(--tome-tinta); box-shadow: 0 2px 12px rgb(0 0 0 / .32); }
+
+/* Documento inteiro editável (B5): o capítulo aberto fica no editor, entre os outros capítulos pintados, na mesma
+   rolagem e no mesmo zoom. */
+.runas-tome .tome-contexto { display: grid; justify-items: center; gap: 8px; }
+.runas-tome .tome-contexto:first-child { margin-block-end: 8px; }
+.runas-tome .tome-contexto:last-child { margin-block-start: 8px; padding-block-end: 24px; }
+.runas-tome .tome-contexto .tome-inteiro-ativo { inline-size: min(100%, 210mm); }

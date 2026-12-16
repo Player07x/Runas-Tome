@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { contarPaginas, DocumentoInteiro, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
@@ -21,9 +21,10 @@ type Livro = {
 export function App() {
   const [livro, setLivro] = useState<Livro | null>(null)
   const [atual, setAtual] = useState(0)
-  // O documento inteiro numa rolagem só (B5): só leitura; clicar numa página abre o capítulo ali.
+  // O documento inteiro numa rolagem só (B5): o capítulo aberto fica no editor, entre os outros pintados; clicar numa
+  // página de outro capítulo passa a edição para ele, com o cursor no ponto clicado.
   const [inteiro, setInteiro] = useState(false)
-  const paginaDestino = useRef<number | null>(null)
+  const pontoDestino = useRef<CliqueNaPagina | null>(null)
   const [editorSujo, setEditorSujo] = useState(false)
   const [aviso, setAviso] = useState("")
   const [recentes, setRecentes] = useState<Recente[]>([])
@@ -114,31 +115,37 @@ export function App() {
 
   function irParaCapitulo(i: number, titulo?: string) {
     if (!livro) return
-    if (inteiro) { destino.current = titulo ?? null; setAtual(i); setInteiro(false); return }
     if (i === atual) {
       if (titulo) controle.current?.irPara(titulo)
+      // No documento inteiro, o capítulo aberto pode estar longe da tela: rola até ele.
+      else if (inteiro) controle.current?.irParaPagina(1)
       return
     }
     guardarCapitulo()
     destino.current = titulo ?? null
+    // No documento inteiro, sem título, o capítulo escolhido aparece a partir da primeira página.
+    pontoDestino.current = inteiro && !titulo ? { pagina: 1 } : null
     setAtual(i)
   }
 
   useEffect(() => {
     if (destino.current) controle.current?.irPara(destino.current)
     destino.current = null
-    if (paginaDestino.current !== null && !inteiro) controle.current?.irParaPagina(paginaDestino.current)
-    paginaDestino.current = null
+    const ponto = pontoDestino.current
+    if (ponto) controle.current?.irParaPonto(ponto.pagina, ponto.x, ponto.y, ponto.topoNaTela)
+    pontoDestino.current = null
   }, [atual, livro?.tom, inteiro])
 
-  function verInteiro() {
-    guardarCapitulo()
-    setInteiro(true)
+  function alternarInteiro() {
+    // O editor continua o mesmo ao entrar e ao sair: só os outros capítulos aparecem ou somem em volta dele.
+    setInteiro(v => !v)
   }
-  function abrirNaPagina(i: number, pagina: number) {
-    paginaDestino.current = pagina
+  /** Um clique numa página pintada: aquele capítulo passa para o editor, com o cursor no ponto clicado. */
+  function editarNoPonto(i: number, clique: CliqueNaPagina) {
+    if (i === atual) return
+    guardarCapitulo()
+    pontoDestino.current = clique
     setAtual(i)
-    setInteiro(false)
   }
 
   async function aoSalvar(doc: DocumentoSalvo): Promise<boolean> {
@@ -326,12 +333,12 @@ export function App() {
         <nav className="app-estrutura" aria-label="Capítulos do livro">
           <div className="app-estrutura-topo">
             <h2>Capítulos</h2>
-            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique numa página para editar ali"
-              onClick={() => inteiro ? setInteiro(false) : verInteiro()}>Documento inteiro</button>
+            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique em qualquer página para editar ali"
+              onClick={alternarInteiro}>Documento inteiro</button>
           </div>
           <ol>
             {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={!inteiro && i === atual} onClick={() => irParaCapitulo(i)}>
+              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
                 <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
               </button>
               {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
@@ -355,11 +362,18 @@ export function App() {
           </div>
         </nav>
         <main className="app-editor">
-          {inteiro ? <DocumentoInteiro capitulos={capitulos} inicios={inicios} aoAbrir={abrirNaPagina} resolverImagem={imagens?.resolver} /> : <TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+          {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}
-            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />} />}
+            status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />}
+            contexto={inteiro ? {
+              antes: <>
+                <CapitulosPintados capitulos={capitulos.slice(0, atual)} inicios={inicios} aoClicar={editarNoPonto} resolverImagem={imagens?.resolver} />
+                <div className="tome-inteiro-ativo"><CabecalhoDoCapitulo nome={cap.nome} inicio={inicios[atual]} editando /></div>
+              </>,
+              depois: atual < capitulos.length - 1 ? <CapitulosPintados capitulos={capitulos.slice(atual + 1)} primeiro={atual + 1} inicios={inicios} aoClicar={editarNoPonto} resolverImagem={imagens?.resolver} /> : undefined,
+            } : undefined} />}
         </main>
       </div>
       <dialog ref={dialogoSalvar} className="app-dialogo" aria-labelledby="salvar-titulo" aria-describedby="salvar-detalhe"
