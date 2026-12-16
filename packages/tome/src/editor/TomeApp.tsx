@@ -11,6 +11,7 @@ import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinksAutomatico
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
 import { BarraSelecao } from "./BarraSelecao"
 import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista"
+import { EspacoDasPaginas } from "./espaco"
 import { contarPalavras } from "./contar"
 import { Icone } from "./icones"
 
@@ -53,6 +54,11 @@ export type TomeAppProps = {
   aoContarPaginas?: (total: number) => void
   /** O que o anfitrião põe na barra de status, entre a contagem e o zoom (por exemplo, o aviso de atualização). */
   status?: ReactNode
+  /**
+   * O que vem antes e depois das páginas deste documento, na mesma rolagem e no mesmo zoom: no documento inteiro do
+   * app sozinho, os outros capítulos pintados (B5).
+   */
+  contexto?: { antes?: ReactNode; depois?: ReactNode }
 }
 
 /**
@@ -70,6 +76,18 @@ export type ControleTome = {
   irPara(titulo: string): boolean
   /** Rola até a página `n` do documento (contada de 1) e põe o cursor nela. */
   irParaPagina(n: number): boolean
+  /**
+   * Põe o cursor no ponto (`x`, `y`) da página `n`, em px da folha sem zoom, e rola para o topo da folha ficar em
+   * `topoNaTela` (px da janela). Sem ponto, o começo da página.
+   */
+  irParaPonto(n: number, x?: number, y?: number, topoNaTela?: number): boolean
+}
+
+/** A largura de dentro de um elemento (sem o padding), como o ResizeObserver do editor mede. */
+function larguraUtil(el: HTMLElement | null): number | null {
+  if (!el) return null
+  const cs = el.ownerDocument.defaultView!.getComputedStyle(el)
+  return Math.floor(el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0))
 }
 
 const NOME: Record<Anfitriao, string> = { codex: "Runas-Codex", sozinho: "app Runas-Tome" }
@@ -82,7 +100,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, paginas, aoContarPaginas, status }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -103,6 +121,17 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
   const [palavras, setPalavras] = useState(0)
   const [escala, setEscala] = useState(zoomGuardado)
+  // A largura da área das páginas, medida como o editor mede: os capítulos pintados em volta usam a mesma.
+  const [espaco, setEspaco] = useState<number | null>(null)
+  const viewport = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = viewport.current
+    if (!el || !contexto) return
+    setEspaco(larguraUtil(el))
+    const ro = new (el.ownerDocument.defaultView!.ResizeObserver)(([e]) => setEspaco(Math.floor(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [!!contexto])
   const escalaAtual = useRef(escala)
   escalaAtual.current = escala
   const contar = useRef(aoContarPaginas)
@@ -169,7 +198,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   useEffect(() => {
     if (!palco.current || !papelaria.current || !area.current) return
     fonte.current = abrirPar(aberto.current.md, aberto.current.aux)
-    const largura = palco.current.parentElement?.clientWidth ?? 794
+    const largura = larguraUtil(palco.current.parentElement) ?? 794
     const vista = new EditorPaginado(palco.current, area.current, papelaria.current, fonte.current.doc, largura, {
       resolverImagem: src => recursos.current?.(src),
       abrirBusca,
@@ -257,6 +286,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     },
     salvar,
     irParaPagina: n => editor.current?.irParaPagina(n) ?? false,
+    irParaPonto: (n, x, y, topoNaTela) => editor.current?.irParaPonto(n, x, y, topoNaTela) ?? false,
     irPara: titulo => {
       const view = editor.current?.view
       if (!view) return false
@@ -422,11 +452,15 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <div className="tome-area-editor" data-inspetor={inspetor}>
         <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} />
-        <div className="tome-viewport">
+        <div className="tome-viewport" ref={viewport}>
+          <EspacoDasPaginas.Provider value={espaco === null ? null : Math.floor(espaco / escala)}>
+          {contexto?.antes && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.antes}</div>}
           <div className="tome-palco" ref={palco}>
             <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />
             <div ref={area} />
           </div>
+          {contexto?.depois && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.depois}</div>}
+          </EspacoDasPaginas.Provider>
         </div>
       </div>
       {/* Os avisos flutuam sobre a página, presos acima da barra de status: não empurram o texto. */}

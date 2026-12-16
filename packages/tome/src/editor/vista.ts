@@ -858,6 +858,33 @@ export class EditorPaginado {
   }
 
   /**
+   * Põe o cursor no ponto (`x`, `y`) da página `n` (px da folha, sem zoom) e rola para o topo da folha ficar em
+   * `topoNaTela` (px da janela). É o clique numa página pintada do documento inteiro, repetido no editor que abriu no
+   * lugar dela: o cursor cai onde a pessoa clicou e a página não sai do lugar. Sem ponto, vale o começo da página.
+   */
+  irParaPonto(n: number, x?: number, y?: number, topoNaTela?: number): boolean {
+    if (x === undefined || y === undefined) {
+      if (!this.irParaPagina(n)) return false
+    } else {
+      this.sincronizarLeiaute()
+      const l = chave.getState(this.view.state)!
+      const folha = l.geometria.folhas[n - 1]
+      if (!folha) return false
+      const r = this.view.dom.getBoundingClientRect()
+      const ponto = this.pontoNoDocumento(this.view, r.left + x * this.escala, r.top + (folha.topo + y) * this.escala, true)
+      if (!ponto) return this.irParaPagina(n)
+      const doc = this.view.state.doc
+      this.view.dispatch(this.view.state.tr.setSelection(ponto.texto ? TextSelection.create(doc, ponto.pos) : this.selecaoAte(this.view, ponto.pos, ponto)))
+      this.view.focus()
+    }
+    const l = chave.getState(this.view.state)!
+    const folha = l.geometria.folhas[n - 1]
+    const rolavel = rolagemDe(this.view.dom)
+    if (folha && rolavel && topoNaTela !== undefined) rolavel.scrollTop += this.view.dom.getBoundingClientRect().top + folha.topo * this.escala - topoNaTela
+    return true
+  }
+
+  /**
    * O ponto da tela no documento, pelo leiaute do Tome (nunca pelo navegador, que só vê os pedaços de texto soltos na
    * página e pode achar o texto de outra coluna). `sumario`: o clique caiu no sumário, que é texto gerado, sem cursor.
    * `fora`: o ponto está fora das páginas; com `limitar`, ele vale como o ponto mais perto na página mais perto.
