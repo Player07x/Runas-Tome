@@ -167,6 +167,8 @@
 .runas-tome .tome-fio { background: var(--tome-linha-papel); }
 .runas-tome .tome-superficie {
   position: relative;
+  /* Os grupos com imagem atrás do texto (z-index negativo) ficam por cima do papel. */
+  isolation: isolate;
   box-sizing: border-box;
   padding: 0;
   font: 400 14px/1.4 "EB Garamond", Georgia, serif;
@@ -219,7 +221,41 @@
   outline-offset: -2px;
 }
 .runas-tome .tome-hifen::after { content: "-"; user-select: none; }
-.runas-tome img.tome-peca { object-fit: contain; }
+/* As imagens: a caixa que a decoração põe, a moldura com o quadro no meio (girado, recortado, espelhado). */
+.runas-tome .tome-objeto { overflow: visible; }
+.runas-tome .tome-objeto[data-tome-sombra] { filter: drop-shadow(1.5px 2.5px 3px rgb(0 0 0 / .38)); }
+.runas-tome .tome-moldura {
+  position: absolute; box-sizing: border-box; overflow: hidden;
+  left: calc((100% - var(--tq-l, 100%)) / 2); top: calc((100% - var(--tq-a, 100%)) / 2);
+  width: var(--tq-l, 100%); height: var(--tq-a, 100%);
+}
+.runas-tome .tome-espelho { position: absolute; inset: 0; }
+.runas-tome .tome-espelho > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; margin: 0; box-sizing: border-box; }
+.runas-tome .tome-espelho > img { display: block; object-fit: contain; }
+.runas-tome .tome-imagem-ausente { display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, currentColor 8%, transparent); }
+.runas-tome svg.tome-quadro { position: absolute; overflow: visible; pointer-events: none; }
+.runas-tome .tome-superficie .ProseMirror-selectednode.tome-objeto { cursor: move; }
+/* As alças da imagem e da caixa de texto selecionadas, por cima das páginas. */
+.runas-tome .tome-alcas { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.runas-tome .tome-alca-caixa { position: absolute; box-sizing: border-box; outline: 1px solid Highlight; transform-origin: center; }
+.runas-tome .tome-alca-caixa[data-recorte] { outline: 1.5px dashed CanvasText; }
+.runas-tome .tome-alca-fantasma { position: absolute; box-sizing: border-box; outline: 1px dashed color-mix(in srgb, CanvasText 55%, transparent); background: color-mix(in srgb, Highlight 8%, transparent); }
+.runas-tome .tome-alca {
+  position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box;
+  background: Canvas; border: 1.5px solid Highlight; border-radius: 50%; pointer-events: auto;
+}
+.runas-tome .tome-alca[data-alca$="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.runas-tome .tome-alca[data-alca$="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.runas-tome .tome-alca[data-alca$="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.runas-tome .tome-alca[data-alca$="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.runas-tome .tome-alca:is([data-alca="n"], [data-alca="c-n"]) { left: 50%; top: 0; cursor: ns-resize; }
+.runas-tome .tome-alca:is([data-alca="s"], [data-alca="c-s"]) { left: 50%; top: 100%; cursor: ns-resize; }
+.runas-tome .tome-alca:is([data-alca="e"], [data-alca="c-e"]) { left: 100%; top: 50%; cursor: ew-resize; }
+.runas-tome .tome-alca:is([data-alca="w"], [data-alca="c-w"]) { left: 0; top: 50%; cursor: ew-resize; }
+.runas-tome .tome-alca[data-alca^="c-"] { border-radius: 0; background: CanvasText; border-color: Canvas; }
+.runas-tome .tome-alca-giro { left: 50%; top: -26px; cursor: grab; }
+.runas-tome .tome-alca-giro::after { content: ""; position: absolute; left: 3px; top: 8px; width: 1px; height: 14px; background: Highlight; }
+.runas-tome .tome-alca-mover { left: 50%; top: -22px; width: 26px; height: 12px; margin-left: -13px; border-radius: 4px; cursor: move; }
 .runas-tome [data-tome-atomo="comentario"] { display: none; }
 .runas-tome [data-tome-marca] { font: inherit; }
 .runas-tome .tome-superficie mark {
@@ -344,6 +380,16 @@
 .runas-tome .tome-item-texto { display: grid; }
 .runas-tome .tome-item-detalhe { font-size: 12px; color: var(--tome-suave); }
 .runas-tome .tome-menu-separador { block-size: 1px; margin: 4px 6px; background: var(--tome-linha); }
+/* As formas: uma grade de miniaturas; os separadores, a amostra larga com o nome embaixo. */
+.runas-tome .tome-menu-grupo { display: grid; gap: 4px; padding: 4px 6px; }
+.runas-tome .tome-menu .tome-grade-formas { display: grid; grid-template-columns: repeat(5, 46px); gap: 4px; }
+.runas-tome .tome-menu .tome-grade-formas [role^="menuitem"] { display: grid; place-items: center; min-height: 38px; padding: 4px; grid-template-columns: none; border-radius: 6px; }
+.runas-tome .tome-menu .tome-grade-formas [role^="menuitem"]:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 10%, transparent); }
+.runas-tome .tome-menu .tome-grade-formas [aria-checked="true"] { outline: 2px solid var(--tome-foco); }
+.runas-tome .tome-miniatura { width: 40px; height: 28px; display: block; }
+.runas-tome .tome-menu .tome-item-separador { grid-template-columns: none; justify-items: center; gap: 2px; padding: 6px 10px; }
+.runas-tome .tome-item-separador img { width: 160px; height: 18px; display: block; }
+.runas-tome .tome-item-separador span { font-size: 12px; color: var(--tome-suave); }
 .runas-tome .tome-dialogo { padding: 12px; min-width: 260px; }
 .runas-tome .tome-formulario { display: grid; gap: 10px; min-width: 0; margin: 0; }
 .runas-tome .tome-formulario label { display: grid; gap: 4px; }

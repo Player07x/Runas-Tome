@@ -1,7 +1,9 @@
 import { aparenciaDaCelula, type AparenciaCelula, type TonsDaTabela } from "./tabelas"
 import { alturaDaImagem } from "./compor-texto"
 import type { Composicao } from "./paginar"
-import type { FaixaPosta, LinhaPosta, Retangulo } from "./resultado"
+import { CSS_OBJETOS, desenharQuadro, vestirImagem } from "./objetos"
+import type { FaixaPosta, ImagemPosta, LinhaPosta, Retangulo } from "./resultado"
+import type { VisualImagem } from "../nucleo/imagens"
 
 export type OpcoesPintor = {
   /** Resolve o identificador do documento para uma URL de Blob ou uma imagem incorporada. */
@@ -19,9 +21,12 @@ function elemento(doc: Document, tag: string, classe?: string): HTMLElement {
   return el
 }
 
+/** As URLs que a página aceita numa imagem: as do anfitrião (Blob) e as incorporadas, nunca da rede. */
+export const URL_DE_IMAGEM = /^blob:|^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/iu
+
 function imagem(doc: Document, src: string, alt: string, resolver?: OpcoesPintor["imagem"]): HTMLElement {
   const url = resolver?.(src) ?? src
-  if (/^blob:|^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml);/iu.test(url)) {
+  if (URL_DE_IMAGEM.test(url)) {
     const img = doc.createElement("img")
     img.alt = alt
     img.src = url
@@ -32,6 +37,14 @@ function imagem(doc: Document, src: string, alt: string, resolver?: OpcoesPintor
   legenda.setAttribute("role", "img")
   legenda.setAttribute("aria-label", legenda.textContent)
   return legenda
+}
+
+/** A imagem com a aparência dela: a caixa é o retângulo que ela ocupa; `quadro`, o tamanho antes do giro. */
+function objeto(doc: Document, src: string, alt: string, visual: VisualImagem | null | undefined,
+  quadro: { largura: number; altura: number } | undefined, resolver?: OpcoesPintor["imagem"]): HTMLElement {
+  const caixa = elemento(doc, "span")
+  vestirImagem(caixa, imagem(doc, src, alt, resolver), visual, quadro)
+  return caixa
 }
 
 function pintarLinha(doc: Document, posta: LinhaPosta, origem: Retangulo, resolver?: OpcoesPintor["imagem"]): HTMLElement {
@@ -48,7 +61,9 @@ function pintarLinha(doc: Document, posta: LinhaPosta, origem: Retangulo, resolv
     const t = bloco.trechos[p.trecho]
     const fonte = p.capitular ? bloco.capitular?.fonte ?? t.fonte : t.fonte
     const im = t.imagem
-    const span = im ? imagem(doc, im.src, im.alt, resolver) : elemento(doc, "span")
+    const escala = im && t.largura ? p.largura / t.largura : 1
+    const quadro = im?.quadro && { largura: im.quadro.largura * escala, altura: im.quadro.altura * escala }
+    const span = im ? objeto(doc, im.src, im.alt, im.visual, quadro, resolver) : elemento(doc, "span")
     span.className += " tome-peca"
     span.style.position = "absolute"
     span.style.left = px(p.x - linha.x)
@@ -91,7 +106,7 @@ const FOLHA = `
 .runas-tome .tome-peca { white-space: pre; }
 .runas-tome .tome-com-hifen::after { content: "-"; }
 .runas-tome .tome-imagem-ausente { display: grid; place-items: center; background: var(--panel-2, #f0e5cc); overflow: hidden; }
-`
+${CSS_OBJETOS}`
 
 /** As cores das tabelas na página pronta (e no PDF). */
 const TONS: TonsDaTabela = {
@@ -142,10 +157,18 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
           if (m.moldura.bordaEsquerda) forma.style.borderLeft = `1px solid ${m.moldura.bordaEsquerda}`
           folha.append(forma)
         }
-        for (const i of coluna.imagens) {
-          const el = imagem(doc, i.bloco.src, i.bloco.alt, opcoes.imagem)
+        // Atrás do texto, depois das molduras; na frente, depois de tudo. A camada ordena os do mesmo lado.
+        const pintarImagem = (i: ImagemPosta) => {
+          const el = objeto(doc, i.bloco.src, i.bloco.alt, i.bloco.visual, i.quadro, opcoes.imagem)
           retangulo(el, i)
-          folha.append(el)
+          return el
+        }
+        const porCamada = (a: { bloco: { camada?: number } }, b: { bloco: { camada?: number } }) => (a.bloco.camada ?? 0) - (b.bloco.camada ?? 0)
+        const frente = coluna.imagens.filter(i => i.bloco.volta === "frente").sort(porCamada)
+        for (const i of coluna.imagens.filter(i => i.bloco.volta !== "frente").sort(porCamada)) folha.append(pintarImagem(i))
+        for (const q of [...coluna.quadros].sort(porCamada)) {
+          const fundo = desenharQuadro(doc, q)
+          if (fundo) folha.append(fundo)
         }
         for (const r of coluna.reguas) {
           const el = elemento(doc, "div")
@@ -160,7 +183,8 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
           Object.assign(el.style, { left: px(m.x - 4), top: px(m.y), font: m.fonte, lineHeight: px(m.altura), transform: "translateX(-100%)" })
           folha.append(el)
         }
-        const corpo: { y: number; el: HTMLElement }[] = coluna.linhas.map(l => ({ y: l.y, el: pintarLinha(doc, l, origem, opcoes.imagem) }))
+        const corpo: { y: number; el: HTMLElement }[] = [...coluna.linhas, ...coluna.quadros.flatMap(q => q.linhas)]
+          .map(l => ({ y: l.y, el: pintarLinha(doc, l, origem, opcoes.imagem) }))
         const tabelas = new Map<object, { x: number; y: number; el: HTMLElement }>()
         for (const t of coluna.tabela) {
           let tabela = tabelas.get(t.bloco.chave)
@@ -201,6 +225,7 @@ export function pintar(raiz: HTMLElement, composicao: Composicao, opcoes: Opcoes
           el.append(...nota.linhas.map(l => pintarLinha(doc, l, nota, opcoes.imagem)))
           folha.append(el)
         }
+        for (const i of frente) folha.append(pintarImagem(i))
       }
     }
     folha.append(...pagina.rodape.map(f => margem(doc, f)))

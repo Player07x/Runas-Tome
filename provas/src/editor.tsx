@@ -51,6 +51,18 @@ Um parágrafo com âncora no fim. ^alvo-teste
 [^1]: Texto da primeira nota.
 `
 
+// `?amostra=imagens`: formas, uma caixa de texto e um balão, com texto escrito para o teste (as imagens de arquivo
+// entram coladas, arrastadas ou pelo botão Imagem, e ficam na memória da página).
+const amostraImagens = `# Prova de imagens e formas
+
+${Array.from({ length: 6 }, (_, i) => `Parágrafo ${i + 1} antes das formas. O texto corre pela coluna e mostra como as imagens e caixas mudam o lugar das linhas na página.`).join("\n\n")}
+
+> [!quadro]
+> Uma caixa de texto ao lado do parágrafo, com o texto de fora correndo em volta dela.
+
+${Array.from({ length: 10 }, (_, i) => `Parágrafo ${i + 7} depois da caixa. Mais texto para encher a página e ver a volta do texto em torno dos objetos.`).join("\n\n")}
+`
+
 function resumo(valores: number[]) {
   const s = [...valores].sort((a, b) => a - b)
   return { mediana: s[Math.floor(s.length * 0.5)], p95: s[Math.floor(s.length * 0.95)], max: s.at(-1) }
@@ -165,9 +177,15 @@ async function medir() {
 function Anfitriao() {
   const busca = new URLSearchParams(location.search)
   const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({
-    md: busca.get("amostra") === "referencias" ? amostraReferencias : amostra,
+    md: busca.get("amostra") === "referencias" ? amostraReferencias : busca.get("amostra") === "imagens" ? amostraImagens : amostra,
   })
+  const [imagens] = useState(() => new Map<string, { url: string }>())
   return <TomeApp anfitriao={busca.has("codex") ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
+    resolverImagem={src => imagens.get(src)}
+    guardarImagem={async ({ nome, tipo, bytes }) => {
+      imagens.set(nome, { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: tipo })) })
+      return nome
+    }}
     aoSalvar={async par => {
       Object.assign(window, { provaEditorSalvo: par, provaEditorSalvamentos: ((window as { provaEditorSalvamentos?: number }).provaEditorSalvamentos ?? 0) + 1 })
       setDocumento({ md: par.md, aux: par.aux })

@@ -1,21 +1,31 @@
 import { alturaDaLinha, moverLinha, type CompositorDeTexto } from "./compor-texto"
 import { moverTabela } from "./tabelas"
 import type { CompositorDeTabelas } from "./tabelas"
-import type { Bloco, BlocoImagem, BlocoTexto, ModeloPagina, NotaRodape } from "./modelo"
-import type { ColunaPosta, ImagemPosta, LinhaPosta, LinhaTabelaPosta, ReguaPosta, Retangulo } from "./resultado"
+import { caixaGirada } from "../nucleo/imagens"
+import { mm } from "./medir"
+import type { Bloco, BlocoImagem, BlocoQuadro, BlocoTexto, ModeloPagina, NotaRodape } from "./modelo"
+import type { ColunaPosta, ImagemPosta, LinhaPosta, LinhaTabelaPosta, QuadroPosto, ReguaPosta, Retangulo } from "./resultado"
 
 export type Cursor = { i: number; de: number; k: number; fezQuebra?: boolean; margem?: number }
 export const inicioDe = (i: number): Cursor => ({ i, de: 0, k: 0 })
 export type Interrupcao = "fim" | "banda" | "coluna" | "pagina" | "direita" | "cheia"
 
 type NotaComposta = { nota: NotaRodape; altura: number; linhas: LinhaPosta[] }
-type Flutuante = { lado: "esquerda" | "direita"; caixa: ImagemPosta; margem: number }
+/**
+ * Um lugar da folha que o texto contorna. `lado`: de que lado da coluna o objeto fica (o texto corre do outro);
+ * `livre`: o texto corre do lado que tiver mais espaço; `bloqueia`: o texto para em cima e continua embaixo.
+ */
+export type Exclusao = { lado: "esquerda" | "direita" | "livre" | "bloqueia"; caixa: Retangulo; margem: number }
+type Flutuante = Exclusao
 type Fatia = {
   bloco: Bloco
   topo: number
   fim: number
   texto?: LinhaPosta
   imagem?: ImagemPosta
+  quadro?: QuadroPosto
+  /** O objeto não ocupa lugar no fluxo (atrás ou na frente do texto, ou com posição livre na página). */
+  solto?: boolean
   flutua?: Flutuante
   regua?: ReguaPosta
   tabela?: LinhaTabelaPosta[]
@@ -35,6 +45,8 @@ type Opcoes = {
    * que cabe nessa altura não é partida, e o equilíbrio corta antes ou depois dela.
    */
   tabelaInteiraAte?: number
+  /** Os lugares da folha que o texto contorna desde o começo da coluna (os objetos com posição livre na página). */
+  exclusoes?: readonly Exclusao[]
 }
 export type ColunaComposta = {
   coluna: ColunaPosta
@@ -49,26 +61,38 @@ const fimFlutuante = ({ caixa, margem }: Flutuante) => caixa.y + caixa.altura + 
 const antesDe = (b: Exclude<Bloco, { tipo: "quebra" }>) => b.tipo === "texto" ? b.estilo.antes : b.antes
 const depoisDe = (b: Exclude<Bloco, { tipo: "quebra" }>) => b.tipo === "texto" ? b.estilo.depois : b.depois
 
-function caixaDaImagem(bloco: BlocoImagem, caixa: Retangulo, y: number, lado = bloco.alinhamento): ImagemPosta {
-  const largura = Math.min(caixa.largura, Math.max(0, bloco.largura))
-  const altura = bloco.largura > 0 ? bloco.altura * largura / bloco.largura : 0
-  const sobra = caixa.largura - largura
-  const x = caixa.x + (lado === "centro" ? sobra / 2 : lado === "direita" ? sobra : 0)
-  return { bloco, x, y, largura, altura }
+/** Ao lado de um objeto que o texto contorna pelo lado com mais espaço, uma faixa mais estreita que isto fica vazia. */
+const MINIMO_AO_LADO = mm(12)
+
+/** O tamanho do objeto na folha: o da caixa girada da imagem, ou o da caixa de texto; maior que a coluna, encolhe. */
+function tamanhoDoObjeto(bloco: BlocoImagem | BlocoQuadro, caixa: Retangulo, solto: boolean) {
+  if (bloco.tipo === "quadro") {
+    const largura = solto ? bloco.largura : Math.min(caixa.largura, bloco.largura)
+    return { largura, altura: 0, quadro: { largura, altura: 0 } }
+  }
+  const giro = bloco.visual?.giro ?? 0
+  const girada = giro ? caixaGirada(bloco.largura, bloco.altura, giro) : { largura: bloco.largura, altura: bloco.altura }
+  const escala = girada.largura > 0 ? solto ? 1 : Math.min(1, caixa.largura / girada.largura) : 0
+  return { largura: girada.largura * escala, altura: girada.altura * escala, quadro: { largura: bloco.largura * escala, altura: bloco.altura * escala } }
 }
 
 function faixaDaLinha(bloco: BlocoTexto, caixa: Retangulo, y: number, flutuantes: readonly Flutuante[]) {
   const esquerda = caixa.x + bloco.estilo.esquerda, direita = caixa.x + caixa.largura - bloco.estilo.direita
   const h = bloco.estilo.entrelinha
   for (;;) {
-    let x = esquerda, limite = direita, descer = Infinity
+    let x = esquerda, limite = direita, descer = Infinity, minimo = 0
     for (const f of flutuantes) {
-      if (y + h <= f.caixa.y || y >= fimFlutuante(f)) continue
-      if (f.lado === "esquerda") x = Math.max(x, f.caixa.x + f.caixa.largura + f.margem)
-      else limite = Math.min(limite, f.caixa.x - f.margem)
+      const inicio = f.caixa.x - f.margem, fim = f.caixa.x + f.caixa.largura + f.margem
+      // Um objeto em outra coluna (posição livre na página) não estreita esta.
+      if (y + h <= f.caixa.y - (f.lado === "esquerda" || f.lado === "direita" ? 0 : f.margem) || y >= fimFlutuante(f) || fim <= x || inicio >= limite) continue
+      let lado = f.lado
+      if (lado === "livre") { lado = inicio - x >= limite - fim ? "direita" : "esquerda"; minimo = MINIMO_AO_LADO }
+      if (lado === "esquerda") x = Math.max(x, fim)
+      else if (lado === "direita") limite = Math.min(limite, inicio)
+      else limite = x
       descer = Math.min(descer, fimFlutuante(f))
     }
-    if (limite > x || !Number.isFinite(descer)) {
+    if (limite - x > minimo || !Number.isFinite(descer)) {
       return { y, x, largura: Math.max(0, limite - x), muda: x !== esquerda || limite !== direita }
     }
     y = descer
@@ -77,7 +101,7 @@ function faixaDaLinha(bloco: BlocoTexto, caixa: Retangulo, y: number, flutuantes
 
 export function encherColuna(o: Opcoes): ColunaComposta {
   const { caixa, modelo, blocos, texto, tabelas } = o
-  const fatias: Fatia[] = [], notas: NotaComposta[] = [], flutuantes: Flutuante[] = []
+  const fatias: Fatia[] = [], notas: NotaComposta[] = [], flutuantes: Flutuante[] = [...o.exclusoes ?? []]
   const notasVistas = new Set<NotaRodape>()
   let cursor = o.inicio, y = caixa.y, margem = cursor.margem ?? 0, fimFlutuantes = y
   let reserva = 0, consultouAte = cursor.i - 1
@@ -154,12 +178,28 @@ export function encherColuna(o: Opcoes): ColunaComposta {
       }
       if (ate < linhas.length) proximo = { i, de: 0, k: ate }
       f = { bloco: b, topo, fim, tabela: postas }
-    } else if (b.tipo === "imagem") {
-      // Objetos de bloco passam por baixo das exclusões. Uma nova flutuante também espera a anterior.
-      topo = Math.max(topo, fimFlutuantes)
-      const imagem = caixaDaImagem(b, caixa, topo, b.flutua ?? b.alinhamento)
-      const flutua = b.flutua ? { caixa: imagem, lado: b.flutua, margem: b.margem } : undefined
-      f = { bloco: b, topo, fim: flutua ? topo : topo + imagem.altura, imagem, flutua }
+    } else if (b.tipo === "imagem" || b.tipo === "quadro") {
+      const volta = b.volta ?? (b.flutua ? "quadrado" : "linha")
+      const solto = !!b.livre || volta === "atras" || volta === "frente"
+      const tamanho = tamanhoDoObjeto(b, caixa, !!b.livre)
+      let altura = tamanho.altura, linhasDoQuadro: LinhaPosta[] = []
+      if (b.tipo === "quadro") {
+        // O texto da caixa é composto na largura dela, sem quebras de coluna; a caixa cresce com ele.
+        const dentro = texto.empilhar(b.blocos, 0, Math.max(1, tamanho.largura - 2 * b.preenchimento))
+        altura = Math.max(b.altura ?? 0, dentro.altura + 2 * b.preenchimento)
+        linhasDoQuadro = dentro.linhas
+      }
+      // Objetos no fluxo passam por baixo das exclusões. Uma nova flutuante também espera a anterior.
+      if (!b.livre) topo = Math.max(topo, fimFlutuantes)
+      const lado = b.flutua ?? b.alinhamento
+      const sobra = caixa.largura - tamanho.largura
+      const ret: Retangulo = b.livre ? { x: b.livre.x, y: b.livre.y, largura: tamanho.largura, altura }
+        : { x: caixa.x + (lado === "centro" ? sobra / 2 : lado === "direita" ? sobra : 0), y: topo, largura: tamanho.largura, altura }
+      const flutua: Flutuante | undefined = !b.livre && volta === "quadrado"
+        ? { caixa: ret, lado: b.flutua ?? (b.alinhamento === "centro" ? "livre" : b.alinhamento), margem: b.margem } : undefined
+      f = { bloco: b, topo: solto && b.livre ? y : topo, fim: solto ? y : flutua ? topo : topo + altura, flutua, solto }
+      if (b.tipo === "imagem") f.imagem = { ...ret, bloco: b, quadro: tamanho.quadro }
+      else f.quadro = { ...ret, bloco: b, linhas: linhasDoQuadro.map(l => ({ ...l, linha: moverLinha(l.linha, ret.x + b.preenchimento), y: l.y + ret.y + b.preenchimento })) }
     } else {
       topo = Math.max(topo, fimFlutuantes)
       const regua = { bloco: b, x: caixa.x, y: topo, largura: caixa.largura, altura: 1 }
@@ -176,7 +216,8 @@ export function encherColuna(o: Opcoes): ColunaComposta {
     reserva = reservaNova
     if (f.flutua) { flutuantes.push(f.flutua); fimFlutuantes = fimNovo }
     y = f.fim
-    margem = proximo.i === i ? 0 : depoisDe(b)
+    // O texto ao lado de uma flutuante começa rente ao alto dela: o espaço depois dela vale embaixo (na exclusão).
+    if (!f.solto) margem = proximo.i === i || f.flutua ? 0 : depoisDe(b)
     cursor = proximo
     const proximoBloco = blocos[proximo.i]
     if (b.moldura?.manterJunto && b.moldura.id === proximoBloco?.moldura?.id && proximo.i < o.ate) fimPermitido = false
@@ -186,11 +227,12 @@ export function encherColuna(o: Opcoes): ColunaComposta {
 }
 
 function materializar(caixa: Retangulo, modelo: ModeloPagina, fatias: readonly Fatia[], notas: readonly NotaComposta[]): ColunaPosta {
-  const c: ColunaPosta = { ...caixa, linhas: [], imagens: [], reguas: [], tabela: [], molduras: [], marcadores: [], notas: [] }
+  const c: ColunaPosta = { ...caixa, linhas: [], imagens: [], quadros: [], reguas: [], tabela: [], molduras: [], marcadores: [], notas: [] }
   let moldura: ColunaPosta["molduras"][number] | undefined, fim = caixa.y
   const vistos = new Set<Bloco>()
   for (const f of fatias) {
-    const inferior = Math.max(f.fim, f.imagem ? f.imagem.y + f.imagem.altura : f.fim)
+    const objeto = f.imagem ?? f.quadro
+    const inferior = Math.max(f.fim, objeto && !f.solto ? objeto.y + objeto.altura : f.fim)
     fim = Math.max(fim, inferior)
     if (f.texto) {
       c.linhas.push(f.texto)
@@ -201,8 +243,10 @@ function materializar(caixa: Retangulo, modelo: ModeloPagina, fatias: readonly F
       }
     }
     if (f.imagem) c.imagens.push(f.imagem)
+    if (f.quadro) c.quadros.push(f.quadro)
     if (f.regua) c.reguas.push(f.regua)
     if (f.tabela) c.tabela.push(...f.tabela)
+    if (f.solto) continue
     if (!f.bloco.moldura) moldura = undefined
     else if (moldura?.moldura.id === f.bloco.moldura.id) moldura.altura = Math.max(moldura.altura, inferior - moldura.y)
     else {

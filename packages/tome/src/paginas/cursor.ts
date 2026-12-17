@@ -2,7 +2,7 @@ import type { Peca } from "./linhas"
 import type { Medidor } from "./medir"
 import type { BlocoTexto } from "./modelo"
 import type { Composicao } from "./paginar"
-import { linhasDaPagina, type LinhaPosta } from "./resultado"
+import { linhasDaPagina, type LinhaPosta, type Retangulo } from "./resultado"
 
 export type Posicao = { chave: object; deslocamento: number; afinidade?: "anterior" | "seguinte" }
 export type Coordenadas = { pagina: number; x: number; y: number; altura: number }
@@ -63,10 +63,15 @@ export function posicaoNoPonto(composicao: Composicao, pagina: number, x: number
     const d = ({ c }: typeof a) => Math.hypot(distancia(x, c.x, c.x + c.largura), distancia(y, c.y, c.y + c.altura))
     return d(a) - d(b)
   })[0]?.c
-  const objeto = coluna && [...coluna.imagens, ...coluna.reguas].find(r =>
-    x >= r.x && x <= r.x + r.largura && y >= r.y && y <= r.y + r.altura)
+  const dentro = (r: Retangulo) => x >= r.x && x <= r.x + r.largura && y >= r.y && y <= r.y + r.altura
+  const todas = p.bandas.flatMap(b => b.colunas)
+  // Dentro de uma caixa de texto, o clique vai ao texto dela (a de cima, se houver mais de uma).
+  const quadro = todas.flatMap(c => c.quadros).filter(q => dentro(q) && q.linhas.length).sort((a, b) => (a.bloco.camada ?? 0) - (b.bloco.camada ?? 0)).at(-1)
+  // Um objeto com posição livre pode estar em qualquer coluna; o que fica atrás do texto só vale onde não há texto.
+  const objetos = todas.flatMap(c => [...c.imagens, ...c.reguas]).filter(dentro)
+  const objeto = !quadro && objetos.find(r => r.bloco.tipo === "regua" || r.bloco.volta !== "atras")
   if (objeto) return { chave: objeto.bloco.chave, deslocamento: x < objeto.x + objeto.largura / 2 ? 0 : 1 }
-  const candidatos = coluna ? [
+  const candidatos = quadro ? quadro.linhas : coluna ? [
     ...coluna.linhas,
     ...coluna.tabela.flatMap(l => l.celulas.flatMap(c => c.linhas)),
     ...coluna.notas.flatMap(n => n.linhas),
@@ -79,6 +84,8 @@ export function posicaoNoPonto(composicao: Composicao, pagina: number, x: number
     const d = Math.hypot(dx, dy)
     if (d < melhor || d === melhor && l.y > (maisProxima?.y ?? -Infinity)) { melhor = d; maisProxima = l }
   }
+  const atras = !quadro && melhor > 0 && objetos.find(r => r.bloco.tipo === "imagem" && r.bloco.volta === "atras")
+  if (atras) return { chave: atras.bloco.chave, deslocamento: x < atras.x + atras.largura / 2 ? 0 : 1 }
   if (!maisProxima) return null
   const offset = offsetNoX(maisProxima, x, medidor)
   return { chave: maisProxima.bloco.chave, deslocamento: posicaoDe(maisProxima.bloco, offset),

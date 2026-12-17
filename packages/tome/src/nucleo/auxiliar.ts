@@ -166,7 +166,11 @@ function trechosDe(bloco: Node, texto: string): Trecho[] {
   return [...porIntervalo.values()]
 }
 
-const chaveAtomo = (f: Node) => String(f.attrs.src ?? f.attrs.alvo ?? f.attrs.tex ?? "")
+/** O endereço do átomo. Uma imagem embutida (a forma, em `data:`) entra pelo hash, para o auxiliar não repetir o SVG. */
+function chaveAtomo(f: Node): string {
+  const k = String(f.attrs.src ?? f.attrs.alvo ?? f.attrs.tex ?? "")
+  return k.startsWith("data:") ? "data:" + hash(k) : k
+}
 
 function atomosDe(bloco: Node): AtomoAux[] {
   const out: AtomoAux[] = []

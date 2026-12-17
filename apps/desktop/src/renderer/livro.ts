@@ -1,5 +1,5 @@
 /** O livro aberto na janela: os capítulos do `.tom`, os títulos de cada um e as imagens. Sem React e sem Electron. */
-import { abrirPar, caminhoSeguro, novoIdDoAuxiliar, vincularAuxiliar, type CapituloTom, type Tom, type TomeAppProps } from "@runas/tome"
+import { abrirPar, caminhoSeguro, dimensoesDaImagem, novoIdDoAuxiliar, vincularAuxiliar, type CapituloTom, type RecursoImagem, type Tom, type TomeAppProps } from "@runas/tome"
 
 export type Titulo = { texto: string; nivel: number }
 
@@ -89,30 +89,62 @@ export const chaveDoDestino = chave
 
 const TIPOS: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
+  bmp: "image/bmp",
 }
+const EXTENSAO: Record<string, string> = Object.fromEntries(Object.entries(TIPOS).filter(([e]) => e !== "jpeg").map(([e, t]) => [t, e]))
 
 type Resolver = NonNullable<TomeAppProps["resolverImagem"]>
+/** As URLs Blob já criadas, pelos bytes de cada imagem: valem de um livro em memória para o seguinte (o mesmo arquivo). */
+export type CacheDeImagens = Map<Uint8Array, RecursoImagem>
 
-/** As imagens de `imagens/` do `.tom`, em URLs Blob. O caminho do texto pode vir com ou sem `imagens/`, ou só o nome. */
-export function resolverImagens(imagens: ReadonlyMap<string, Uint8Array>): { resolver: Resolver; liberar: () => void } {
-  const urls = new Map<string, string>()
+/**
+ * As imagens de `imagens/` do `.tom`, em URLs Blob, com a largura e a altura lidas do arquivo. O caminho do texto pode
+ * vir com ou sem `imagens/`, ou só o nome. As URLs de imagens que saíram do livro são liberadas.
+ */
+export function resolverImagens(imagens: ReadonlyMap<string, Uint8Array>, cache: CacheDeImagens = new Map()): { resolver: Resolver; liberar: () => void } {
+  const vivas = new Set(imagens.values())
+  for (const [bytes, r] of cache) if (!vivas.has(bytes)) { URL.revokeObjectURL(r.url); cache.delete(bytes) }
   const porNome = new Map<string, string>()
   for (const caminho of imagens.keys()) {
     const nome = caminho.split("/").pop()!.toLowerCase()
     if (!porNome.has(nome)) porNome.set(nome, caminho)
   }
   const resolver: Resolver = src => {
-    const limpo = decodeURI(src).replace(/^\.?\//, "").replace(/^imagens\//, "")
+    let limpo: string
+    try { limpo = decodeURI(src) } catch { limpo = src }
+    limpo = limpo.replace(/^\.?\//, "").replace(/^imagens\//, "")
     const caminho = imagens.has(limpo) ? limpo : porNome.get(limpo.split("/").pop()!.toLowerCase())
     if (!caminho) return undefined
-    let url = urls.get(caminho)
-    if (!url) {
+    const bytes = imagens.get(caminho)!
+    let recurso = cache.get(bytes)
+    if (!recurso) {
       const tipo = TIPOS[caminho.split(".").pop()!.toLowerCase()]
       if (!tipo) return undefined
-      url = URL.createObjectURL(new Blob([imagens.get(caminho)! as Uint8Array<ArrayBuffer>], { type: tipo }))
-      urls.set(caminho, url)
+      const tamanho = dimensoesDaImagem(bytes)
+      recurso = { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: tipo })), largura: tamanho?.largura, altura: tamanho?.altura }
+      cache.set(bytes, recurso)
     }
-    return { url }
+    return recurso
   }
-  return { resolver, liberar: () => { for (const u of urls.values()) URL.revokeObjectURL(u); urls.clear() } }
+  return { resolver, liberar: () => { for (const r of cache.values()) URL.revokeObjectURL(r.url); cache.clear() } }
+}
+
+/**
+ * Guarda a imagem em `imagens/` com um nome que o texto pode usar (`![[nome]]`): o do arquivo, limpo, ou com um número
+ * quando outro arquivo já tem esse nome. A mesma imagem de novo usa o nome que ela já tem. Devolve o mapa novo.
+ */
+export function guardarImagem(imagens: ReadonlyMap<string, Uint8Array>, nome: string, tipo: string, bytes: Uint8Array): { imagens: Map<string, Uint8Array>; caminho: string } {
+  for (const [caminho, dados] of imagens) {
+    if (dados.length === bytes.length && dados.every((b, i) => b === bytes[i])) return { imagens: new Map(imagens), caminho }
+  }
+  const extensao = EXTENSAO[tipo] ?? nome.split(".").pop()?.toLowerCase() ?? "png"
+  let base = nome.replace(/\.[^.]*$/u, "").normalize("NFC").replace(/[\\/:*?"<>|#^[\]\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim()
+  if (!base || base.startsWith(".")) base = "imagem"
+  base = base.slice(0, 80).trim()
+  const usados = new Set([...imagens.keys()].map(c => c.split("/").pop()!.toLowerCase()))
+  let caminho = `${base}.${extensao}`
+  for (let n = 2; usados.has(caminho.toLowerCase()) || !caminhoSeguro(caminho); n++) caminho = `${base} ${n}.${extensao}`
+  const novo = new Map(imagens)
+  novo.set(caminho, bytes)
+  return { imagens: novo, caminho }
 }

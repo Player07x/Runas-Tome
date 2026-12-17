@@ -4,9 +4,11 @@ import { esquema } from "../nucleo/esquema"
 import { bordasDaCelula, cor, estiloDaTabela, grade, largurasDaTabela, verticalDaCelula } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
 import { separarCampos, tipoDaFicha, type CampoFicha, type TipoFicha } from "../nucleo/fichas"
+import { caixaGirada, lerVisual, VISUAL_PADRAO, voltaEfetiva, type Recorte, type VisualImagem } from "../nucleo/imagens"
+import { lerQuadro, TIPO_QUADRO } from "../nucleo/formas"
 import { ATOMO, type Alinhamento, type Trecho } from "./linhas"
 import { mm, pt, type Medidor } from "./medir"
-import type { Bloco, BlocoImagem, BlocoTabela, BlocoTexto, CelulaTabela, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
+import type { Bloco, BlocoImagem, BlocoQuadro, BlocoTabela, BlocoTexto, CelulaTabela, ModeloPagina, Moldura, NotaRodape, Secao } from "./modelo"
 import { linhasDaPagina, type Pagina } from "./resultado"
 
 const FAMILIA_CORPO = '"EB Garamond", Georgia, serif'
@@ -52,7 +54,7 @@ type Contexto = {
   largo?: boolean
   moldura?: Moldura
   marcador?: string
-  subtipo?: "nota" | "celula" | "cabecalho" | "caixa"
+  subtipo?: "nota" | "celula" | "cabecalho" | "caixa" | "quadro"
   alinhamento?: Alinhamento
   inicial?: boolean
   /** Dentro de uma ficha de RPG (`[!magia]`…): o título e os rótulos ganham a cor da ficha. */
@@ -88,6 +90,11 @@ const RECUO_NOTA = mm(4)
 type OutroCache = { contexto: Contexto; dependeDe: readonly BlocoTexto[]; bloco: Bloco }
 
 const atributo = (n: Node, nome: string): unknown => n.attrs[nome]
+/** A aparência da imagem, ou null quando ela é a do arquivo (a pintura fica mais simples). */
+function visualDe(no: Node): VisualImagem | null {
+  const v = lerVisual(no.attrs)
+  return (Object.keys(v) as (keyof VisualImagem)[]).every(k => v[k] === VISUAL_PADRAO[k]) ? null : v
+}
 const cadeia = (v: unknown): string => typeof v === "string" ? v : ""
 const positivo = (v: unknown): number | undefined => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined
 const deQuebra = (v: unknown): Bloco["quebraAntes"] => v === "pagina" || v === "coluna" || v === "direita" ? v : null
@@ -479,6 +486,37 @@ export class ConversorDocumento {
     })
   }
 
+  /**
+   * A caixa de texto (`> [!quadro]`): o texto de dentro sai como parágrafos comuns, sem recuo, e a caixa vira um objeto
+   * posto como uma imagem. Só o texto entra (parágrafos, títulos e listas); uma imagem ou tabela dentro dela não aparece.
+   */
+  private quadro(no: Node, c: Contexto, notas: Notas): Bloco {
+    const q = lerQuadro(atributo(no, "quadro"))
+    const dentro: Contexto = { esquerda: 0, direita: 0, subtipo: "quadro", inicial: false }
+    const internos: Bloco[] = []
+    no.forEach(filho => {
+      if (filho.type === nos.ficha_campos || filho.type === nos.caixa_titulo && !filho.textContent.trim()) return
+      if (filho.type === nos.caixa_titulo) internos.push(this.texto(filho, dentro, notas))
+      else this.acrescentar(filho, dentro, notas, internos)
+    })
+    const textos = internos.filter((b): b is BlocoTexto => b.tipo === "texto")
+    return this.blocoGuardado(no, c, (): BlocoQuadro => {
+      // A caixa com posição livre fica em quadrado por padrão: o fundo dela é pintado no papel, sob todo o texto.
+      const volta = voltaEfetiva({ volta: q.volta, livre: q.livre }, q.posicao)
+      const valida = volta === "frente" ? "quadrado" : volta
+      const livre = q.livre ? { x: mm(q.livre.x), y: mm(q.livre.y) } : null
+      const ponta = q.forma === "balao" || q.forma === "pensamento" ? mm(5) : 0
+      return {
+        chave: no, largo: c.largo, moldura: c.moldura, tipo: "quadro", blocos: textos, largura: mm(q.largura),
+        altura: q.altura ? mm(q.altura) : null, preenchimento: mm(q.margem), forma: q.forma, fundo: q.fundo, contorno: q.contorno,
+        espessura: pt(q.espessura), cauda: q.cauda, alinhamento: q.posicao,
+        flutua: valida === "quadrado" && q.posicao !== "centro" ? q.posicao : null, volta: valida, livre, camada: q.camada,
+        antes: livre ? 0 : mm(3) + (q.cauda.startsWith("cima") ? ponta : 0), depois: livre ? 0 : mm(3) + (q.cauda.startsWith("baixo") ? ponta : 0),
+        margem: mm(3) + ponta,
+      }
+    }, textos)
+  }
+
   private blocoGuardado(no: Node, contexto: Contexto, criar: () => Bloco, dependeDe: readonly BlocoTexto[] = []): Bloco {
     const anteriores = this.outros.get(no) ?? []
     const existente = anteriores.find(e => mesmoContexto(contexto, e.contexto) &&
@@ -537,6 +575,10 @@ export class ConversorDocumento {
       })
       return
     }
+    if (no.type === nos.caixa && cadeia(atributo(no, "tipo")) === TIPO_QUADRO) {
+      destino.push(this.quadro(no, c, notas))
+      return
+    }
     if (no.type === nos.citacao || no.type === nos.caixa) {
       const tipo = no.type === nos.citacao ? "citacao" : cadeia(atributo(no, "tipo"))
       const largo = c.largo || ["largo", "livro-largo", "largura-toda"].includes(tipo)
@@ -589,16 +631,20 @@ export class ConversorDocumento {
       }), dependeDe))
       return
     }
-    if (no.type === nos.paragrafo && no.childCount === 1 && no.firstChild?.type === nos.imagem && c.subtipo !== "nota") {
+    if (no.type === nos.paragrafo && no.childCount === 1 && no.firstChild?.type === nos.imagem && c.subtipo !== "nota" && c.subtipo !== "quadro") {
       const imagem = no.firstChild, posicao = atributo(imagem, "posicao")
       const src = cadeia(atributo(imagem, "src"))
-      destino.push(this.blocoGuardado(no, c, (): BlocoImagem => ({
-        ...comum, tipo: "imagem", src, alt: cadeia(atributo(imagem, "alt")),
-        ...this.dimensoes(imagem, src, mm(55)), largo: c.largo || posicao === "largo",
-        alinhamento: posicao === "esquerda" || posicao === "direita" ? posicao : "centro",
-        flutua: posicao === "esquerda" || posicao === "direita" ? posicao : null,
-        antes: mm(3), depois: mm(3), margem: mm(2),
-      })))
+      destino.push(this.blocoGuardado(no, c, (): BlocoImagem => {
+        const visual = visualDe(imagem), volta = voltaEfetiva(visual ?? VISUAL_PADRAO, posicao)
+        const livre = visual?.livre ? { x: mm(visual.livre.x), y: mm(visual.livre.y) } : null
+        const lado = posicao === "esquerda" || posicao === "direita" ? posicao : null
+        return {
+          ...comum, tipo: "imagem", src, alt: cadeia(atributo(imagem, "alt")),
+          ...this.dimensoes(imagem, src, mm(55), visual?.recorte), largo: c.largo || !livre && posicao === "largo",
+          alinhamento: lado ?? "centro", flutua: volta === "quadrado" ? lado : null, volta, livre, camada: visual?.camada ?? 0, visual,
+          antes: livre ? 0 : mm(3), depois: livre ? 0 : mm(3), margem: mm(2),
+        }
+      }))
       return
     }
     if (no.type === nos.bruto) {
@@ -608,9 +654,12 @@ export class ConversorDocumento {
     destino.push(this.texto(no, c, notas))
   }
 
-  private dimensoes(no: Node, src: string, padrao: number) {
+  /** O quadro da imagem (já recortada): o tamanho do `.md`, ou o do arquivo, na proporção do que sobra do recorte. */
+  private dimensoes(no: Node, src: string, padrao: number, recorte?: Recorte | null) {
     const l = positivo(atributo(no, "largura")), h = positivo(atributo(no, "altura"))
-    const original = this.opcoes.dimensoesImagem?.(src)
+    const bruto = this.opcoes.dimensoesImagem?.(src)
+    const fl = recorte ? 1 - recorte.esquerda - recorte.direita : 1, fa = recorte ? 1 - recorte.cima - recorte.baixo : 1
+    const original = bruto && { largura: bruto.largura * fl, altura: bruto.altura * fa }
     const proporcional = original && original.largura > 0 && original.altura > 0 ? original.altura / original.largura : 0.65
     const largura = l ?? (h ? h / proporcional : original?.largura ?? padrao)
     const altura = h ?? largura * proporcional
@@ -708,9 +757,12 @@ export class ConversorDocumento {
         incluir(ATOMO, posicao, ate, { ...aparencia, fonte: `400 ${tamanho * 0.72}px ${familia}`,
           rotulo: nota?.rotulo ?? (cadeia(atributo(filho, "rotulo")) || "*"), colado: true, deslocamento: -tamanho * 0.35 })
       } else if (filho.type === nos.imagem) {
-        const src = cadeia(atributo(filho, "src")), alt = cadeia(atributo(filho, "alt"))
-        const dimensoes = this.dimensoes(filho, src, tamanho * 3)
-        incluir(ATOMO, posicao, ate, { ...aparencia, largura: dimensoes.largura, imagem: { src, alt, altura: dimensoes.altura } })
+        const src = cadeia(atributo(filho, "src")), alt = cadeia(atributo(filho, "alt")), visual = visualDe(filho)
+        const quadro = this.dimensoes(filho, src, tamanho * 3, visual?.recorte)
+        // Girada, a imagem ocupa na linha a caixa em volta; o quadro fica no meio dela.
+        const caixa = visual?.giro ? caixaGirada(quadro.largura, quadro.altura, visual.giro) : quadro
+        incluir(ATOMO, posicao, ate, { ...aparencia, largura: caixa.largura,
+          imagem: { src, alt, altura: caixa.altura, visual, ...visual?.giro ? { quadro } : {} } })
       } else if (filho.type === nos.html) incluir(cadeia(atributo(filho, "md")), posicao, ate, aparencia)
       else incluir(ATOMO, posicao, ate, { ...aparencia,
         rotulo: cadeia(atributo(filho, filho.type === nos.inclusao ? "alvo" : "tex")) })

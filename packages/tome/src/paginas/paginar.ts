@@ -1,4 +1,4 @@
-import { encherColuna, inicioDe, type Cursor, type Interrupcao } from "./colunas"
+import { encherColuna, inicioDe, type Cursor, type Exclusao, type Interrupcao } from "./colunas"
 import { CompositorDeTexto } from "./compor-texto"
 import { hifenizadorPt, type Hifenizador } from "./hifenizar"
 import { mm, type Medidor } from "./medir"
@@ -34,6 +34,25 @@ type Memoria = { plano: Plano; brutas: PaginaBruta[]; titulo: string; capitulos:
 
 const ENTRE_SECOES = mm(3)
 
+/**
+ * Os objetos com posição livre na página que o texto contorna. Eles valem para a página toda (também para o texto
+ * antes do parágrafo deles e para as outras colunas), por isso a página é composta de novo sabendo onde estão.
+ */
+function exclusoesDaPagina(bandas: readonly BandaPosta[]): Exclusao[] {
+  const out: Exclusao[] = []
+  for (const banda of bandas) for (const coluna of banda.colunas) {
+    for (const o of [...coluna.imagens, ...coluna.quadros]) {
+      const { livre, volta, margem } = o.bloco
+      if (!livre || (volta !== "quadrado" && volta !== "acima-abaixo")) continue
+      out.push({ lado: volta === "quadrado" ? "livre" : "bloqueia", margem, caixa: { x: o.x, y: o.y, largura: o.largura, altura: o.altura } })
+    }
+  }
+  return out
+}
+const mesmasExclusoes = (a: readonly Exclusao[], b: readonly Exclusao[]) => a.length === b.length &&
+  a.every((e, i) => e.lado === b[i].lado && e.margem === b[i].margem && e.caixa.x === b[i].caixa.x && e.caixa.y === b[i].caixa.y &&
+    e.caixa.largura === b[i].caixa.largura && e.caixa.altura === b[i].caixa.altura)
+
 function preparar(livro: Livro): Plano {
   if (livro.secoes.length === 1) {
     const [secao] = livro.secoes
@@ -65,6 +84,8 @@ export class Paginador {
   private texto: CompositorDeTexto
   private tabelas: CompositorDeTabelas
   private memorias = new WeakMap<Composicao, Memoria>()
+  /** As exclusões da página que está sendo composta (`exclusoesDaPagina`). */
+  private exclusoes: readonly Exclusao[] = []
 
   constructor(medidor: Medidor, hifenizador: Hifenizador | null = hifenizadorPt()) {
     this.texto = new CompositorDeTexto(medidor, hifenizador)
@@ -142,7 +163,7 @@ export class Paginador {
     for (let i = 0; i < n; i++) {
       const retangulo = { ...caixa, x: caixa.x + (largura + vao) * i, largura }
       const col = encherColuna({ inicio: cursor, ate, largo, caixa: retangulo, modelo, blocos: plano.blocos,
-        texto: this.texto, tabelas: this.tabelas, tabelaInteiraAte })
+        texto: this.texto, tabelas: this.tabelas, tabelaInteiraAte, exclusoes: this.exclusoes })
       colunas.push(col.coluna)
       consultouAte = Math.max(consultouAte, col.consultouAte)
       altura = Math.max(altura, col.ocupada)
@@ -179,6 +200,20 @@ export class Paginador {
   }
 
   private pagina(plano: Plano, entrada: Entrada, numero: number): PaginaBruta {
+    this.exclusoes = []
+    let pagina = this.comporPagina(plano, entrada, numero)
+    // Poucas voltas: o texto que desvia pode levar o parágrafo do objeto para a página seguinte, e aí o objeto sai.
+    for (let i = 0; i < 3; i++) {
+      const achadas = exclusoesDaPagina(pagina.bandas)
+      if (mesmasExclusoes(achadas, this.exclusoes)) break
+      this.exclusoes = achadas
+      pagina = this.comporPagina(plano, entrada, numero)
+    }
+    this.exclusoes = []
+    return pagina
+  }
+
+  private comporPagina(plano: Plano, entrada: Entrada, numero: number): PaginaBruta {
     const original = plano.faixas[entrada.secao]
     const primeira = entrada.cursor.i === original.de && entrada.cursor.k === 0 && !entrada.cursor.fezQuebra
     if ((entrada.direita || primeira && original.secao.comeca === "direita") && numero % 2 === 0) {
