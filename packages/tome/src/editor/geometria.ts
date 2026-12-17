@@ -2,6 +2,7 @@ import { Decoration } from "prosemirror-view"
 import type { Node } from "prosemirror-model"
 import { alturaDaImagem } from "../paginas/compor-texto"
 import { tamanhoDaFonte } from "../paginas/medir"
+import { desenharQuadro, detalhesDoQuadro } from "../paginas/objetos"
 import { vestirCelula } from "../paginas/pintar"
 import { aparenciaDaCelula, type TonsDaTabela } from "../paginas/tabelas"
 import { linhasDaPagina, type FaixaPosta, type ImagemPosta, type LinhaPosta, type Pagina, type Retangulo } from "../paginas/resultado"
@@ -111,6 +112,7 @@ function montarFolha(pagina: Pagina, topo: number): Folha {
   for (const banda of pagina.bandas) for (const [i, c] of banda.colunas.entries()) {
     if (i && banda.fio) detalhes.push(c.x, c.y, c.altura, banda.fio, banda.colunas[i - 1].largura)
     for (const m of c.molduras) detalhes.push(m.x, m.y, m.largura, m.altura, m.moldura.fundo, m.moldura.borda, m.moldura.bordaEsquerda)
+    for (const q of c.quadros) detalhes.push(...detalhesDoQuadro(q))
     for (const t of c.tabela) for (const celula of t.celulas) {
       detalhes.push(celula.x, celula.y, celula.largura, celula.altura, JSON.stringify(aparenciaDaCelula(t, celula, TONS)))
       if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
@@ -144,6 +146,22 @@ function caixaDe(partes: PartePosta[]): Caixa {
 // O paginador refaz cabeçalho e rodapé a cada composição; iguais, a folha anterior serve.
 const mesmaFaixa = (a: FaixaPosta[], b: FaixaPosta[]) => a === b || a.length === b.length && a.every((f, i) =>
   f.texto === b[i].texto && f.fonte === b[i].fonte && f.x === b[i].x && f.y === b[i].y && f.alinhamento === b[i].alinhamento)
+
+/**
+ * A ordem do grupo entre os outros: o que tem uma imagem atrás do texto fica por baixo dos outros grupos, e o que tem
+ * uma na frente, por cima. A camada da imagem ordena os do mesmo lado. Null: a ordem do documento.
+ */
+export function camadaDoGrupo(caixas: Iterable<Caixa | undefined>): number | null {
+  let camada: number | null = null
+  for (const caixa of caixas) for (const parte of caixa?.partes ?? []) {
+    const b = parte.imagem?.bloco
+    if (!b || b.volta !== "atras" && b.volta !== "frente") continue
+    const c = Math.max(-9, Math.min(9, Math.round(b.camada ?? 0)))
+    const z = b.volta === "frente" ? 10 + c : -10 + c
+    if (camada === null || z > camada) camada = z
+  }
+  return camada
+}
 
 export function geometria(composto: Composicao, anterior?: Mudancas): Mudancas {
   const antigas = anterior?.folhas ?? []
@@ -193,7 +211,9 @@ function mesmoDesenho(a: Caixa, b: Caixa): boolean {
     const y1 = p.folha.topo - a.topo, y2 = q.folha.topo - b.topo
     if (p.imagem || q.imagem) {
       if (!p.imagem || !q.imagem || p.imagem.x - a.esquerda !== q.imagem.x - b.esquerda ||
-        p.imagem.y + y1 !== q.imagem.y + y2 || p.imagem.largura !== q.imagem.largura || p.imagem.altura !== q.imagem.altura) return false
+        p.imagem.y + y1 !== q.imagem.y + y2 || p.imagem.largura !== q.imagem.largura || p.imagem.altura !== q.imagem.altura ||
+        p.imagem.quadro.largura !== q.imagem.quadro.largura || p.imagem.quadro.altura !== q.imagem.quadro.altura ||
+        p.imagem.bloco.volta !== q.imagem.bloco.volta) return false
     }
     return p.linhas.length === q.linhas.length && p.linhas.every((l, k) => {
       const m = q.linhas[k], x = l.linha, y = m.linha
@@ -223,7 +243,12 @@ function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number, origemX = 0): strin
     if (sublinhado || tachado) resultado += ";text-decoration-line:" + (sublinhado && tachado ? "underline line-through" : sublinhado ? "underline" : "line-through")
     if (trecho.marcas.includes("destaque")) resultado += ";background-color:var(--highlight, light-dark(#ffe586, #655220))"
   }
-  if (trecho.imagem) resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
+  if (trecho.imagem) {
+    resultado += `;width:${px(p.largura)};height:${px(alturaDaImagem(posta.bloco, p))}`
+    // Girada, a imagem tem o quadro no meio da caixa que ocupa na linha.
+    const q = trecho.imagem.quadro, escala = trecho.largura ? p.largura / trecho.largura : 1
+    if (q) resultado += `;--tq-l:${px(arredondar(q.largura * escala))};--tq-a:${px(arredondar(q.altura * escala))}`
+  }
   return resultado
 }
 
@@ -259,8 +284,11 @@ export function decorar(caixa: Caixa, no: Node, pos: number): Decoration[] {
     }
     if (parte.imagem && no.firstChild) {
       const img = parte.imagem
+      // O quadro (antes do giro) fica no meio da caixa. Atrás e na frente do texto, a imagem sai da ordem do grupo.
+      const camada = img.bloco.volta === "atras" ? ";z-index:-1" : img.bloco.volta === "frente" ? ";z-index:1" : ""
       const attr = {
-        class: "tome-peca", style: `left:${px(img.x - caixa.esquerda)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}`,
+        class: "tome-peca", style: `left:${px(img.x - caixa.esquerda)};top:${px(parte.folha.topo + img.y - caixa.topo)};width:${px(img.largura)};height:${px(img.altura)}` +
+          `;--tq-l:${px(arredondar(img.quadro.largura))};--tq-a:${px(arredondar(img.quadro.altura))}${camada}`,
       }
       resultado.push(Decoration.node(pos + 1, pos + 1 + no.firstChild.nodeSize, attr, especificacao("no", attr)))
     }
@@ -299,6 +327,10 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
       if (m.moldura.borda) forma.style.border = `1px solid ${m.moldura.borda}`
       if (m.moldura.bordaEsquerda) forma.style.borderLeft = `1px solid ${m.moldura.bordaEsquerda}`
       el.append(forma)
+    }
+    for (const q of coluna.quadros) {
+      const fundo = desenharQuadro(doc, q, "tome-quadro")
+      if (fundo) el.append(fundo)
     }
     for (const t of coluna.tabela) for (const celula of t.celulas) {
       const aparencia = aparenciaDaCelula(t, celula, TONS)

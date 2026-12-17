@@ -4,6 +4,7 @@ import type { EstilosDocumento } from "../nucleo/estilos"
 import { AplicarEstilos, EditarEstilos, EditarTema, ListaDeEstilos } from "./EstilosETema"
 import { FerramentasLista } from "./FerramentasLista"
 import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
+import { FerramentasObjeto, InserirObjetos, nomeDaGuia, SecaoObjeto, type AcoesDeObjeto } from "./FerramentasObjeto"
 import { FerramentasReferencias } from "./FerramentasReferencias"
 import { InserirFicha, SecaoFicha } from "./FerramentasFicha"
 import { MenuColunas, MenuQuebras } from "./FerramentasPagina"
@@ -15,9 +16,10 @@ import { MAX_COLUNAS } from "../nucleo/estilos"
 import type { Destino } from "./referencias"
 import { alternarMarca, formatarParagrafo, limparFormatacao, MARCAS, type AtributoParagrafo, type EstadoFormatacao } from "./formatacao"
 
-// "Tabela" só aparece com o cursor numa tabela, como as guias contextuais do Word.
-// A Revisão saiu: só repetia o Localizar e o Substituir, que estão no Início e na busca (Ctrl+F, Ctrl+H).
-const ABAS = ["Início", "Inserir", "Layout", "Referências", "Tabela"] as const
+// "Tabela" só aparece com o cursor numa tabela, e "Imagem", "Forma" ou "Caixa de texto" com o objeto selecionado,
+// como as guias contextuais do Word. A Revisão saiu: só repetia o Localizar e o Substituir, que estão no Início e na
+// busca (Ctrl+F, Ctrl+H).
+const ABAS = ["Início", "Inserir", "Layout", "Referências"] as const
 const ALINHAMENTOS = [
   { valor: "esquerda", rotulo: "Alinhar à esquerda" }, { valor: "centro", rotulo: "Centralizar" },
   { valor: "direita", rotulo: "Alinhar à direita" }, { valor: "justificado", rotulo: "Justificar" },
@@ -40,24 +42,31 @@ type FaixaProps = {
   avisar: (texto: string) => void
   /** Abre o inspetor numa seção (os estilos e o tema moram lá, ao lado das páginas). */
   abrirSecao: (secao: SecaoInspetor) => void
+  acoes: AcoesDeObjeto
 }
 export type SecaoInspetor = "estilos" | "tema"
 
-export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar, avisar, abrirSecao }: FaixaProps) {
+export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, inspetor, destinos, salvar, avisar, abrirSecao, acoes }: FaixaProps) {
   const id = useId()
   const abas = useRef<(HTMLButtonElement | null)[]>([])
-  const [escolhida, setAtiva] = useState(0)
+  const [escolhida, setAtiva] = useState<string>(ABAS[0])
   const [expandida, setExpandida] = useState(false)
-  const visiveis = formato?.tabela ? ABAS.length : ABAS.length - 1
-  // Saindo da tabela com a guia dela aberta, volta para a primeira.
-  const ativa = escolhida < visiveis ? escolhida : 0
+  const guiaObjeto = nomeDaGuia(formato)
+  const nomes: string[] = [...ABAS, ...formato?.tabela ? ["Tabela"] : [], ...guiaObjeto ? [guiaObjeto] : []]
+  const visiveis = nomes.length
+  // Saindo da tabela (ou do objeto) com a guia dela aberta, volta para a primeira.
+  const ativa = Math.max(0, nomes.indexOf(escolhida))
+  // Clicar numa imagem (ou selecionar a caixa inteira) abre a guia dela; escrever dentro da caixa não muda a guia.
+  const objeto = formato?.objeto
+  const selecionado = objeto && (objeto.tipo === "imagem" || !objeto.dentro) ? objeto.pos : null
+  useEffect(() => { if (selecionado !== null && guiaObjeto) setAtiva(guiaObjeto) }, [selecionado, guiaObjeto])
   function navegar(e: KeyboardEvent<HTMLButtonElement>, i: number) {
     const destino = e.key === "Home" ? 0 : e.key === "End" ? visiveis - 1 :
       e.key === "ArrowLeft" ? (i + visiveis - 1) % visiveis :
         e.key === "ArrowRight" ? (i + 1) % visiveis : null
     if (destino === null) return
     e.preventDefault()
-    setAtiva(destino)
+    setAtiva(nomes[destino])
     abas.current[destino]?.focus()
   }
   const paineis = [
@@ -84,6 +93,8 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
         onClick={() => abrirBusca()}><Icone nome="localizar" /></button>
     </div>,
     <div key="inserir" className="tome-linha-faixa">
+      <InserirObjetos formato={formato} executar={executar} acoes={acoes} />
+      <span className="tome-separador" aria-hidden="true" />
       <InserirTabela formato={formato} executar={executar} />
       <InserirFicha formato={formato} executar={executar} avisar={avisar} />
       <span className="tome-separador" aria-hidden="true" />
@@ -99,16 +110,17 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <BotaoGrande rotulo="Tema" icone="tema" dica="Fontes e cores do documento, no painel ao lado das páginas" onClick={() => abrirSecao("tema")} />
     </div>,
     <FerramentasReferencias key="referencias" formato={formato} executar={executar} destinos={destinos} />,
-    <FerramentasTabela key="tabela" formato={formato} executar={executar} />,
+    ...formato?.tabela ? [<FerramentasTabela key="tabela" formato={formato} executar={executar} />] : [],
+    ...guiaObjeto ? [<FerramentasObjeto key="objeto" formato={formato} executar={executar} acoes={acoes} />] : [],
   ]
   return <div className="tome-faixa">
     <div className="tome-faixa-topo">
       <button type="button" className="tome-faixa-alterna" aria-expanded={expandida} aria-controls={id + "-faixa"}
         onClick={() => setExpandida(v => !v)}>Ferramentas</button>
       <div className="tome-abas" id={id + "-faixa"} data-expandida={expandida} role="tablist" aria-label="Ferramentas do editor">
-        {ABAS.slice(0, visiveis).map((nome, i) => <button key={nome} ref={el => { abas.current[i] = el }} type="button" role="tab"
+        {nomes.map((nome, i) => <button key={nome} ref={el => { abas.current[i] = el }} type="button" role="tab"
           id={id + "-aba-" + i} aria-controls={id + "-painel-" + i} aria-selected={ativa === i} tabIndex={ativa === i ? 0 : -1}
-          onClick={() => setAtiva(i)} onKeyDown={e => navegar(e, i)}>{nome}</button>)}
+          data-contextual={i >= ABAS.length || undefined} onClick={() => setAtiva(nome)} onKeyDown={e => navegar(e, i)}>{nome}</button>)}
       </div>
       <div className="tome-faixa-atalhos">
         <button type="button" className="tome-icone-texto" aria-controls={inspetor.id} aria-expanded={inspetor.aberto} onClick={inspetor.alternar}><Icone nome="inspetor" />Inspetor</button>
@@ -116,7 +128,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       </div>
     </div>
     <div className="tome-paineis" data-expandida={expandida}>
-      {paineis.slice(0, visiveis).map((painel, i) => <div key={ABAS[i]} role="tabpanel" id={id + "-painel-" + i}
+      {paineis.map((painel, i) => <div key={nomes[i]} role="tabpanel" id={id + "-painel-" + i}
         aria-labelledby={id + "-aba-" + i} hidden={ativa !== i}>{painel}</div>)}
     </div>
   </div>
@@ -129,9 +141,10 @@ const MEDIDAS = [
   { attr: "espacoDepois", rotulo: "Espaço depois (pt)", valores: [0, 3, 6, 12, 18, 24, 36, 48] },
 ] as const satisfies readonly { attr: AtributoParagrafo; rotulo: string; valores: readonly number[] }[]
 
-export function Inspetor({ id, aberto, formato, executar, estilos, pedida }: {
+export function Inspetor({ id, aberto, formato, executar, estilos, pedida, acoes }: {
   id: string; aberto: boolean; formato: EstadoFormatacao | null; executar: (comando: Command, focar?: boolean) => void
   estilos: EstilosDocumento
+  acoes: AcoesDeObjeto
   /** A seção que a faixa pediu (abre, rola até ela e põe o foco no título). `vez` muda a cada pedido. */
   pedida: { secao: SecaoInspetor; vez: number } | null
 }) {
@@ -148,6 +161,7 @@ export function Inspetor({ id, aberto, formato, executar, estilos, pedida }: {
   const alinhamento = formato?.paragrafo.alinhamento
   return <aside className="tome-inspetor" id={id} aria-labelledby={titulo} hidden={!aberto}>
     <h2 className="tome-oculto" id={titulo}>Inspetor</h2>
+    <SecaoObjeto formato={formato} executar={executar} acoes={acoes} />
     <SecaoFicha formato={formato} executar={executar} />
     <details className="tome-secao" open>
       <summary>Parágrafo</summary>

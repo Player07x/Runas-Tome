@@ -44,6 +44,6 @@ npm run dist:win -w @runas/tome-app     # instalador .exe (no Windows)
 `runas-tome --smoke [--write] [--shot=<arquivo.png>]` cria um livro de teste com dois capítulos numa pasta temporária,
 abre, confere a logo, a barra de status, a página de início de cada capítulo, o realce dos links automáticos, abre o
 outro capítulo com Alt+Enter e volta com Ctrl + clique com o zoom em 125%. Com
-`--write`, digita e salva com Ctrl+S, e confere no arquivo que o capítulo editado mudou e o outro ficou igual, byte a
-byte. Falha se o app fizer qualquer pedido de rede ou se o Chromium tentar baixar o dicionário. O CI roda os dois
+`--write`, digita, insere uma tabela, cola uma imagem e insere uma forma, salva com Ctrl+S e confere no arquivo que o
+capítulo editado mudou (com a imagem guardada no livro e a forma no `.md`) e o outro ficou igual, byte a byte. Falha se o app fizer qualquer pedido de rede ou se o Chromium tentar baixar o dicionário. O CI roda os dois
 modos no app empacotado, no Linux (Xvfb) e no Windows.

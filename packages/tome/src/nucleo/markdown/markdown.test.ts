@@ -191,7 +191,7 @@ describe("ler e escrever o Markdown", () => {
       "paragrafo", "bruto", "paragrafo", "regua", "bruto", "paragrafo",
     ])
     const caixa = doc.child(10)
-    expect(caixa.attrs).toEqual({ tipo: "magia", dobra: "-" })
+    expect(caixa.attrs).toEqual({ tipo: "magia", dobra: "-", quadro: null })
     expect(caixa.firstChild!.textContent).toBe("Chama de Teste")
     expect(doc.child(12).firstChild!.childCount).toBe(0)
     expect(doc.child(3).child(2).attrs.tarefa).toBe(false)

@@ -168,7 +168,7 @@ const CORES = [
 ]
 
 /** As amostras de cor e um campo para outra cor em hexadecimal. */
-function Cores({ atual, rotuloSem, aoEscolher }: { atual: string | null | ""; rotuloSem: string; aoEscolher: (cor: string | null) => void }) {
+export function Cores({ atual, rotuloSem, aoEscolher }: { atual: string | null | ""; rotuloSem: string; aoEscolher: (cor: string | null) => void }) {
   const [outra, setOutra] = useState("")
   return <div className="tome-cores">
     <div className="tome-amostras" role="group" aria-label="Cores">

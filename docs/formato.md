@@ -10,7 +10,8 @@ Cada capítulo é um par:
 - **O `.md`**, em Markdown básico do Obsidian. O texto vem sempre dele.
 - **O auxiliar**, em `.runas/tome/<id>.json`, com o que o Markdown não guarda: o estilo, o alinhamento, a capitular e
   a quebra antes do parágrafo; o sublinhado, o sobrescrito, o subscrito e a cor e a fonte de um trecho; a largura e a
-  mesclagem das células; a volta do texto nas imagens.
+  mesclagem das células; a volta do texto, o recorte, o giro e o resto da aparência das imagens; o desenho das caixas
+  de texto.
 
 A propriedade `tome: <id>` no frontmatter liga o `.md` ao auxiliar. Renomear ou mover o `.md`, em qualquer app, não
 desfaz o par. `vincularAuxiliar` põe a propriedade mexendo só nessa linha, e `idDoAuxiliar` a lê.
@@ -122,6 +123,24 @@ documentos por teste). Estes casos não voltam iguais:
 - Quebra de linha dentro de título ou de célula de tabela vira `<br>`.
 - Numa célula de tabela, `\` logo antes de `|` dentro de código ou de link do cofre não tem como ser escrito.
 - O texto de `[[alvo|texto]]` não pode ter `[[` ou `]]`, nem terminar em `]`.
+
+### Imagens, formas e caixas de texto
+
+- **Imagem**: no `.md`, o embed do Obsidian, com o texto alternativo, o alinhamento e o tamanho em px
+  (`![[mapas/reino.png|Mapa do reino|esquerda|300x200]]`). O arquivo fica no cofre (ou em `imagens/` no `.tom`); o
+  Tome não grava arquivos: quem o abre guarda a imagem inserida (`guardarImagem`) e diz onde ela está
+  (`resolverImagem`). No auxiliar, como átomo do parágrafo, fica o que o Markdown não tem: `volta` (`linha`,
+  `quadrado`, `acima-abaixo`, `atras`, `frente`), `livre` (o lugar fixo na página, em mm a partir do canto da
+  folha), `recorte`, `giro`, `espelhar`, `borda`, `sombra`, `filtro`, `mascara` e `camada`.
+- **Forma** (retângulos, setas, linhas, balões, separadores): uma imagem SVG embutida no próprio `.md`
+  (`![Estrela|centro|120x115](data:image/svg+xml,…)`), que o Obsidian e qualquer leitor de Markdown mostram. O
+  auxiliar guarda em `forma` o tipo, as cores e o contorno, para o Tome desenhar de novo quando a forma muda de
+  tamanho; sem ele, a forma continua sendo a imagem.
+- **Legenda**: um parágrafo comum com o estilo `legenda`, logo depois da imagem ("Figura 1: …"). O Tome renumera as
+  legendas do capítulo quando uma imagem entra ou sai.
+- **Caixa de texto e balão**: o callout `> [!quadro]` do Obsidian, com o texto dentro. O desenho (largura, altura,
+  forma, cauda do balão, fundo, contorno, margem, lado, volta, lugar fixo e camada) fica em `quadro`, nos atributos
+  da caixa no auxiliar. No Obsidian, aparece como um callout com o mesmo texto.
 
 ## O arquivo `.tom`
 

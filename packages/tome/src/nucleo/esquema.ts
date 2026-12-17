@@ -46,7 +46,9 @@ const nos: Record<string, NodeSpec> = {
     group: "bloco",
     content: "caixa_titulo ficha_campos? bloco*",
     defining: true,
-    attrs: { tipo: { default: "nota" }, dobra: { default: null } },
+    /** `quadro`: o desenho e o lugar da caixa de texto (`> [!quadro]`), lido por `lerQuadro` (nucleo/formas.ts). */
+    attrs: { tipo: { default: "nota" }, dobra: { default: null }, quadro: { default: null } },
+    aux: ["quadro"],
   },
   /**
    * Os campos de uma ficha (`**Custo:** 3 PM · **Tipo:** Feitiço`), logo depois do título do callout. `md`: a linha
@@ -124,7 +126,11 @@ const nos: Record<string, NodeSpec> = {
   text: { group: "inline" },
   /** Quebra de linha dentro do parágrafo. `suave`: uma quebra simples no `.md`, que o Obsidian mostra como quebra. */
   quebra: { group: "inline", inline: true, attrs: { suave: { default: false }, forma: { default: "\\" } } },
-  /** Imagem (`![[x.png|direita|300]]` ou `![alt|300](x.png)`). */
+  /**
+   * Imagem (`![[x.png|direita|300]]` ou `![alt|300](x.png)`). O `.md` guarda o arquivo, o texto alternativo, a posição
+   * e o tamanho; o auxiliar guarda a aparência e o lugar na página (nucleo/imagens.ts) e, numa forma, o desenho
+   * (`forma`, nucleo/formas.ts), cujo SVG vai embutido no `src`.
+   */
   imagem: {
     group: "inline",
     inline: true,
@@ -137,8 +143,18 @@ const nos: Record<string, NodeSpec> = {
       altura: { default: null },
       wiki: { default: true },
       volta: { default: null },
+      livre: { default: null },
+      recorte: { default: null },
+      giro: { default: 0 },
+      espelhar: { default: null },
+      borda: { default: null },
+      sombra: { default: false },
+      filtro: { default: null },
+      mascara: { default: null },
+      camada: { default: 0 },
+      forma: { default: null },
     },
-    aux: ["volta"],
+    aux: ["volta", "livre", "recorte", "giro", "espelhar", "borda", "sombra", "filtro", "mascara", "camada", "forma"],
   },
   /** Nota ou trecho de nota embutido (`![[Nota#Seção]]`). */
   inclusao: { group: "inline", inline: true, atom: true, attrs: { alvo: { default: "" } } },

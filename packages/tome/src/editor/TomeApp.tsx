@@ -14,6 +14,9 @@ import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista
 import { EspacoDasPaginas } from "./espaco"
 import { contarPalavras } from "./contar"
 import { Icone } from "./icones"
+import { inserirImagem } from "./objetos"
+import type { AcoesDeObjeto } from "./FerramentasObjeto"
+import { dimensoesDaImagem, tipoDaImagem } from "../nucleo/imagens"
 
 export type Anfitriao = "codex" | "sozinho"
 
@@ -46,6 +49,12 @@ export type TomeAppProps = {
   /** Imagens locais em URLs Blob ou data, com suas dimensões quando conhecidas. */
   resolverImagem?: (src: string) => RecursoImagem | undefined
   /**
+   * Guarda uma imagem que o usuário inseriu (escolhida no computador, colada ou arrastada) e devolve o caminho que vai
+   * no texto (`![[caminho]]`), que o `resolverImagem` passa a conhecer; null se não guardou. Sem ele, o editor não
+   * insere imagens de arquivo (as formas, sim: elas vão embutidas no texto).
+   */
+  guardarImagem?: (imagem: ImagemParaGuardar) => Promise<string | null>
+  /**
    * Numeração do livro na barra de status: quantas páginas vêm antes deste documento e quantas o livro tem. Sem elas,
    * a barra conta só as páginas do documento aberto.
    */
@@ -60,6 +69,12 @@ export type TomeAppProps = {
    */
   contexto?: { antes?: ReactNode; depois?: ReactNode }
 }
+
+/** Uma imagem que o editor pede para o anfitrião guardar: o nome do arquivo, o tipo MIME e os bytes. */
+export type ImagemParaGuardar = { nome: string; tipo: string; bytes: Uint8Array }
+
+/** O maior arquivo de imagem que o editor aceita inserir. */
+const LIMITE_IMAGEM = 25 * 1024 * 1024
 
 /**
  * O que o anfitrião grava. No Codex, o `.md` já sai com a propriedade `tome`, e o auxiliar vai para
@@ -100,7 +115,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -109,6 +124,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const fonte = useRef<ReturnType<typeof abrirPar> | null>(null)
   const recursos = useRef(resolverImagem)
   recursos.current = resolverImagem
+  const guardar = useRef(guardarImagem)
+  guardar.current = guardarImagem
+  // As imagens inseridas agora: o editor as mostra já, antes de o anfitrião as conhecer pelo `resolverImagem`.
+  const guardadas = useRef(new Map<string, RecursoImagem>())
+  useEffect(() => () => { for (const r of guardadas.current.values()) URL.revokeObjectURL(r.url); guardadas.current.clear() }, [])
+  const escolherArquivo = useRef<HTMLInputElement>(null)
+  const [emRecorte, setEmRecorte] = useState(false)
   const [painelBusca, setPainelBusca] = useState<"localizar" | "substituir" | null>(null)
   const [maiusculas, setMaiusculas] = useState(false)
   const [palavraInteira, setPalavraInteira] = useState(false)
@@ -200,7 +222,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     fonte.current = abrirPar(aberto.current.md, aberto.current.aux)
     const largura = larguraUtil(palco.current.parentElement) ?? 794
     const vista = new EditorPaginado(palco.current, area.current, papelaria.current, fonte.current.doc, largura, {
-      resolverImagem: src => recursos.current?.(src),
+      resolverImagem: src => guardadas.current.get(src) ?? recursos.current?.(src),
+      receberImagens: arquivos => {
+        if (!guardar.current) return false
+        void inserirArquivos(arquivos)
+        return true
+      },
+      aoMudarRecorte: setEmRecorte,
       abrirBusca,
       aoMudarSelecao: atualizarFormato,
       aoEditar: () => {
@@ -345,6 +373,36 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     return feito
   }
 
+  /** Guarda cada imagem pelo anfitrião e a insere onde está o cursor, uma depois da outra. */
+  async function inserirArquivos(arquivos: readonly File[]) {
+    const guardarAgora = guardar.current
+    if (!guardarAgora) return
+    for (const arquivo of arquivos) {
+      const tipo = arquivo.type || tipoDaImagem(arquivo.name) || ""
+      if (!/^image\//u.test(tipo)) { setMensagem(`“${arquivo.name}” não é uma imagem.`); continue }
+      if (arquivo.size > LIMITE_IMAGEM) { setMensagem(`“${arquivo.name}” passa de 25 MB.`); continue }
+      try {
+        const bytes = new Uint8Array(await arquivo.arrayBuffer())
+        const tamanho = dimensoesDaImagem(bytes)
+        const src = await guardarAgora({ nome: arquivo.name || "imagem." + (tipo.split("/")[1]?.replace("svg+xml", "svg") ?? "png"), tipo, bytes })
+        if (!src || !editor.current) continue
+        const anterior = guardadas.current.get(src)
+        if (anterior) URL.revokeObjectURL(anterior.url)
+        guardadas.current.set(src, { url: URL.createObjectURL(new Blob([bytes], { type: tipo })), largura: tamanho?.largura, altura: tamanho?.altura })
+        executar(inserirImagem({ src, alt: "" }), true)
+      } catch {
+        setMensagem(`Não foi possível inserir “${arquivo.name}”.`)
+      }
+    }
+  }
+
+  const acoes: AcoesDeObjeto = {
+    escolherImagem: guardarImagem ? () => escolherArquivo.current?.click() : undefined,
+    alternarRecorte: () => { editor.current?.alternarRecorte() },
+    emRecorte,
+    medidas: () => editor.current?.medidasDoObjeto() ?? null,
+  }
+
   function inserirQuebra() {
     const view = editor.current?.view
     if (!view || view.composing) return
@@ -423,7 +481,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     }}>
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
-        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao}
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes}
         salvar={aoSalvar && <button type="button" disabled={!(sujo || alteradoFora) || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
       {/* A busca flutua no canto de cima da área das páginas, numa linha só: abrir não move a página. */}
       <div className="tome-busca-ancora">
@@ -450,8 +508,14 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         </form>}
       </div>
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
+      <input ref={escolherArquivo} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml,image/bmp"
+        onChange={e => {
+          const arquivos = [...e.currentTarget.files ?? []]
+          e.currentTarget.value = ""
+          if (arquivos.length) void inserirArquivos(arquivos)
+        }} />
       <div className="tome-area-editor" data-inspetor={inspetor}>
-        <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} />
+        <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} acoes={acoes} />
         <div className="tome-viewport" ref={viewport}>
           <EspacoDasPaginas.Provider value={espaco === null ? null : Math.floor(espaco / escala)}>
           {contexto?.antes && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.antes}</div>}

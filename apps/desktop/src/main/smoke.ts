@@ -192,6 +192,28 @@ export const roteiro = (escrever: boolean) => `(async () => {
     const fundo = () => { const c = document.querySelector(".tome-celula"); const cor = c && getComputedStyle(c).backgroundColor; return cor && cor !== "rgba(0, 0, 0, 0)" && cor !== "transparent" ? cor : null }
     tb.fundoCabecalho = (await esperar(fundo)) ?? null
   }
+  // Imagens e formas (0.9): colar um PNG no começo do capítulo (o app guarda no livro) e inserir uma estrela pela faixa;
+  // os dois aparecem na página e vão para o .md ao salvar (conferido em conferirArquivo).
+  {
+    const ob = r.objetos = {}
+    nova.focus()
+    document.getSelection().collapse(primeiro, 0)
+    await new Promise(r => setTimeout(r, 200))
+    const tela = document.createElement("canvas"); tela.width = 40; tela.height = 20
+    const pincel = tela.getContext("2d"); pincel.fillStyle = "#7a3b2e"; pincel.fillRect(0, 0, 40, 20)
+    const png = await new Promise(r => tela.toBlob(r, "image/png"))
+    const dados = new DataTransfer(); dados.items.add(new File([png], "smoke.png", { type: "image/png" }))
+    nova.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dados, bubbles: true, cancelable: true }))
+    ob.imagem = !!(await esperar(() => [...document.querySelectorAll("[data-tome-objeto] img")].find(i => i.complete && i.naturalWidth === 40)))
+    const aba = nome => [...document.querySelectorAll("[role=tab]")].find(b => b.textContent.trim() === nome)
+    ob.abaImagem = !!(await esperar(() => aba("Imagem")?.getAttribute("aria-selected") === "true"))
+    aba("Inserir")?.click()
+    await new Promise(r => setTimeout(r, 200))
+    ;[...document.querySelectorAll(".tome-faixa button")].find(b => b.textContent.trim().startsWith("Formas"))?.click()
+    const estrela = await esperar(() => document.querySelector("[role=menu] [aria-label=Estrela]"))
+    estrela?.click()
+    ob.forma = !!(await esperar(() => document.querySelectorAll("[data-tome-objeto] img[src^='data:image/svg+xml']").length > 0))
+  }
   nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
   r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
   return r
@@ -200,13 +222,17 @@ export const roteiro = (escrever: boolean) => `(async () => {
 export type ResultadoSmoke = Record<string, unknown>
 
 /** Depois do Ctrl+S: o capítulo editado tem o texto novo, e o outro continua igual, byte a byte. */
-export async function conferirArquivo(caminho: string): Promise<{ editado: boolean; intacto: boolean; estiloTabela: boolean }> {
+export async function conferirArquivo(caminho: string): Promise<{ editado: boolean; intacto: boolean; estiloTabela: boolean; imagem: boolean; forma: boolean }> {
   const tom = lerTom(new Uint8Array(await readFile(caminho)))
   const editado = tom.capitulos.find(c => c.id === "smokedois2")?.md.includes("Teste do smoke.") ?? false
   const intacto = tom.capitulos.find(c => c.id === "smokeum01")?.md === CAPITULOS[0].md
   // O estilo da tabela inserida pelo smoke fica no auxiliar do capítulo editado.
   const estiloTabela = /"estilo":\s*"destaque"/.test(tom.capitulos.find(c => c.id === "smokedois2")?.aux ?? "")
-  return { editado, intacto, estiloTabela }
+  // A imagem colada foi guardada no livro e o .md aponta para ela; a estrela vai embutida no .md.
+  const md = tom.capitulos.find(c => c.id === "smokedois2")?.md ?? ""
+  const imagem = tom.imagens.has("smoke.png") && (md.includes("![[smoke.png]]") || md.includes("![[smoke.png|"))
+  const forma = /!\[Estrela\|[^\]]*\]\(data:image\/svg\+xml,/u.test(md)
+  return { editado, intacto, estiloTabela, imagem, forma }
 }
 
 export function passou(r: ResultadoSmoke): boolean {
@@ -216,10 +242,12 @@ export function passou(r: ResultadoSmoke): boolean {
     (r.realceSuportado !== true || Number(r.realces) > 0) && (r.rede as { bloqueados: unknown[] }).bloqueados.length === 0 &&
     r.ortografia === true && inteiroPassou(r.inteiro)
   if (!r.escrever) return base
-  const arquivo = r.arquivo as { editado: boolean; intacto: boolean; estiloTabela: boolean } | undefined
+  const arquivo = r.arquivo as { editado: boolean; intacto: boolean; estiloTabela: boolean; imagem: boolean; forma: boolean } | undefined
   const tabela = r.tabela as { celulas?: number; fundoCabecalho?: unknown } | undefined
+  const objetos = r.objetos as { imagem?: boolean; abaImagem?: boolean; forma?: boolean } | undefined
   return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true &&
-    (tabela?.celulas ?? 0) >= 4 && typeof tabela?.fundoCabecalho === "string" && arquivo.estiloTabela === true
+    (tabela?.celulas ?? 0) >= 4 && typeof tabela?.fundoCabecalho === "string" && arquivo.estiloTabela === true &&
+    objetos?.imagem === true && objetos.abaImagem === true && objetos.forma === true && arquivo.imagem === true && arquivo.forma === true
 }
 
 /** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */

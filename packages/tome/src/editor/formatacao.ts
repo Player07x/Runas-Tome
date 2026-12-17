@@ -9,6 +9,7 @@ import { estadoTabela, type EstadoTabela } from "./tabelas"
 import { estadoColunas, type EstadoColunas } from "./colunas"
 import { mesmasColunas } from "../nucleo/estilos"
 import { estadoQuebra, type TipoQuebra } from "./quebras"
+import { objetoSelecionado, type ObjetoSelecionado } from "./objetos"
 
 export const MARCAS = [
   { nome: "negrito", rotulo: "Negrito", atalho: "Mod-b" },
@@ -102,6 +103,8 @@ export type EstadoFormatacao = {
   quebra: TipoQuebra | null | undefined
   /** Presente com o cursor numa ficha de RPG (ou com os campos dela selecionados). */
   ficha?: EstadoFicha
+  /** A imagem (ou forma) selecionada, ou a caixa de texto do cursor. */
+  objeto: ObjetoSelecionado | null
 }
 
 export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
@@ -146,8 +149,12 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     colunas: estadoColunas(estado),
     quebra: estadoQuebra(estado),
     ficha: estadoFicha(estado),
+    objeto: objetoSelecionado(estado),
   }
 }
+
+const mesmoObjeto = (a: ObjetoSelecionado | null, b: ObjetoSelecionado | null) => a === b || !!a && !!b && a.no === b.no &&
+  a.pos === b.pos && (a.tipo === "imagem" ? b.tipo === "imagem" && a.legenda === b.legenda : b.tipo === "quadro" && a.dentro === b.dentro)
 
 export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao) {
   return !!a && a.permiteMarcas === b.permiteMarcas && a.marcas.every((v, i) => v === b.marcas[i]) &&
@@ -161,5 +168,6 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.referencia.mostrar === b.referencia.mostrar && a.referencia.podeAncorar === b.referencia.podeAncorar &&
     a.referencia.podeInserir === b.referencia.podeInserir && a.quebra === b.quebra &&
     mesmasColunas(a.colunas.colunas, b.colunas.colunas) && a.colunas.temSelecao === b.colunas.temSelecao &&
-    a.colunas.podeMarcar === b.colunas.podeMarcar && mesmaFicha(a.ficha, b.ficha)
+    a.colunas.podeMarcar === b.colunas.podeMarcar && mesmaFicha(a.ficha, b.ficha) &&
+    mesmoObjeto(a.objeto, b.objeto)
 }

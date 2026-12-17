@@ -2,7 +2,10 @@
  * O que o Runas-Codex e o app Runas-Tome usam do Tome. Tudo o que sai daqui é a interface pública do pacote: mudar
  * ou tirar algo é mudança que quebra, e pede versão maior (docs/lancamentos.md).
  */
-export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type TomeAppProps } from "./editor/TomeApp"
+export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type TomeAppProps } from "./editor/TomeApp"
+export type { RecursoImagem } from "./editor/vista"
+// As imagens (0.9): o tamanho lido do arquivo e o tipo pela extensão, para o anfitrião resolver e guardar imagens.
+export { dimensoesDaImagem, tipoDaImagem } from "./nucleo/imagens"
 export type { LinksAutomaticos } from "./editor/links-automaticos"
 export { contarPaginas, contarPalavras } from "./editor/contar"
 export { CabecalhoDoCapitulo, CapitulosPintados, DocumentoInteiro, type CapituloInteiro, type CliqueNaPagina } from "./editor/DocumentoInteiro"

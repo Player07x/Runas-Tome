@@ -19,7 +19,10 @@ import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
 import { pluginNotas } from "./notas"
 import { apagarSelecaoDeTabela, definirLarguras, proximaCelula, quebraNaCelula, selecaoSobreTabelas } from "./tabelas"
 import { DocumentoDaVista, esquemaDoEditor, type IndiceDoDocumento, type GrupoProjetado } from "./documento"
-import { decorar, desenharFolha, geometria, type Caixa } from "./geometria"
+import { camadaDoGrupo, decorar, desenharFolha, geometria, type Caixa } from "./geometria"
+import { ImagemVista, vistasDeImagem } from "./imagem-vista"
+import { Alcas } from "./alcas"
+import { apagarImagem, empurrar, pluginLegendas } from "./objetos"
 
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
@@ -31,6 +34,18 @@ type Opcoes = {
   extras?: Plugin[]
   /** A página no meio da tela (contada de 1) e o total, quando um dos dois muda. */
   aoMudarPagina?: (pagina: number, total: number) => void
+  /**
+   * Imagens coladas ou soltas no texto (o cursor já está onde elas entram). Diz se vai tratá-las; sem quem as guarde,
+   * o editor as ignora.
+   */
+  receberImagens?: (arquivos: File[]) => boolean
+  /** O recorte pelas alças da imagem ligou ou desligou. */
+  aoMudarRecorte?: (ligado: boolean) => void
+}
+
+/** Os arquivos de imagem de uma colagem ou de um arrasto. */
+function imagensDe(dados: DataTransfer | null): File[] {
+  return [...dados?.files ?? []].filter(f => /^image\/(?:png|jpeg|gif|webp|avif|svg\+xml|bmp)$/u.test(f.type))
 }
 type Leiaute = {
   doc: Node
@@ -428,9 +443,11 @@ class Janela {
     const el = this.gruposDOM.get(grupo.no)
     if (!el) return rodape
     let topo = Infinity, base = 0, extras = 0
+    const caixas: Caixa[] = []
     for (const [original, local] of grupo.originais) {
       const caixa = leiaute.geometria.caixas.get(original)
       if (caixa) {
+        caixas.push(caixa)
         topo = Math.min(topo, caixa.topo)
         base = Math.max(base, caixa.topo + caixa.altura)
       } else if (local.no.isTextblock) extras++
@@ -447,6 +464,9 @@ class Janela {
       this.gruposColocados.set(el, { topo, altura, reserva })
     }
     el.toggleAttribute("data-tome-grupo-extras", !!extras)
+    const camada = camadaDoGrupo(caixas)
+    const z = camada === null ? "" : String(camada)
+    if (el.style.zIndex !== z) el.style.zIndex = z
     this.vistos.add(grupo.no)
     this.gruposPendentes.delete(grupo.no)
     if (!extras) { this.gruposComNotas.delete(grupo.no); return rodape }
@@ -636,6 +656,7 @@ export class EditorPaginado {
   private fecharArrasto?: () => void
   private escala = 1
   private espaco: number
+  private alcas?: Alcas
 
   constructor(private palco: HTMLElement, editor: HTMLElement, fundo: HTMLElement, doc: Node, largura: number, opcoes: Opcoes = {}) {
     this.espaco = largura
@@ -685,29 +706,19 @@ export class EditorPaginado {
           caixa_titulo: (n, v) => new BlocoVista(n, v.dom.ownerDocument),
           nota_ref: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
           referencia: (n, v, _p, decoracoes) => new RotuloVista(n, v.dom.ownerDocument, decoracoes),
-          imagem: (n, v) => {
-            const host = opcoes.resolverImagem?.(String(n.attrs.src))
-            const url = host?.url ?? String(n.attrs.src)
-            const alt = String(n.attrs.alt || "Imagem")
-            if (/^blob:|^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)[;,]/i.test(url)) {
-              const dom = v.dom.ownerDocument.createElement("img")
-              dom.alt = alt
-              dom.src = url
-              return { dom }
-            }
-            const dom = v.dom.ownerDocument.createElement("span")
-            dom.className = "tome-atomo"
-            dom.setAttribute("role", "img")
-            dom.setAttribute("aria-label", alt)
-            dom.textContent = alt
-            return { dom }
-          },
+          imagem: (n, v, getPos) => new ImagemVista(n, v.dom.ownerDocument, src => opcoes.resolverImagem?.(src)?.url, getPos),
         },
         handleDOMEvents: {
           compositionstart: () => { this.compondo = true; return false },
           compositionend: () => { this.terminarComposicao(); return false },
           pointerdown: (_, e) => { this.cliqueResolvido = false; this.gesto = { x: e.clientX, y: e.clientY, t: performance.now(), toque: e.pointerType === "touch" }; return false },
           mousedown: (v, e) => this.apertar(v, e),
+          dragover: (_, e) => {
+            if (!opcoes.receberImagens || !e.dataTransfer?.types.includes("Files")) return false
+            e.preventDefault()
+            e.dataTransfer.dropEffect = "copy"
+            return true
+          },
           // Na divisa entre duas colunas de uma tabela, o ponteiro mostra que dá para arrastar.
           mousemove: (v, e) => {
             if (e.buttons) return false
@@ -727,6 +738,19 @@ export class EditorPaginado {
           },
         },
         handleKeyDown: (v, e) => this.teclado(v, e),
+        handlePaste: (_, e) => {
+          const arquivos = imagensDe(e.clipboardData)
+          return !!arquivos.length && !!opcoes.receberImagens?.(arquivos)
+        },
+        handleDrop: (v, e) => {
+          const arquivos = imagensDe(e.dataTransfer)
+          if (!arquivos.length || !opcoes.receberImagens) return false
+          // As imagens entram onde caíram, pelo leiaute do Tome.
+          const ponto = this.pontoNoDocumento(v, e.clientX, e.clientY, true)
+          if (ponto) v.dispatch(v.state.tr.setSelection(Selection.near(v.state.doc.resolve(ponto.pos))))
+          e.preventDefault()
+          return opcoes.receberImagens(arquivos)
+        },
         handleScrollToSelection: v => {
           if (!this.compondo && chave.getState(v.state)!.doc !== v.state.doc) return true
           this.janela?.posicionarSelecao()
@@ -736,17 +760,27 @@ export class EditorPaginado {
       view: v => {
         this.janela = new Janela(v, fundo, palco, no => this.documento.origem(no), gruposDOM, this.sincronizarLeiaute, opcoes.aoMudarPagina)
         this.janela.escala = this.escala
+        this.alcas = new Alcas({
+          view: v, palco, escala: () => this.escala,
+          leiaute: () => {
+            const l = chave.getState(v.state)!
+            return { composto: l.composto, indice: l.indice, folhas: l.geometria.folhas }
+          },
+          ponto: (x, y) => this.pontoNoDocumento(v, x, y, true),
+          aoMudarRecorte: opcoes.aoMudarRecorte,
+        })
         v.dom.ownerDocument.defaultView!.addEventListener("scroll", this.janela.observarRolagem, { capture: true, passive: true })
-        return { update: () => this.janela?.atualizar(), destroy: () => {
+        return { update: () => { this.janela?.atualizar(); this.alcas?.atualizar() }, destroy: () => {
           v.dom.ownerDocument.defaultView!.removeEventListener("scroll", this.janela!.observarRolagem, true)
           this.janela?.fechar()
+          this.alcas?.fechar()
         } }
       },
     })
     const state = EditorState.create({
       doc: this.documento.abrir(doc),
       plugins: [
-        ...opcoes.extras ?? [], history(), plugin,
+        ...opcoes.extras ?? [], history(), plugin, pluginLegendas(),
         new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
@@ -754,7 +788,7 @@ export class EditorPaginado {
           "Mod-f": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(); return true },
           "Mod-h": () => { if (!opcoes.abrirBusca) return false; opcoes.abrirBusca(true); return true },
           Tab: chainCommands(proximaCelula(1), recuarLista), "Shift-Tab": chainCommands(proximaCelula(-1), diminuirRecuoLista), Enter: chainCommands(quebraNaCelula, enterLista),
-          Backspace: chainCommands(apagarSelecaoDeTabela, juntarNaDivisa(-1)), Delete: chainCommands(apagarSelecaoDeTabela, juntarNaDivisa(1)),
+          Backspace: chainCommands(apagarImagem, apagarSelecaoDeTabela, juntarNaDivisa(-1)), Delete: chainCommands(apagarImagem, apagarSelecaoDeTabela, juntarNaDivisa(1)),
           ArrowLeft: atravessarDivisa(-1, false), ArrowRight: atravessarDivisa(1, false),
           "Shift-ArrowLeft": atravessarDivisa(-1, true), "Shift-ArrowRight": atravessarDivisa(1, true),
         }),
@@ -829,6 +863,16 @@ export class EditorPaginado {
    * Zoom da página (1 = 100%). O palco muda pelo `zoom` do CSS, e as contas de clique e de visibilidade dividem por
    * ela. Numa tela estreita, o leiaute que cabe é recalculado para a largura vista através do zoom.
    */
+  /** O lugar do objeto selecionado na folha (mm) e o tamanho do quadro dele (px), pelo leiaute. */
+  medidasDoObjeto() { return this.alcas?.medidas() ?? null }
+
+  /** Liga ou desliga o recorte pelas alças da imagem selecionada. Diz se ficou ligado. */
+  alternarRecorte(ligar?: boolean): boolean {
+    const ligado = this.alcas?.alternarRecorte(ligar) ?? false
+    this.view.focus()
+    return ligado
+  }
+
   definirEscala(escala: number) {
     if (!(escala > 0) || escala === this.escala) return
     this.escala = escala
@@ -942,6 +986,14 @@ export class EditorPaginado {
    */
   private apertar(view: EditorView, e: MouseEvent): boolean {
     if (e.button !== 0 || e.altKey || e.metaKey || e.ctrlKey || this.compondo || this.gesto?.toque) return false
+    // A imagem: o clique a seleciona inteira, e o arrasto a move (as alças cuidam do resto).
+    const objeto = e.detail === 1 && !e.shiftKey ? (e.target as Element | null)?.closest?.("[data-tome-objeto]") : null
+    const posObjeto = objeto ? vistasDeImagem.get(objeto)?.posicao() : undefined
+    if (posObjeto !== undefined && this.alcas) {
+      this.fecharArrasto?.()
+      this.cliqueResolvido = true
+      return this.alcas.apertarImagem(e, posObjeto)
+    }
     const divisa = e.detail === 1 && !e.shiftKey ? this.divisaNoPonto(view, e.clientX, e.clientY) : null
     if (divisa) {
       e.preventDefault()
@@ -1130,6 +1182,14 @@ export class EditorPaginado {
   private colunasDaPagina(p: Pagina): ColunaPosta[] { return p.bandas.flatMap(b => b.colunas) }
 
   private teclado(view: EditorView, e: KeyboardEvent): boolean {
+    if (this.alcas?.emRecorte && (e.key === "Escape" || e.key === "Enter")) {
+      this.alcas.alternarRecorte(false)
+      return true
+    }
+    // O objeto com posição livre selecionado anda pelas setas: 1 mm, ou 5 mm com Shift.
+    const passo = e.shiftKey ? 5 : 1
+    const seta = ({ ArrowLeft: [-passo, 0], ArrowRight: [passo, 0], ArrowUp: [0, -passo], ArrowDown: [0, passo] } as Record<string, [number, number]>)[e.key]
+    if (seta && !e.altKey && !e.ctrlKey && !e.metaKey && empurrar(...seta)(view.state, view.dispatch)) return true
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) { this.posicaoVertical = null; return false }
     if (e.altKey || e.ctrlKey || e.metaKey || this.compondo) return false
     // Com células selecionadas, o prosemirror-tables estende a seleção pela grade.

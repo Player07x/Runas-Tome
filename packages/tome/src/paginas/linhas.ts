@@ -6,6 +6,7 @@
  * a uma, cada uma com a sua largura. Larguras diferentes por linha são o texto em volta de uma imagem e a capitular.
  * A escolha é a do navegador: cada linha leva o máximo que cabe (primeiro que cabe), com hífen onde a palavra deixa.
  */
+import type { VisualImagem } from "../nucleo/imagens"
 import type { Hifenizador } from "./hifenizar"
 import type { Medidor } from "./medir"
 
@@ -28,7 +29,7 @@ export type Trecho = {
   deslocamento?: number
   rotulo?: string
   largura?: number
-  imagem?: { src: string; alt: string; altura: number }
+  imagem?: { src: string; alt: string; altura: number; visual?: VisualImagem | null; quadro?: { largura: number; altura: number } }
   /** Átomo grudado na palavra de antes (a chamada de nota): não abre quebra antes dele. */
   colado?: boolean
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { escreverTom, idDoAuxiliar, lerTom, type CapituloTom } from "@runas/tome"
-import { destinosDoLivro, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "../src/renderer/livro"
+import { destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "../src/renderer/livro"
 
 const cap = (id: string, nome: string, md: string): CapituloTom => ({ id, nome, md, aux: null })
 
@@ -64,5 +64,38 @@ describe("livro do app", () => {
       expect(resolver("outra.png")).toBeUndefined()
       expect(urls).toHaveLength(1)
     } finally { URL.createObjectURL = criar }
+  })
+
+  it("resolve com o tamanho do arquivo e reaproveita a URL de um estado do livro para o seguinte", () => {
+    const criar = URL.createObjectURL, revogar = URL.revokeObjectURL
+    const urls: string[] = [], revogadas: string[] = []
+    URL.createObjectURL = () => { urls.push("blob:y" + urls.length); return urls[urls.length - 1] }
+    URL.revokeObjectURL = (u: string) => { revogadas.push(u) }
+    try {
+      // Um PNG de 3 × 2: só o cabeçalho importa.
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3, 0, 0, 0, 2, 8, 6, 0, 0, 0])
+      const cache = new Map()
+      const a = resolverImagens(new Map([["mapa.png", png]]), cache)
+      expect(a.resolver("mapa.png")).toEqual({ url: "blob:y0", largura: 3, altura: 2 })
+      const outro = new Uint8Array([1, 2, 3])
+      const b = resolverImagens(new Map([["mapa.png", png], ["x.png", outro]]), cache)
+      expect(b.resolver("mapa.png")?.url).toBe("blob:y0")
+      expect(urls).toHaveLength(1)
+      // A imagem que saiu do livro tem a URL liberada.
+      resolverImagens(new Map([["x.png", outro]]), cache)
+      expect(revogadas).toEqual(["blob:y0"])
+      expect(b.resolver("%%%")).toBeUndefined()
+    } finally { URL.createObjectURL = criar; URL.revokeObjectURL = revogar }
+  })
+
+  it("guarda a imagem com um nome limpo e sem repetir, e a mesma imagem não entra duas vezes", () => {
+    const um = new Uint8Array([1, 2]), dois = new Uint8Array([3, 4])
+    let r = guardarImagem(new Map(), "Mapa: o reino|velho.JPEG", "image/jpeg", um)
+    expect(r.caminho).toBe("Mapa o reino velho.jpg")
+    r = guardarImagem(r.imagens, "mapa  o reino velho.jpg", "image/jpeg", dois)
+    expect(r.caminho).toBe("mapa o reino velho 2.jpg")
+    expect(r.imagens.size).toBe(2)
+    expect(guardarImagem(r.imagens, "outro nome.png", "image/png", new Uint8Array([1, 2])).caminho).toBe("Mapa o reino velho.jpg")
+    expect(guardarImagem(new Map(), ".png", "image/png", um).caminho).toBe("imagem.png")
   })
 })

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type Tom } from "@runas/tome"
+import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
 import { Logo } from "./Logo"
-import { chaveDoDestino, destinosDoLivro, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "./livro"
+import { chaveDoDestino, destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
 const ponte = window.tome
@@ -251,7 +251,21 @@ export function App() {
       if (d) irParaCapitulo(d.indice, d.titulo)
     },
   }), [destinos, atual, editorSujo, livro])
-  const imagens = useMemo(() => livro ? resolverImagens(livro.tom.imagens) : null, [livro?.tom.imagens])
+  // As URLs das imagens passam de um estado do livro para o seguinte; as que saem do livro são liberadas.
+  const cacheImagens = useRef<CacheDeImagens>(new Map())
+  const imagens = useMemo(() => livro ? resolverImagens(livro.tom.imagens, cacheImagens.current) : null, [livro?.tom.imagens])
+  /** A imagem que o editor inseriu vai para `imagens/` do livro em memória (e para o disco no próximo Salvar). */
+  const guardarNoLivro = useCallback(async ({ nome, tipo, bytes }: ImagemParaGuardar): Promise<string | null> => {
+    const l = livroAtual.current
+    if (!l) return null
+    const r = guardarImagem(l.tom.imagens, nome, tipo, bytes)
+    if (r.imagens.size !== l.tom.imagens.size) {
+      const novo = { ...l, tom: { ...l.tom, imagens: r.imagens }, alterado: true }
+      livroAtual.current = novo
+      setLivro(novo)
+    }
+    return r.caminho
+  }, [])
 
   // Páginas de cada capítulo, para a página em que cada um começa: os fechados contam aos poucos, com a tela parada;
   // o aberto conta pelo editor, ao vivo.
@@ -275,7 +289,10 @@ export function App() {
     else soma += n
   })
   const totalDoLivro = conhecidas ? soma - 1 : undefined
-  useEffect(() => () => imagens?.liberar(), [imagens])
+  // Fechando o livro (e saindo da janela), as URLs de todas as imagens são liberadas.
+  const liberarImagens = () => { for (const r of cacheImagens.current.values()) URL.revokeObjectURL(r.url); cacheImagens.current.clear() }
+  useEffect(() => { if (!livro) liberarImagens() }, [!livro])
+  useEffect(() => liberarImagens, [])
 
   if (carregando) return <main className="app-inicio" aria-busy="true"><p>Abrindo…</p></main>
 
@@ -363,7 +380,7 @@ export function App() {
         </nav>
         <main className="app-editor">
           {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
-            alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver}
+            alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} guardarImagem={guardarNoLivro}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}
             status={atualizacao && <AvisoAtualizacao estado={atualizacao} atualizar={() => void atualizar()} />}
