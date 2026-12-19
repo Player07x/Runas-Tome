@@ -6,7 +6,7 @@ export { TomeApp, type Anfitriao, type ControleTome, type DocumentoSalvo, type I
 export type { RecursoImagem } from "./editor/vista"
 // As imagens (0.9): o tamanho lido do arquivo e o tipo pela extensão, para o anfitrião resolver e guardar imagens.
 export { dimensoesDaImagem, tipoDaImagem } from "./nucleo/imagens"
-export type { LinksAutomaticos } from "./editor/links-automaticos"
+export type { LinkApontado, LinksAutomaticos, Retangulo } from "./editor/links-automaticos"
 export { contarPaginas, contarPalavras } from "./editor/contar"
 export { CabecalhoDoCapitulo, CapitulosPintados, DocumentoInteiro, type CapituloInteiro, type CliqueNaPagina } from "./editor/DocumentoInteiro"
 export { VERSAO } from "./versao"

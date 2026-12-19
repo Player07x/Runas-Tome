@@ -238,7 +238,8 @@ function estiloDaPeca(posta: LinhaPosta, p: Peca, y: number, origemX = 0): strin
   if (posta.linha.extra) resultado += `;word-spacing:${px(arredondar(posta.linha.extra))}`
   if (trecho.cor && COR.test(trecho.cor)) resultado += `;color:${trecho.cor}`
   if (trecho.marcas?.length) {
-    const sublinhado = trecho.marcas.includes("sublinhado")
+    // Links também, como no PDF (`pintar.ts`): a peça é posicionada, e o sublinhado do span do link não chega nela.
+    const sublinhado = trecho.marcas.includes("sublinhado") || trecho.marcas.includes("link") || trecho.marcas.includes("link_cofre")
     const tachado = trecho.marcas.includes("tachado")
     if (sublinhado || tachado) resultado += ";text-decoration-line:" + (sublinhado && tachado ? "underline line-through" : sublinhado ? "underline" : "line-through")
     if (trecho.marcas.includes("destaque")) resultado += ";background-color:var(--highlight, light-dark(#ffe586, #655220))"

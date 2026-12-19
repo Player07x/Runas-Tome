@@ -119,6 +119,41 @@ export function linkEm(estado: EditorState, pos: number): Ocorrencia | null {
   return d ? { de: d.from, ate: d.to, nome: String(d.spec.nome) } : null
 }
 
+/** Um link do texto: um `[[link]]` do cofre (`automatico` falso, com o alvo como está no Markdown) ou um nome. */
+export type LinkNoTexto = { de: number; ate: number; alvo: string; automatico: boolean }
+
+/** O `[[link]]` sob a posição: o trecho seguido com a mesma marca `link_cofre`. */
+export function linkCofreEm(estado: EditorState, pos: number): LinkNoTexto | null {
+  const $p = estado.doc.resolve(pos)
+  const bloco = $p.parent
+  if (!bloco.isTextblock) return null
+  const marcaEm = (no: Node | null | undefined) => no?.marks.find(m => m.type.name === "link_cofre") ?? null
+  const antes = $p.parent.childBefore($p.parentOffset), depois = $p.parent.childAfter($p.parentOffset)
+  const marca = marcaEm(depois.node) ?? marcaEm(antes.node)
+  if (!marca) return null
+  // Os pedaços seguidos com o mesmo alvo (o texto mostrado pode ter negrito no meio, que parte o nó).
+  const inicio = $p.start()
+  const pecas: { de: number; ate: number; mesma: boolean }[] = []
+  bloco.forEach((filho, offset) => {
+    const m = marcaEm(filho)
+    pecas.push({ de: inicio + offset, ate: inicio + offset + filho.nodeSize, mesma: Boolean(m && m.attrs.alvo === marca.attrs.alvo) })
+  })
+  const i = pecas.findIndex(p => p.mesma && p.de <= pos && pos <= p.ate)
+  if (i < 0) return null
+  let a = i, b = i
+  while (a > 0 && pecas[a - 1]!.mesma && pecas[a - 1]!.ate === pecas[a]!.de) a--
+  while (b < pecas.length - 1 && pecas[b + 1]!.mesma && pecas[b + 1]!.de === pecas[b]!.ate) b++
+  return { de: pecas[a]!.de, ate: pecas[b]!.ate, alvo: String(marca.attrs.alvo), automatico: false }
+}
+
+/** O link sob a posição: primeiro um `[[link]]` (quando o anfitrião abre links do cofre), depois um nome. */
+export function linkNoTextoEm(estado: EditorState, pos: number, comCofre: boolean): LinkNoTexto | null {
+  const cofre = comCofre ? linkCofreEm(estado, pos) : null
+  if (cofre) return cofre
+  const nome = linkEm(estado, pos)
+  return nome ? { de: nome.de, ate: nome.ate, alvo: nome.nome, automatico: true } : null
+}
+
 /** Troca os nomes sem abrir o editor de novo. */
 export function definirNomes(view: EditorView, nomes: readonly string[]): void {
   view.dispatch(view.state.tr.setMeta(chaveLinks, { nomes }))
@@ -135,7 +170,7 @@ class Pintor {
   private realces = (globalThis.CSS as unknown as CSSComRealces | undefined)?.highlights
   private Highlight = (globalThis as unknown as { Highlight?: Realce }).Highlight
 
-  constructor(private view: EditorView, private aoMudarAtual?: (nome: string | null) => void) {
+  constructor(private view: EditorView, private aoMudarAtual?: (nome: string | null) => void, private comCofre: () => boolean = () => false) {
     view.dom.ownerDocument.defaultView?.addEventListener("scroll", this.rolou, { capture: true, passive: true })
     this.agendar()
     this.avisar()
@@ -151,7 +186,7 @@ class Pintor {
 
   private avisar() {
     const { selection } = this.view.state
-    const nome = selection.empty ? linkEm(this.view.state, selection.from)?.nome ?? null : null
+    const nome = selection.empty ? linkNoTextoEm(this.view.state, selection.from, this.comCofre())?.alvo ?? null : null
     if (nome !== this.atual) { this.atual = nome; this.aoMudarAtual?.(nome) }
   }
 
@@ -191,19 +226,50 @@ class Pintor {
   }
 }
 
+/** Onde o link está na tela, em px da janela. */
+export type Retangulo = { left: number; top: number; right: number; bottom: number }
+
+/** O link sob o mouse, para o anfitrião mostrar a prévia. */
+export type LinkApontado = { alvo: string; automatico: boolean; retangulo: Retangulo }
+
 export type OpcoesLinks = {
   nomes: () => readonly string[]
   abrir: (nome: string) => void
-  /** O nome sob o cursor mudou: o editor avisa como abrir. */
+  /** Abre um `[[link]]` do cofre; sem ela, Ctrl + clique num `[[link]]` só põe o cursor. */
+  abrirCofre?: () => ((alvo: string) => void) | undefined
+  /** O mouse parou sobre um link (ou saiu dele: null). */
+  aoApontar?: () => ((link: LinkApontado | null) => void) | undefined
+  /** O link sob o cursor mudou: o editor avisa como abrir. */
   aoMudarAtual?: (nome: string | null) => void
 }
 
+/** O retângulo da primeira linha do link e se o ponto (x, y) está dentro dele, com 2 px de folga. */
+function retanguloDoLink(view: EditorView, link: LinkNoTexto, x: number, y: number): Retangulo | null {
+  try {
+    const a = view.coordsAtPos(link.de, 1), b = view.coordsAtPos(link.ate, -1)
+    // Link partido entre linhas: vale o pedaço da linha em que o mouse está.
+    const mesmaLinha = Math.abs(a.top - b.top) < 2
+    const r: Retangulo = mesmaLinha ? { left: a.left, top: a.top, right: b.right, bottom: a.bottom } : (y < a.bottom + 2 ? { left: a.left, top: a.top, right: x + 1, bottom: a.bottom } : { left: x - 1, top: b.top, right: b.right, bottom: b.bottom })
+    return x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2 ? r : null
+  } catch { return null }
+}
+
 export function pluginLinksAutomaticos(opcoes: OpcoesLinks): Plugin<Estado> {
+  const abrirCofre = () => opcoes.abrirCofre?.()
   const abrirEm = (view: EditorView, pos: number) => {
-    const link = linkEm(view.state, pos)
+    const cofre = abrirCofre()
+    const link = linkNoTextoEm(view.state, pos, Boolean(cofre))
     if (!link) return false
-    opcoes.abrir(link.nome)
+    if (link.automatico) opcoes.abrir(link.alvo)
+    else cofre!(link.alvo)
     return true
+  }
+  // O link sob o mouse, avisado só quando muda.
+  let apontado: { de: number; ate: number; alvo: string } | null = null
+  const apontar = (link: LinkApontado | null, chave: { de: number; ate: number; alvo: string } | null) => {
+    if (apontado?.de === chave?.de && apontado?.ate === chave?.ate && apontado?.alvo === chave?.alvo) return
+    apontado = chave
+    opcoes.aoApontar?.()?.(link)
   }
   return new Plugin<Estado>({
     key: chaveLinks,
@@ -233,10 +299,22 @@ export function pluginLinksAutomaticos(opcoes: OpcoesLinks): Plugin<Estado> {
           const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
           if (pos === undefined || !abrirEm(view, pos)) return false
           e.preventDefault()
+          apontar(null, null)
           return true
         },
+        mousemove: (view, e) => {
+          if (!opcoes.aoApontar?.() || e.buttons) return false
+          const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+          const link = pos === undefined ? null : linkNoTextoEm(view.state, pos, Boolean(abrirCofre()))
+          const retangulo = link && retanguloDoLink(view, link, e.clientX, e.clientY)
+          if (!link || !retangulo) apontar(null, null)
+          else apontar({ alvo: link.alvo, automatico: link.automatico, retangulo }, link)
+          return false
+        },
+        mouseleave: () => { apontar(null, null); return false },
+        keydown: () => { apontar(null, null); return false },
       },
     },
-    view: view => new Pintor(view, opcoes.aoMudarAtual),
+    view: view => new Pintor(view, opcoes.aoMudarAtual, () => Boolean(abrirCofre())),
   })
 }
