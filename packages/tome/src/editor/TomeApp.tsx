@@ -7,7 +7,7 @@ import { abrirPar, salvarPar, type Par } from "../nucleo/par"
 import { VERSAO } from "../versao"
 import { Faixa, Inspetor, type SecaoInspetor } from "./Ferramentas"
 import { listarDestinos } from "./referencias"
-import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinksAutomaticos } from "./links-automaticos"
+import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinkApontado, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
 import { BarraSelecao } from "./BarraSelecao"
 import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista"
@@ -39,6 +39,16 @@ export type TomeAppProps = {
   aoMudar?: (sujo: boolean) => void
   /** Nomes que ficam sublinhados no texto e abrem com Ctrl + clique ou Alt+Enter. */
   linksAutomaticos?: LinksAutomaticos
+  /**
+   * No Codex: os `[[links]]` do texto abrem com Ctrl + clique ou Alt+Enter, como os nomes. `abrir` recebe o alvo como
+   * está no Markdown (`Nota`, `Pasta/Nota`, `Nota#Título`), sem o apelido.
+   */
+  linksDoCofre?: { abrir: (alvo: string) => void }
+  /**
+   * O mouse parou sobre um link (um `[[link]]` ou um nome dos links automáticos) ou saiu dele (null): o anfitrião
+   * mostra a prévia perto do `retangulo`, em px da janela.
+   */
+  aoApontarLink?: (link: LinkApontado | null) => void
   /** Para o anfitrião pegar o texto, salvar ou ir a um título sem depender dos botões do editor. */
   ref?: Ref<ControleTome>
   /**
@@ -115,7 +125,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -173,6 +183,10 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   outro.current = idDeOutro
   const links = useRef(linksAutomaticos)
   links.current = linksAutomaticos
+  const cofre = useRef(linksDoCofre)
+  cofre.current = linksDoCofre
+  const apontar = useRef(aoApontarLink)
+  apontar.current = aoApontarLink
   const mudou = useRef(aoMudar)
   mudou.current = aoMudar
   const [linkAtual, setLinkAtual] = useState<string | null>(null)
@@ -243,6 +257,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       extras: [pluginLinksAutomaticos({
         nomes: () => links.current?.nomes ?? [],
         abrir: nome => links.current?.abrir(nome),
+        abrirCofre: () => cofre.current?.abrir,
+        aoApontar: () => apontar.current,
         aoMudarAtual: setLinkAtual,
       })],
     })
