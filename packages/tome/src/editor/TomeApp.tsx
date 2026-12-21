@@ -16,6 +16,7 @@ import { EditorPaginado, type RecursoImagem, type ResultadoBusca } from "./vista
 import { EspacoDasPaginas } from "./espaco"
 import { contarPalavras } from "./contar"
 import { Icone } from "./icones"
+import { ProcurarComando, comandosDoTome } from "./ProcurarComando"
 import { inserirImagem } from "./objetos"
 import type { AcoesDeObjeto } from "./FerramentasObjeto"
 import { dimensoesDaImagem, tipoDaImagem } from "../nucleo/imagens"
@@ -168,6 +169,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [abaDireita, setAbaDireita] = useState("inspetor")
   const larguras = useLarguras()
   const [herdado, setHerdado] = useState<MedidasHerdadas | null>(null)
+  const [procurando, setProcurando] = useState(false)
+  const [pedirPagina, setPedirPagina] = useState(0)
   const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
   const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
@@ -501,6 +504,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     <section ref={raiz} className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === "Escape" && painelBusca) { e.preventDefault(); fecharBusca(); return }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "/" || e.code === "Slash")) {
+        e.preventDefault()
+        setProcurando(true)
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && ["=", "+", "-", "0"].includes(e.key)) {
         e.preventDefault()
         mudarZoom(e.key === "0" ? 0 : e.key === "-" ? -1 : 1)
@@ -531,7 +539,16 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
         capitulos={capitulos ? { id: inspetorId + "-capitulos", aberto: painelCapitulos, alternar: () => setPainelCapitulos(v => !v) } : undefined}
         extrasAbas={!barraDoLivro && <>{estadoSalvo}{desfazerRefazer}{acoesDoAnfitriao}</>}
-        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes} />
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes}
+        procurar={() => setProcurando(true)} />
+      {procurando && <ProcurarComando fechar={() => setProcurando(false)} comandos={comandosDoTome({
+        formato, estilos, executar, abrirBusca, abrirSecao, inserirQuebraLinha: inserirQuebra, zoom: mudarZoom,
+        irParaPagina: () => setPedirPagina(v => v + 1),
+        alternarCapitulos: capitulos ? () => setPainelCapitulos(v => !v) : undefined,
+        alternarInspetor: () => setInspetor(v => !v),
+        salvar: aoSalvar ? () => void salvar() : undefined,
+        historico: d => editor.current?.historico(d),
+      })} />}
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <input ref={escolherArquivo} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml,image/bmp"
         onChange={e => {
@@ -610,7 +627,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           : <Trilho rotulo="Inspetor" icone="inspetor" controla={inspetorId} abrir={() => setInspetor(true)} />}
       </div>
       <footer className="tome-status" aria-label="Barra de status">
-        <IrParaPagina atual={(paginas?.antes ?? 0) + pagina.atual} total={totalPaginas}
+        <IrParaPagina pedido={pedirPagina} atual={(paginas?.antes ?? 0) + pagina.atual} total={totalPaginas}
           ir={n => { const local = n - (paginas?.antes ?? 0); return local >= 1 && local <= pagina.total && !!editor.current?.irParaPagina(local) }} />
         {capitulo && <span>Capítulo {capitulo.atual} de {capitulo.total}</span>}
         <span>{palavras.toLocaleString("pt-BR")} {palavras === 1 ? "palavra" : "palavras"}</span>
@@ -630,11 +647,12 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
 }
 
 /** "Página 13 de 64": clicar abre um campo para ir a outra página (Enter vai; Esc fecha). */
-function IrParaPagina({ atual, total, ir }: { atual: number; total: number; ir: (n: number) => boolean }) {
+function IrParaPagina({ atual, total, ir, pedido }: { atual: number; total: number; ir: (n: number) => boolean; pedido: number }) {
   const [aberto, setAberto] = useState(false)
   const [texto, setTexto] = useState("")
   const [erro, setErro] = useState(false)
   const campo = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (pedido) { setTexto(String(atual)); setErro(false); setAberto(true) } }, [pedido]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (aberto) { campo.current?.focus(); campo.current?.select() } }, [aberto])
   if (!aberto) return <button type="button" className="tome-ir-pagina" title="Ir para a página" onClick={() => { setTexto(String(atual)); setErro(false); setAberto(true) }}>
     Página {atual} de {total}</button>
