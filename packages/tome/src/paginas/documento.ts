@@ -1,5 +1,5 @@
 import type { Node } from "prosemirror-model"
-import { catalogoEstilos, lerColunas, lerEstilos, type Colunas, type EstilosDocumento, type FonteTema } from "../nucleo/estilos"
+import { catalogoEstilos, folhaDaPagina, lerColunas, lerEstilos, type Colunas, type EstilosDocumento, type FaixasTema, type FonteTema, type PaginaTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
 import { bordasDaCelula, cor, estiloDaTabela, grade, largurasDaTabela, verticalDaCelula } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
@@ -28,6 +28,39 @@ export const modeloManual: ModeloPagina = {
   notas: { antes: mm(1), fio: 1, corFio: "var(--line, #bea56f)" },
   fonteCabecalho: `400 ${pt(9)}px ${FAMILIA_TITULO}`,
   fonteRodape: `400 ${pt(9)}px ${FAMILIA_CORPO}`,
+}
+
+const modelosDaPagina = new WeakMap<PaginaTema, WeakMap<ModeloPagina, ModeloPagina>>()
+/** Nas páginas pares de um livro espelhado, o que fica do lado de fora da página troca de lado. */
+const espelharFaixas = (f: FaixasTema): FaixasTema => ({ esquerda: f.direita, centro: f.centro, direita: f.esquerda })
+
+/**
+ * O modelo da página do tema (Configurar página): a folha, as margens, o espelhamento e as faixas do cabeçalho e do
+ * rodapé sobre `base` (o modelo do manual). O mesmo tema dá sempre o mesmo objeto, porque o paginador reaproveita as
+ * páginas de uma seção só quando o modelo é o mesmo.
+ */
+export function modeloDaPagina(p: PaginaTema | undefined, base: ModeloPagina = modeloManual): ModeloPagina {
+  if (!p) return base
+  let porBase = modelosDaPagina.get(p)
+  if (!porBase) modelosDaPagina.set(p, porBase = new WeakMap())
+  let modelo = porBase.get(base)
+  if (modelo) return modelo
+  const folha = folhaDaPagina(p), espelhada = p.espelhada ?? base.espelhada
+  const faixas = (f?: FaixasTema) => f ? { impar: f, par: espelhada ? espelharFaixas(f) : f } : null
+  const m = p.margens
+  modelo = {
+    ...base, largura: mm(folha.largura), altura: mm(folha.altura), espelhada,
+    margens: m ? { cima: mm(m.cima), baixo: mm(m.baixo), interna: mm(m.interna), externa: mm(m.externa) } : base.margens,
+    cabecalho: faixas(p.cabecalho), rodape: faixas(p.rodape),
+  }
+  porBase.set(base, modelo)
+  return modelo
+}
+
+/** A numeração das páginas do tema: o formato e o número da primeira página. */
+export function numeracaoDaPagina(p: PaginaTema | undefined): Secao["numeracao"] {
+  if (!p?.numeracao && !p?.inicio) return null
+  return { formato: p.numeracao ?? "arabico", reiniciar: p.inicio ?? null }
 }
 
 /** As colunas de quem não escolheu nenhuma: as do modelo do manual (no editor estreito, sempre uma). */
@@ -167,10 +200,11 @@ export class ConversorDocumento {
   secaoDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {},
     preferencias: unknown = grupos[0]?.attrs.tomeEstilos): Secao {
     this.prepararEstilos(preferencias)
-    const modelo = opcoes.modelo ?? modeloManual
+    const pagina = this.tema.pagina
+    const modelo = opcoes.modelo ?? modeloDaPagina(pagina)
     return {
-      chave: opcoes.chave ?? this.chaveDaSecao, comeca: "continua",
-      semCabecalhoNaPrimeira: true, equilibrar: false, ...opcoes,
+      chave: opcoes.chave ?? this.chaveDaSecao, comeca: "continua", numeracao: numeracaoDaPagina(pagina),
+      semCabecalhoNaPrimeira: pagina?.primeiraSemCabecalho ?? true, equilibrar: false, ...opcoes,
       modelo: this.modeloDoTema(modelo), blocos: this.blocosDosGrupos(grupos),
     }
   }

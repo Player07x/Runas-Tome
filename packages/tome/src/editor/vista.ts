@@ -7,9 +7,11 @@ import { keymap } from "prosemirror-keymap"
 import { ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
-import { ConversorDocumento, modeloManual } from "../paginas/documento"
+import { ConversorDocumento, modeloDaPagina } from "../paginas/documento"
 import { medidorCanvas, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
+import type { PaginaTema } from "../nucleo/estilos"
+import { paginaDoTema } from "./pagina"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type LinhaTabelaPosta, type Pagina } from "../paginas/resultado"
 import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
@@ -68,10 +70,25 @@ function edicaoCurta(tr: Transaction): boolean {
   return de.parent.isTextblock && passo.to <= de.end()
 }
 
-export function modeloEditavel(espaco: number): ModeloPagina {
-  if (espaco >= 680) return { ...modeloManual, largura: Math.min(espaco, modeloManual.largura) }
-  const largura = Math.max(240, espaco)
-  return { ...modeloManual, largura, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
+const editaveis = new WeakMap<ModeloPagina, Map<number, ModeloPagina>>()
+/**
+ * O modelo da página no editor: o da página do tema, mais estreito quando a janela não cabe a folha (a partir de 680 px
+ * a folha só estreita; abaixo, uma coluna e margens pequenas). O mesmo espaço e a mesma página dão o mesmo objeto.
+ */
+export function modeloEditavel(espaco: number, pagina?: PaginaTema): ModeloPagina {
+  const base = modeloDaPagina(pagina)
+  // Positivo: a folha estreitada; negativo: o leiaute do celular.
+  const chave = espaco >= 680 ? Math.min(espaco, base.largura) : -Math.max(240, espaco)
+  if (chave === base.largura) return base
+  let porEspaco = editaveis.get(base)
+  if (!porEspaco || porEspaco.size > 32) editaveis.set(base, porEspaco = new Map())
+  let modelo = porEspaco.get(chave)
+  if (!modelo) {
+    modelo = chave > 0 ? { ...base, largura: chave }
+      : { ...base, largura: -chave, colunas: 1, margens: { cima: 36, baixo: 36, interna: 24, externa: 24 } }
+    porEspaco.set(chave, modelo)
+  }
+  return modelo
 }
 
 function mudouFormatacao(antes: EditorState, depois: EditorState) {
@@ -660,7 +677,7 @@ export class EditorPaginado {
 
   constructor(private palco: HTMLElement, editor: HTMLElement, fundo: HTMLElement, doc: Node, largura: number, opcoes: Opcoes = {}) {
     this.espaco = largura
-    this.modelo = modeloEditavel(largura)
+    this.modelo = modeloEditavel(largura, paginaDoTema(doc.attrs.tomeEstilos))
     this.medidor = medidorCanvas()
     this.paginador = new Paginador(this.medidor)
     this.conversor = new ConversorDocumento(this.medidor, { dimensoesImagem: src => {
@@ -669,6 +686,7 @@ export class EditorPaginado {
     } })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
+      this.modelo = this.modeloPara(doc)
       const livro = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
       let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
@@ -841,9 +859,7 @@ export class EditorPaginado {
   private redimensionar(espaco: number) {
     if (!espaco) return
     this.espaco = espaco
-    const m = modeloEditavel(Math.floor(espaco / this.escala))
-    if (m.largura === this.modelo.largura && m.colunas === this.modelo.colunas) return
-    this.modelo = m
+    if (this.modeloPara(this.view.state.doc) === this.modelo) return
     this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
   }
 
@@ -878,12 +894,15 @@ export class EditorPaginado {
     this.escala = escala
     this.palco.style.zoom = escala === 1 ? "" : String(escala)
     if (this.janela) this.janela.escala = escala
-    const m = modeloEditavel(Math.floor(this.espaco / escala))
-    if (m.largura !== this.modelo.largura || m.colunas !== this.modelo.colunas) {
-      this.modelo = m
+    if (this.modeloPara(this.view.state.doc) !== this.modelo) {
       this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
     }
     this.janela?.redesenhar()
+  }
+
+  /** O modelo da página para o espaço e o zoom de agora, com a página do tema de `doc`. */
+  private modeloPara(doc: Node): ModeloPagina {
+    return modeloEditavel(Math.floor(this.espaco / this.escala), paginaDoTema(doc.attrs.tomeEstilos))
   }
 
   documentoAtual(): Node { return this.documento.projetar(this.view.state.doc).doc }

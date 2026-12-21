@@ -15,7 +15,44 @@ export type EstiloNomeado = {
 /** As colunas de uma seção: `n` de 1 a 6, `vao` (mm) entre elas e `fio`, a linha entre as colunas. */
 export type Colunas = { n: number; vao?: number; fio?: boolean }
 export const MAX_COLUNAS = 6
-export type TemaDocumento = { corpo?: FonteTema; titulos?: FonteTema; texto?: string; papel?: string; colunas?: Colunas }
+export type TemaDocumento = { corpo?: FonteTema; titulos?: FonteTema; texto?: string; papel?: string; colunas?: Colunas; pagina?: PaginaTema }
+
+/** Os tamanhos de papel prontos, em mm (retrato). */
+export const TAMANHOS_PAPEL = {
+  A4: { largura: 210, altura: 297, nome: "A4 (210 × 297 mm)" },
+  A5: { largura: 148, altura: 210, nome: "A5 (148 × 210 mm)" },
+  Carta: { largura: 215.9, altura: 279.4, nome: "Carta (216 × 279 mm)" },
+  "6x9": { largura: 152.4, altura: 228.6, nome: "6 × 9 pol. (152 × 229 mm)" },
+} as const
+export type TamanhoPapel = keyof typeof TAMANHOS_PAPEL | "personalizado"
+export type MargensTema = { cima: number; baixo: number; interna: number; externa: number }
+/** Um texto em cada lugar da faixa; `{pagina}`, `{paginas}`, `{capitulo}` e `{livro}` são trocados ao paginar. */
+export type FaixasTema = { esquerda?: string; centro?: string; direita?: string }
+export type FormatoNumero = "arabico" | "romano" | "romano-maiusculo"
+/**
+ * A página do documento (Configurar página, como no Word). Medidas em mm. Sem `pagina`, vale o modelo do manual: A4,
+ * margens de 18 mm, sem cabeçalho nem rodapé.
+ */
+export type PaginaTema = {
+  tamanho?: TamanhoPapel
+  /** Só no tamanho personalizado. */
+  largura?: number
+  altura?: number
+  paisagem?: boolean
+  margens?: MargensTema
+  /** Páginas espelhadas: a margem interna fica do lado da lombada, e nas páginas pares as faixas trocam de lado. */
+  espelhada?: boolean
+  cabecalho?: FaixasTema
+  rodape?: FaixasTema
+  numeracao?: FormatoNumero
+  /** O número da primeira página. */
+  inicio?: number
+  /** A primeira página sai sem cabeçalho (a abertura do capítulo); o padrão é sim. */
+  primeiraSemCabecalho?: boolean
+}
+export const LIMITES_PAPEL = { min: 50, max: 600 } as const
+export const MAX_MARGEM = 100
+export const MAX_FAIXA = 120
 export type EstilosDocumento = { paragrafo: EstiloNomeado[]; caractere: EstiloNomeado[]; tema: TemaDocumento }
 export type TipoEstilo = "paragrafo" | "caractere"
 
@@ -56,6 +93,50 @@ export function lerColunas(v: unknown): Colunas | undefined {
   return c
 }
 
+const medida = (v: unknown, min: number, max: number) =>
+  typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v * 10) / 10 : undefined
+
+function lerFaixas(v: unknown): FaixasTema | undefined {
+  const a = objeto(v), f: FaixasTema = {}
+  for (const lado of ["esquerda", "centro", "direita"] as const) {
+    const t = a[lado]
+    // Uma linha só: o cabeçalho é uma faixa, e quebras ou caracteres de controle não têm onde ir.
+    if (typeof t === "string" && t.trim()) f[lado] = t.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, MAX_FAIXA)
+  }
+  return Object.keys(f).length ? f : undefined
+}
+
+export function lerPagina(v: unknown): PaginaTema | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return
+  const a = objeto(v), p: PaginaTema = {}
+  if (typeof a.tamanho === "string" && (a.tamanho in TAMANHOS_PAPEL || a.tamanho === "personalizado")) p.tamanho = a.tamanho as TamanhoPapel
+  if (p.tamanho === "personalizado") {
+    const largura = medida(a.largura, LIMITES_PAPEL.min, LIMITES_PAPEL.max), altura = medida(a.altura, LIMITES_PAPEL.min, LIMITES_PAPEL.max)
+    if (largura && altura) Object.assign(p, { largura, altura })
+    else delete p.tamanho
+  }
+  if (a.paisagem === true) p.paisagem = true
+  const m = objeto(a.margens)
+  const margens = { cima: medida(m.cima, 0, MAX_MARGEM), baixo: medida(m.baixo, 0, MAX_MARGEM), interna: medida(m.interna, 0, MAX_MARGEM), externa: medida(m.externa, 0, MAX_MARGEM) }
+  if (Object.values(margens).every(x => x !== undefined)) p.margens = margens as MargensTema
+  if (typeof a.espelhada === "boolean") p.espelhada = a.espelhada
+  const cabecalho = lerFaixas(a.cabecalho), rodape = lerFaixas(a.rodape)
+  if (cabecalho) p.cabecalho = cabecalho
+  if (rodape) p.rodape = rodape
+  if (a.numeracao === "romano" || a.numeracao === "romano-maiusculo" || a.numeracao === "arabico") p.numeracao = a.numeracao
+  if (typeof a.inicio === "number" && Number.isInteger(a.inicio) && a.inicio >= 1 && a.inicio <= 9999 && a.inicio !== 1) p.inicio = a.inicio
+  if (a.primeiraSemCabecalho === false) p.primeiraSemCabecalho = false
+  return Object.keys(p).length ? p : undefined
+}
+
+/** A largura e a altura da folha (mm), com a orientação. */
+export function folhaDaPagina(p: PaginaTema | undefined): { largura: number; altura: number } {
+  const base = p?.tamanho === "personalizado" && p.largura && p.altura ? { largura: p.largura, altura: p.altura }
+    : TAMANHOS_PAPEL[p?.tamanho && p.tamanho !== "personalizado" ? p.tamanho : "A4"]
+  const menor = Math.min(base.largura, base.altura), maior = Math.max(base.largura, base.altura)
+  return p?.paisagem ? { largura: maior, altura: menor } : p?.tamanho === "personalizado" ? { largura: base.largura, altura: base.altura } : { largura: menor, altura: maior }
+}
+
 export const mesmasColunas = (a: Colunas, b: Colunas) => a.n === b.n && a.vao === b.vao && a.fio === b.fio
 
 export function lerEstilo(v: unknown): EstiloNomeado | undefined {
@@ -91,6 +172,8 @@ export function lerEstilos(v: unknown): EstilosDocumento {
   if (papel) tema.papel = papel
   const colunas = lerColunas(t.colunas)
   if (colunas) tema.colunas = colunas
+  const pagina = lerPagina(t.pagina)
+  if (pagina) tema.pagina = pagina
   return { paragrafo: lerCatalogo(a.paragrafo), caractere: lerCatalogo(a.caractere), tema }
 }
 

@@ -3,7 +3,9 @@ import { pintar } from "../paginas/pintar"
 import type { Composicao } from "../paginas/paginar"
 import { comporCapitulo } from "./contar"
 import { EspacoDasPaginas } from "./espaco"
-import { modeloEditavel, type RecursoImagem } from "./vista"
+import type { RecursoImagem } from "./vista"
+import { mm } from "../paginas/medir"
+import { LIMITES_PAPEL } from "../nucleo/estilos"
 
 export type CapituloInteiro = { id: string; nome: string; md: string; aux?: string | null }
 const VAO = 16
@@ -64,8 +66,8 @@ function CapituloPintado({ capitulo, indice, inicio, aoClicar, resolverImagem }:
   const area = useRef<HTMLDivElement>(null)
   const [perto, setPerto] = useState(false)
   const espaco = useContext(EspacoDasPaginas) ?? Number.MAX_SAFE_INTEGER
-  const modelo = modeloEditavel(espaco)
-  const chave = `${modelo.largura}x${modelo.colunas}`
+  // Cada capítulo tem a página do seu tema; a chave é o espaço até a folha mais larga que o tema aceita.
+  const chave = String(Math.min(espaco, Math.ceil(mm(LIMITES_PAPEL.max))))
   const composicao = useMemo(() => {
     let porLargura = composicoes.get(capitulo)
     if (!porLargura) composicoes.set(capitulo, porLargura = new Map())
