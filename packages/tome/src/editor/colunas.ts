@@ -1,7 +1,9 @@
 import type { Node } from "prosemirror-model"
-import type { Command, EditorState, Transaction } from "prosemirror-state"
+import { TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state"
+import { closeHistory } from "prosemirror-history"
 import { esquema } from "../nucleo/esquema"
-import { lerColunas, lerEstilos, mesmasColunas, type Colunas } from "../nucleo/estilos"
+import { escreverSecao, lerColunas, lerEstilos, lerSecao, mesmasColunas, type Colunas, type MarcaSecao, type PaginaTema } from "../nucleo/estilos"
+import { definirPagina, paginaDoTema } from "./pagina"
 import { COLUNAS_PADRAO } from "../paginas/documento"
 
 /**
@@ -37,12 +39,23 @@ function indiceEm(topo: Topo[], pos: number): number {
   return a
 }
 
+/** A seção do bloco `i`: o bloco onde ela começa (`-1`: no começo, pelo tema) e as colunas que valem nela. */
 function colunasNo(doc: Node, topo: Topo[], i: number): { colunas: Colunas; marca: number } {
+  let marca = -1
   for (let k = Math.min(i, topo.length - 1); k >= 0; k--) {
-    const c = marcavel(topo[k].no) ? lerColunas(topo[k].no.attrs.secao) : undefined
-    if (c) return { colunas: c, marca: k }
+    const m = marcavel(topo[k].no) ? lerSecao(topo[k].no.attrs.secao) : undefined
+    if (!m) continue
+    if (marca < 0) marca = k
+    // Uma seção de página nova sem colunas próprias continua com as da seção de antes.
+    if (m.colunas) return { colunas: m.colunas, marca }
   }
-  return { colunas: doDocumento(doc), marca: -1 }
+  return { colunas: doDocumento(doc), marca }
+}
+
+/** O marcador do bloco com as colunas `c` (sem elas, só a quebra de seção que já houver ali). */
+export function comColunas(antigo: unknown, c: Colunas | null): Record<string, unknown> | null {
+  const m = lerSecao(antigo)
+  return escreverSecao({ ...m, colunas: c ?? undefined })
 }
 
 /** As colunas que valem no bloco do topo em `pos` e o bloco onde a seção dele começa (`-1`: no começo, pelo tema). */
@@ -86,7 +99,7 @@ export function aplicarColunas(c: Colunas, alcance: AlcanceColunas): Command {
     const doc = estado.doc, tr = estado.tr, topo = blocosDoTopo(doc)
     if (!topo.length) return false
     const [i, j] = blocosDaSelecao(estado, topo)
-    const marcar = (k: number, valor: Colunas | null) => { tr.setNodeAttribute(topo[k].pos, "secao", valor) }
+    const marcar = (k: number, valor: Colunas | null) => { tr.setNodeAttribute(topo[k].pos, "secao", comColunas(topo[k].no.attrs.secao, valor)) }
     if (alcance === "selecao" && estado.selection.empty) alcance = "secao"
     if (alcance === "documento") {
       topo.forEach(({ no }, k) => { if (no.attrs.secao != null) marcar(k, null) })
@@ -108,7 +121,7 @@ export function aplicarColunas(c: Colunas, alcance: AlcanceColunas): Command {
         // Depois da seleção, as colunas de antes voltam (no primeiro parágrafo ou título, se a seção já não muda ali).
         for (let k = j + 1; k < topo.length; k++) {
           const { no } = topo[k]
-          if (marcavel(no) && lerColunas(no.attrs.secao)) break
+          if (marcavel(no) && lerSecao(no.attrs.secao)?.colunas) break
           if (!marcavel(no)) continue
           if (!mesmasColunas(depois, colunas)) marcar(k, depois)
           break
@@ -117,6 +130,96 @@ export function aplicarColunas(c: Colunas, alcance: AlcanceColunas): Command {
     }
     if (!tr.docChanged) return true
     dispatch?.(tr.scrollIntoView())
+    return true
+  }
+}
+
+/** Quebra de seção: a seção seguinte começa numa página nova ou na próxima página ímpar (da direita). */
+export type QuebraSecao = "pagina" | "direita"
+export type EstadoSecao = {
+  /** A quebra de seção no bloco do cursor (`null`: nenhuma). */
+  comeca: QuebraSecao | null
+  /** A página que vale onde está o cursor: a da seção, se ela tiver uma, ou a do documento. */
+  pagina: PaginaTema | undefined
+  /** O cursor está numa seção que começa numa página nova (a página pode ser só dela). */
+  emSecao: boolean
+  /** A seção do cursor tem página própria. */
+  propria: boolean
+  /** Cabe uma quebra de seção aqui: num parágrafo ou título do topo, depois do primeiro bloco ou no meio dele. */
+  podeQuebrar: boolean
+}
+
+/** A seção de página do bloco `i`: o último bloco até ele com quebra de seção (`-1`: a do começo do capítulo). */
+function secaoDePagina(topo: Topo[], i: number): { marca: number; m?: MarcaSecao } {
+  for (let k = Math.min(i, topo.length - 1); k > 0; k--) {
+    const m = marcavel(topo[k].no) ? lerSecao(topo[k].no.attrs.secao) : undefined
+    if (m?.comeca) return { marca: k, m }
+  }
+  return { marca: -1 }
+}
+
+export function estadoSecao(estado: EditorState): EstadoSecao {
+  const topo = blocosDoTopo(estado.doc), documento = paginaDoTema(estado.doc.attrs.tomeEstilos)
+  if (!topo.length) return { comeca: null, pagina: documento, emSecao: false, propria: false, podeQuebrar: false }
+  const [i] = blocosDaSelecao(estado, topo)
+  const { marca, m } = secaoDePagina(topo, i)
+  const { $from } = estado.selection
+  return {
+    comeca: marca === i ? m!.comeca! : null, pagina: m?.pagina ?? documento, emSecao: marca >= 0, propria: !!m?.pagina,
+    podeQuebrar: marcavel(topo[i].no) && (i > 0 || $from.parentOffset > 0 && $from.parent === topo[i].no),
+  }
+}
+
+export const mesmaSecao = (a: EstadoSecao, b: EstadoSecao) => a.comeca === b.comeca && a.pagina === b.pagina &&
+  a.emSecao === b.emSecao && a.propria === b.propria && a.podeQuebrar === b.podeQuebrar
+
+/**
+ * Quebra de seção, como no Word: no meio do parágrafo, divide ali e a parte de baixo abre a seção nova; no começo, a
+ * seção começa no próprio parágrafo. `null` tira a quebra de seção do bloco do cursor (as colunas dele ficam).
+ */
+export function quebraDeSecao(tipo: QuebraSecao | null): Command {
+  return (estado, dispatch) => {
+    let tr = estado.tr
+    if (tipo !== null && !estado.selection.empty) tr = tr.deleteSelection()
+    const $c = tr.selection.$from
+    let topo = blocosDoTopo(tr.doc)
+    let i = indiceEm(topo, $c.pos)
+    if (!topo[i] || !marcavel(topo[i].no) || $c.parent !== topo[i].no) return false
+    if (tipo === null) {
+      const m = lerSecao(topo[i].no.attrs.secao)
+      if (!m?.comeca) return false
+      if (dispatch) dispatch(tr.setNodeAttribute(topo[i].pos, "secao", escreverSecao({ colunas: m.colunas })))
+      return true
+    }
+    if ($c.parentOffset > 0) {
+      if (!dispatch) return true
+      const attrs: Record<string, unknown> = { ...$c.parent.attrs, id: null, ancora: null, secao: null, quebraAntes: null }
+      if (Object.hasOwn(attrs, "capitular")) attrs.capitular = false
+      tr.split($c.pos, 1, [{ type: $c.parent.type, attrs }])
+      tr.setSelection(TextSelection.create(tr.doc, $c.pos + 2))
+      topo = blocosDoTopo(tr.doc)
+      i = indiceEm(topo, tr.selection.from)
+    } else if (i === 0) return false
+    if (!dispatch) return true
+    const m = lerSecao(topo[i].no.attrs.secao)
+    // A quebra de página do parágrafo sobraria: a seção já começa numa página nova.
+    tr.setNodeAttribute(topo[i].pos, "secao", escreverSecao({ ...m, comeca: tipo })).setNodeAttribute(topo[i].pos, "quebraAntes", null)
+    dispatch(tr.scrollIntoView())
+    return true
+  }
+}
+
+/**
+ * Configurar página na seção do cursor: grava a página na quebra de seção de onde ela começa (`undefined` volta à
+ * página do documento). Fora de uma seção de página nova, vale para o documento inteiro.
+ */
+export function definirPaginaDaSecao(pagina: PaginaTema | undefined): Command {
+  return (estado, dispatch) => {
+    const topo = blocosDoTopo(estado.doc)
+    const [i] = blocosDaSelecao(estado, topo)
+    const { marca, m } = secaoDePagina(topo, i)
+    if (marca < 0) return definirPagina(pagina)(estado, dispatch)
+    dispatch?.(closeHistory(estado.tr).setNodeAttribute(topo[marca].pos, "secao", escreverSecao({ ...m, pagina })))
     return true
   }
 }

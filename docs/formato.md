@@ -42,6 +42,27 @@ abre ali uma seção contínua com essas colunas, que vai até o próximo bloco 
 contínua do Word. Assim uma página pode ter partes com colunas diferentes. O atributo `quebraAntes` (`pagina`,
 `coluna` ou `direita`) põe a quebra antes do parágrafo. Os dois ficam só no auxiliar: o `.md` não muda.
 
+Desde a 0.11, o objeto de `secao` também pode ter `comeca` (`pagina` ou `direita`): a seção começa numa página nova
+(ou na próxima página ímpar), como a quebra de seção "próxima página" do Word. Uma seção assim pode ter a própria
+página em `pagina` (o mesmo objeto de `tema.pagina`, abaixo), que vale até a próxima seção de página nova. Sem `n`,
+as colunas continuam as da seção de antes; sem `comeca`, `pagina` é ignorada. Arquivos de antes da 0.11, só com
+`{ n, vao, fio }`, continuam abrindo como seções contínuas. Na página de uma seção, `inicio` recomeça a numeração
+nesse número (também em 1); sem ele, a numeração continua a de antes, e `primeiraSemCabecalho` não vale.
+
+### Página do documento
+
+`tomeEstilos.tema.pagina` guarda a página do documento; sem ela, a página é a A4 de antes. Todas as chaves são
+opcionais:
+
+- `tamanho`: `A4`, `A5`, `Carta`, `6x9` ou `personalizado` (aí com `largura` e `altura` em mm, de 50 a 600);
+- `paisagem`: `true` deita a folha;
+- `margens`: `{ cima, baixo, esquerda, direita }` em mm, as quatro juntas; com `espelhada`, `esquerda` é a margem
+  interna e `direita` a externa, e as páginas pares trocam os lados (e as faixas) como num livro impresso;
+- `cabecalho` e `rodape`: `{ esquerda, centro, direita }`, textos de até 120 caracteres com os campos `{pagina}`,
+  `{paginas}`, `{capitulo}` e `{livro}`;
+- `numeracao`: `arabico`, `romano` ou `romano-maiusculo`; `inicio`: o número da primeira página;
+- `primeiraSemCabecalho`: `false` põe o cabeçalho e o rodapé também na primeira página do capítulo.
+
 ### Tabelas e células mescladas
 
 A tabela do `.md` é a do Markdown, com a primeira linha como cabeçalho e o alinhamento de cada coluna na linha

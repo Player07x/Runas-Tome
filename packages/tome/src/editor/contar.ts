@@ -4,6 +4,7 @@ import { medidorCanvas, type Medidor } from "../paginas/medir"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { DocumentoDaVista } from "./documento"
 import { modeloEditavel } from "./vista"
+import { paginaDoTema } from "./pagina"
 
 let medidor: Medidor | null = null
 
@@ -23,7 +24,8 @@ export function comporCapitulo(md: string, aux?: string | null, dimensoesImagem?
   const doc = documento.abrir(abrirPar(md, aux).doc)
   const indice = documento.projetar(doc)
   const conversor = new ConversorDocumento(medidor, { dimensoesImagem })
-  const secoes = conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(espaco) }, doc.attrs.tomeEstilos)
+  const secoes = conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(espaco, paginaDoTema(doc.attrs.tomeEstilos)) }, doc.attrs.tomeEstilos,
+    false, p => modeloEditavel(espaco, p))
   return new Paginador(medidor).compor({ secoes })
 }
 

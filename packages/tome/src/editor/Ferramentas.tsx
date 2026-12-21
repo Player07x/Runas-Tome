@@ -7,7 +7,7 @@ import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { FerramentasObjeto, InserirObjetos, nomeDaGuia, SecaoObjeto, type AcoesDeObjeto } from "./FerramentasObjeto"
 import { FerramentasReferencias } from "./FerramentasReferencias"
 import { InserirFicha, SecaoFicha } from "./FerramentasFicha"
-import { MenuColunas, MenuQuebras } from "./FerramentasPagina"
+import { MenuColunas, MenuPagina, MenuQuebras } from "./FerramentasPagina"
 import { Icone, type NomeIcone } from "./icones"
 import { BotaoGrande, Suspenso } from "./Menus"
 import { inserirQuebraDe } from "./quebras"
@@ -103,6 +103,8 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
       <MenuQuebras formato={formato} executar={executar} inserirQuebraLinha={inserirQuebra} />
     </div>,
     <div key="layout" className="tome-linha-faixa">
+      <MenuPagina formato={formato} executar={executar} />
+      <span className="tome-separador" aria-hidden="true" />
       <MenuColunas formato={formato} executar={executar} />
       <MenuQuebras formato={formato} executar={executar} inserirQuebraLinha={inserirQuebra} />
       <span className="tome-separador" aria-hidden="true" />
