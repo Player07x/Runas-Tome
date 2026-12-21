@@ -923,7 +923,7 @@ export class EditorPaginado {
     const folha = l.geometria.folhas[Math.max(0, Math.min(l.geometria.folhas.length - 1, n - 1))]
     if (!folha) return false
     const r = this.view.dom.getBoundingClientRect()
-    const ponto = this.pontoNoDocumento(this.view, r.left + 1, r.top + (folha.topo + folha.pagina.modelo.margens.cima + 2) * this.escala, true)
+    const ponto = this.pontoNoDocumento(this.view, r.left + (folha.x + 1) * this.escala, r.top + (folha.topo + folha.pagina.modelo.margens.cima + 2) * this.escala, true)
     if (ponto?.texto) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, ponto.pos)))
     this.view.focus()
     const rolavel = rolagemDe(this.view.dom)
@@ -945,7 +945,7 @@ export class EditorPaginado {
       const folha = l.geometria.folhas[n - 1]
       if (!folha) return false
       const r = this.view.dom.getBoundingClientRect()
-      const ponto = this.pontoNoDocumento(this.view, r.left + x * this.escala, r.top + (folha.topo + y) * this.escala, true)
+      const ponto = this.pontoNoDocumento(this.view, r.left + (folha.x + x) * this.escala, r.top + (folha.topo + y) * this.escala, true)
       if (!ponto) return this.irParaPagina(n)
       const doc = this.view.state.doc
       this.view.dispatch(this.view.state.tr.setSelection(ponto.texto ? TextSelection.create(doc, ponto.pos) : this.selecaoAte(this.view, ponto.pos, ponto)))
@@ -976,7 +976,8 @@ export class EditorPaginado {
       y = Math.max(folha.topo, Math.min(folha.topo + folha.pagina.modelo.altura, y))
     }
     if (!folha) return null
-    const x = (clienteX - r.left) / this.escala, naFolha = y - folha.topo
+    // O x na folha: cada folha fica no meio do palco (`folha.x`).
+    const x = (clienteX - r.left) / this.escala - folha.x, naFolha = y - folha.topo
     for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
       if (!t.bloco.semBordas || x < t.x || x > t.x + t.largura || naFolha < t.y || naFolha > t.y + t.altura) continue
       const s = l.indice.localizar(t.bloco.chave as Node)
@@ -1102,9 +1103,10 @@ export class EditorPaginado {
     const l = chave.getState(view.state)
     if (!l) return null
     const r = view.dom.getBoundingClientRect()
-    const y = (clienteY - r.top) / this.escala, x = (clienteX - r.left) / this.escala, folga = 4 / this.escala
+    const y = (clienteY - r.top) / this.escala, folga = 4 / this.escala
     const folha = l.geometria.folhas.find(f => y >= f.topo && y <= f.topo + f.pagina.modelo.altura)
     if (!folha) return null
+    const x = (clienteX - r.left) / this.escala - folha.x
     const naFolha = y - folha.topo
     for (const coluna of this.colunasDaPagina(folha.pagina)) for (const t of coluna.tabela) {
       if (t.bloco.semBordas || naFolha < t.y || naFolha > t.y + t.altura) continue
@@ -1158,8 +1160,8 @@ export class EditorPaginado {
       if (!(e.buttons & 1)) { soltar(); return }
       e.preventDefault()
       const r = view.dom.getBoundingClientRect()
-      novo = Math.min(xs[k + 1] - minimo, Math.max(xs[k - 1] + minimo, (e.clientX - r.left) / this.escala))
-      guia.style.left = r.left + novo * this.escala + "px"
+      novo = Math.min(xs[k + 1] - minimo, Math.max(xs[k - 1] + minimo, (e.clientX - r.left) / this.escala - folha.x))
+      guia.style.left = r.left + (folha.x + novo) * this.escala + "px"
     }
     const soltar = () => {
       documento.removeEventListener("mousemove", mover, true)
