@@ -196,7 +196,9 @@ export const roteiro = (escrever: boolean) => `(async () => {
     tb.celulas = (await esperar(() => document.querySelectorAll(".tome-celula").length >= 4 && document.querySelectorAll(".tome-celula").length)) ?? 0
     aba("Tabela")?.click()
     await new Promise(r => setTimeout(r, 200))
-    naFaixa("Estilo")?.click()
+    // Numa janela menor, o grupo Aparência vai inteiro para o menu Mais: o Estilo é procurado lá dentro também.
+    if (!naFaixa("Estilo")) naFaixa("Mais")?.click()
+    ;(await esperar(() => naFaixa("Estilo"), 3000))?.click()
     const item = await esperar(() => [...document.querySelectorAll("[role=menu] [role^=menuitem]")].find(b => b.textContent.trim().startsWith("Cabeçalho em destaque")))
     item?.click()
     const fundo = () => { const c = document.querySelector(".tome-celula"); const cor = c && getComputedStyle(c).backgroundColor; return cor && cor !== "rgba(0, 0, 0, 0)" && cor !== "transparent" ? cor : null }
