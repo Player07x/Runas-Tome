@@ -899,6 +899,25 @@ export class EditorPaginado {
     return { recuo: mm(e.recuo), entrelinha: Math.round(e.entrelinha / corpo * 100) / 100, espacoAntes: pt(e.antes), espacoDepois: pt(e.depois) }
   }
 
+  /**
+   * Onde o cursor está no leiaute, para o leitor de tela: a página (contada de 1) e a coluna dela; `colunas` é o total
+   * de colunas da faixa onde o parágrafo caiu.
+   */
+  lugarDoCursor(): { pagina: number; coluna: number; colunas: number } | null {
+    this.sincronizarLeiaute()
+    const l = chave.getState(this.view.state)!
+    const original = this.documento.origem(this.view.state.selection.$from.parent)
+    const parte = original ? l.geometria.caixas.get(original)?.partes[0] : undefined
+    const bloco = parte?.linhas[0]?.bloco
+    if (!parte) return null
+    const pagina = l.geometria.folhas.indexOf(parte.folha) + 1
+    for (const banda of parte.folha.pagina.bandas) {
+      const i = banda.colunas.findIndex(c => c.linhas.some(x => x.bloco === bloco))
+      if (i >= 0) return { pagina, coluna: i + 1, colunas: banda.colunas.length }
+    }
+    return { pagina, coluna: 1, colunas: 1 }
+  }
+
   /** Desfaz ou refaz, como Ctrl+Z e Ctrl+Y, e devolve o foco ao texto. */
   historico(direcao: "desfazer" | "refazer"): boolean {
     const feito = (direcao === "desfazer" ? undo : redo)(this.view.state, this.view.dispatch)

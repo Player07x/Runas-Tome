@@ -1,6 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react"
 import { TextSelection, type Command, type EditorState } from "prosemirror-state"
-import { lerEstilos } from "../nucleo/estilos"
+import { catalogoEstilos, lerEstilos } from "../nucleo/estilos"
 import { gravarCapitulo } from "../nucleo/cofre"
 import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar, type Par } from "../nucleo/par"
@@ -172,6 +172,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [herdado, setHerdado] = useState<MedidasHerdadas | null>(null)
   const [procurando, setProcurando] = useState(false)
   const [pedirPagina, setPedirPagina] = useState(0)
+  const [anuncio, setAnuncio] = useState("")
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
   const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
@@ -238,6 +239,48 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     })
   }
   useEffect(() => () => cancelAnimationFrame(quadroHerdado.current), [])
+
+  /** O leitor de tela lê o texto da região viva; limpar antes faz o mesmo texto ser lido de novo. */
+  function anunciar(texto: string) {
+    setAnuncio("")
+    requestAnimationFrame(() => setAnuncio(texto))
+  }
+  // Com o cursor andando pelo texto, o leitor de tela ouve só o que mudou: a página, a coluna e o estilo do parágrafo.
+  const lugarAnunciado = useRef<{ pagina: number; coluna: number; colunas: number; estilo: string } | null>(null)
+  const tempoAnuncio = useRef<ReturnType<typeof setTimeout>>(undefined)
+  function agendarAnuncio() {
+    clearTimeout(tempoAnuncio.current)
+    tempoAnuncio.current = setTimeout(() => {
+      const vista = editor.current
+      const lugar = vista?.lugarDoCursor()
+      if (!vista || !lugar) return
+      const estilo = formatoAtual.current?.estiloParagrafo ?? ""
+      const antes = lugarAnunciado.current
+      lugarAnunciado.current = { ...lugar, estilo }
+      if (!antes || !area.current?.contains(document.activeElement)) return
+      const partes: string[] = []
+      if (lugar.pagina !== antes.pagina) partes.push("Página " + lugar.pagina)
+      if (lugar.colunas > 1 && (lugar.coluna !== antes.coluna || lugar.pagina !== antes.pagina)) partes.push("coluna " + lugar.coluna + " de " + lugar.colunas)
+      if (estilo && estilo !== antes.estilo) {
+        const nome = catalogoEstilos(lerEstilos(origemEstilos.current), "paragrafo").find(e => e.id === estilo)?.nome
+        if (nome) partes.push(nome)
+      }
+      if (partes.length) anunciar(partes.join(", "))
+    }, 700)
+  }
+  useEffect(() => () => clearTimeout(tempoAnuncio.current), [])
+
+  /** F6 e Shift+F6: a barra do livro, as ferramentas, os capítulos, o documento, o inspetor e a barra de status. */
+  function pularRegiao(passo: 1 | -1) {
+    const regioes = [...raiz.current?.querySelectorAll<HTMLElement>(
+      ":scope > .tome-barra-livro, :scope > .tome-faixa, .tome-corpo > :is(.tome-painel, .tome-trilho), .tome-viewport, :scope > .tome-status") ?? []]
+    if (!regioes.length) return
+    const atual = regioes.findIndex(r => r.contains(document.activeElement))
+    const alvo = regioes[atual < 0 ? (passo > 0 ? 0 : regioes.length - 1) : (atual + passo + regioes.length) % regioes.length]
+    if (alvo.classList.contains("tome-viewport")) { editor.current?.view.focus(); return }
+    const focavel = alvo.querySelector<HTMLElement>("[role=tab][aria-selected=true], button:not(:disabled):not([tabindex='-1']), input:not(:disabled), select, summary, a[href], [tabindex='0']:not(.tome-divisa)")
+    focavel?.focus()
+  }
   const contagem = useRef<ReturnType<typeof setTimeout>>(undefined)
   function contarAgora() {
     const view = editor.current?.view
@@ -265,6 +308,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       setFormato(novo)
     }
     agendarHerdado()
+    agendarAnuncio()
   }
 
   useEffect(() => {
@@ -535,6 +579,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     <section ref={raiz} className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === "Escape" && painelBusca) { e.preventDefault(); fecharBusca(); return }
+      if (e.key === "F6" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault()
+        pularRegiao(e.shiftKey ? -1 : 1)
+        return
+      }
       if ((e.key === "F10" && e.shiftKey || e.key === "ContextMenu") && area.current?.contains(document.activeElement)) {
         e.preventDefault()
         abrirMenuNoCursor()
@@ -673,6 +722,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           </aside>
           : <Trilho rotulo="Inspetor" icone="inspetor" controla={inspetorId} abrir={() => setInspetor(true)} />}
       </div>
+      <div className="tome-anuncio" role="status" aria-live="polite" aria-atomic="true">{anuncio}</div>
       <footer className="tome-status" aria-label="Barra de status">
         <IrParaPagina pedido={pedirPagina} atual={(paginas?.antes ?? 0) + pagina.atual} total={totalPaginas}
           ir={n => { const local = n - (paginas?.antes ?? 0); return local >= 1 && local <= pagina.total && !!editor.current?.irParaPagina(local) }} />

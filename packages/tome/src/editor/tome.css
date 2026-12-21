@@ -795,3 +795,6 @@
 .runas-tome .tome-menu-contexto kbd { font: 500 12px/1 var(--tome-fonte); color: var(--tome-suave); }
 .runas-tome .tome-menu-contexto .tome-item-seta { color: var(--tome-suave); font-size: 14px; }
 .runas-tome .tome-menu-contexto .tome-item-marca { color: var(--tome-foco); }
+
+/* Só para o leitor de tela. */
+.runas-tome .tome-anuncio { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
