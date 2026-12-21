@@ -70,6 +70,45 @@ O formato do capítulo (`.md` + auxiliar), do `.tom` e da fusão está em [`docs
 9. **O texto dos livros do dono é privado.** Os livros do cofre só entram em `provas/dados/` (no `.gitignore`) e
    nunca em commit, issue, PR ou nota de versão. Testes versionados usam texto escrito para o teste.
 
+## Regras de design (obrigatórias)
+
+Vêm da maquete do novo visual, aprovada pelo dono em 21/12/2026. **Toda mudança visual tem de cumpri-las**; um PR
+que quebre uma delas não se mescla, mesmo com o CI verde. Se uma regra atrapalhar de verdade, explique no PR e
+pergunte ao dono antes de mudar a regra aqui. As medidas são em px CSS, com a interface a 100%.
+
+1. **Só tokens.** Cores, raios, espaços e sombras vêm das variáveis do Órbita (as do Codex, em
+   `app/src/styles/tokens.css` de lá), sempre com um valor padrão para o app sozinho. A folha usa `--tome-folha` e
+   `--tome-tinta`. Nenhuma cor escrita direto no CSS da interface.
+2. **Grade de 4 px.** Toda altura, margem, espaço e posição de painel é múltiplo de 4.
+3. **Alturas fixas.** Barra do livro **48**, abas **36**, linha de ferramentas **44**, controle **32** (no toque,
+   **44**), cabeçalho de painel **40**, barra de status **28**.
+4. **Botão.** Ícone de **16 px** com traço de **1,5**, texto Geist **13 px** peso **500**, espaço de **6 px** entre
+   ícone e texto, centro vertical comum e `line-height: 1`. Rótulo e ícone nunca quebram linha.
+5. **A linha de ferramentas não quebra.** Cada grupo tem uma prioridade. Quando falta espaço, os grupos de prioridade
+   menor vão **inteiros** para o menu "Mais", nunca pela metade.
+6. **Abas.** Abas são texto com sublinhado de **2 px** na aba ativa, nunca botões com borda, e alinham à esquerda com
+   a primeira ferramenta.
+7. **Rótulo e campo.** No inspetor, uma grade de **112 px** para o rótulo e o resto para o campo. A unidade fica
+   dentro do campo. O valor herdado aparece esmaecido, com o botão de voltar ao padrão, e nunca como a palavra
+   "Padrão".
+8. **Painéis.** O de capítulos tem **248 px** e o inspetor **300 px**; os dois podem ir de **200 a 420 px**. Cada
+   painel rola sozinho, ocupa a altura toda e recolhe para um trilho de **44 px**.
+9. **Folhas centralizadas.** Cada folha fica centralizada na área livre, inclusive quando as larguras são
+   diferentes, com pelo menos **24 px** de cada lado. Nada da interface cobre a folha, só os menus.
+10. **Estados de todo controle.** Padrão, passar o mouse, foco (anel de **2 px** `--cyan`, afastado **2 px**), ativo
+    (fundo `--cyan` a **18%**), desabilitado e carregando, todos num componente comum.
+11. **Ícones.** Um conjunto só, em grade de 16 px. Ícone sem texto tem `aria-label` e dica com o atalho.
+12. **Contraste.** Texto a **4,5:1** e bordas de controle a **3:1**, nos dois temas, nas três paletas e no contraste
+    alto, conferidos em teste.
+13. **Alinhamento testado.** Um teste percorre a faixa, o inspetor e a barra de status em **1024×768**, **1366×768** e
+    **1920×1080**. Ele falha se um controle tiver mais de uma linha, se os itens de uma mesma linha não dividirem o
+    centro vertical (**±1 px**) ou se algo passar da janela.
+14. **Capturas no CI.** Cada tela é capturada em **1366×768**, **390×844** e **320 px** de largura, nos temas claro e
+    escuro, e comparada com a referência aprovada. Uma diferença exige uma captura nova, aprovada no PR.
+
+As regras 12 a 14 são testes do CI (entram com o visual novo, na 0.12.0). Enquanto um teste não existir, confira a
+regra à mão e diga no PR como conferiu.
+
 ## Fluxo de trabalho
 
 - **Trabalhe numa cópia própria** (`git worktree add` ou outro clone), nunca na pasta principal do dono.
