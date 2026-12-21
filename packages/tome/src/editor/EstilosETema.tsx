@@ -4,6 +4,7 @@ import { catalogoEstilos, fonteDoTema, type EstiloNomeado, type EstilosDocumento
 import { EscolherFonte } from "./EscolherFonte"
 import { aplicarEstiloCaractere, aplicarEstiloParagrafo, salvarEstilo, trocarTema } from "./estilos"
 import type { EstadoFormatacao } from "./formatacao"
+import { SeparadorMenu, Suspenso, segurar } from "./Menus"
 
 type Edicao = { config: EstilosDocumento; executar: (comando: Command, focar?: boolean) => void }
 
@@ -29,6 +30,37 @@ export function AplicarEstilos({ config, formato, executar, compacto }: Edicao &
       </select>
     </label>
   </fieldset>
+}
+
+/**
+ * A galeria de estilos da faixa: um botão com o estilo do parágrafo ("¶ Corpo") que abre os estilos de parágrafo e, abaixo,
+ * os de trecho, cada um com a prévia. Junta o que antes eram duas listas soltas, sem dizer qual era qual.
+ */
+export function GaleriaEstilos({ config, formato, executar, gerenciar }: Edicao & { formato: EstadoFormatacao | null; gerenciar(): void }) {
+  const paragrafos = catalogoEstilos(config, "paragrafo"), caracteres = catalogoEstilos(config, "caractere")
+  const p = paragrafos.find(e => e.id === formato?.estiloParagrafo) ?? paragrafos.find(e => e.id === "normal")
+  const c = formato?.estiloCaractere
+  const semParagrafo = !formato || formato.paragrafo.alinhamento === undefined
+  const item = (e: EstiloNomeado | null, marcado: boolean, desativado: boolean, fazer: () => void) =>
+    <button key={e?.id ?? ""} type="button" role="menuitemradio" aria-checked={marcado} disabled={desativado}
+      style={e ? previa(e, config.tema) : undefined} onMouseDown={segurar} onClick={fazer}>
+      <span className="tome-item-texto">{e?.nome ?? "Sem estilo"}</span>{marcado && <span className="tome-item-marca" aria-hidden="true">✓</span>}
+    </button>
+  return <Suspenso rotulo={formato?.estiloParagrafo === "" ? "Vários" : p?.nome ?? "Normal"} nome={"Estilo do parágrafo: " + (p?.nome ?? "Normal")}
+    forma="pequeno" classe="tome-galeria" antes={<span className="tome-pilcrow" aria-hidden="true">¶</span>}
+    dica="Estilos do parágrafo e do trecho" desativado={!formato}>
+    {fechar => <div className="tome-galeria-lista">
+      <div className="tome-menu-titulo" aria-hidden="true">Estilo do parágrafo</div>
+      {paragrafos.map(e => item(e, formato?.estiloParagrafo === e.id, semParagrafo, () => { executar(aplicarEstiloParagrafo(e.id), true); fechar() }))}
+      <SeparadorMenu />
+      <div className="tome-menu-titulo" aria-hidden="true">Estilo do trecho</div>
+      {item(null, !c, !formato?.permiteMarcas, () => { executar(aplicarEstiloCaractere(null), true); fechar() })}
+      {caracteres.map(e => item(e, c === e.id, !formato?.permiteMarcas, () => { executar(aplicarEstiloCaractere(e.id), true); fechar() }))}
+      <SeparadorMenu />
+      <button type="button" role="menuitem" onMouseDown={segurar} onClick={() => { fechar(); gerenciar() }}>
+        <span className="tome-item-texto">Gerenciar estilos…</span></button>
+    </div>}
+  </Suspenso>
 }
 
 /** Como o estilo aparece na lista: o nome escrito com a fonte, o peso, a inclinação e a cor dele. */

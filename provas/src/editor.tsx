@@ -180,7 +180,18 @@ function Anfitriao() {
     md: busca.get("amostra") === "referencias" ? amostraReferencias : busca.get("amostra") === "imagens" ? amostraImagens : amostra,
   })
   const [imagens] = useState(() => new Map<string, { url: string }>())
-  return <TomeApp anfitriao={busca.has("codex") ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
+  const codex = busca.has("codex")
+  // O painel de capítulos de mentira, como o app sozinho e o Codex põem (texto escrito para a prova).
+  const capitulos = <>
+    <div className="tome-painel-cabecalho"><h2>Capítulos</h2></div>
+    <ol className="prova-capitulos">{["Créditos e sumário", "Prova de edição paginada", "Segundo capítulo"].map((nome, i) =>
+      <li key={nome}><button type="button" aria-current={i === 1}><span>{i + 1}</span>{nome}</button></li>)}</ol>
+  </>
+  return <TomeApp anfitriao={codex ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
+    capitulos={busca.has("sem-capitulos") ? undefined : capitulos} capitulo={{ atual: 2, total: 3 }}
+    barraDoLivro={codex ? undefined : { titulo: <><b>Livro de prova</b><span aria-hidden="true">›</span><span>Prova de edição paginada</span></> }}
+    acoes={<button type="button" className="tome-pequeno">Exportar</button>}
+    paineis={codex ? [{ id: "wiki", nome: "Wiki", conteudo: <p style={{ padding: 16 }}>Painel do anfitrião.</p> }] : undefined}
     resolverImagem={src => imagens.get(src)}
     guardarImagem={async ({ nome, tipo, bytes }) => {
       imagens.set(nome, { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: tipo })) })

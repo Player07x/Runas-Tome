@@ -108,13 +108,13 @@ function Camadas({ executar }: { executar: Executar }) {
   </div>
 }
 
-function FerramentasImagem({ s, executar, acoes }: { s: ImagemSelecionada; executar: Executar; acoes: AcoesDeObjeto }) {
+export function FerramentasImagem({ s, executar, acoes }: { s: ImagemSelecionada; executar: Executar; acoes: AcoesDeObjeto }) {
   const v = s.visual
   const fixar = () => {
     const m = acoes.medidas()
     if (m) executar(definirLivre({ x: m.x, y: m.y }), true)
   }
-  return <div className="tome-linha-faixa">
+  return <>
     <Volta atual={s.volta} executar={executar} sozinha={s.sozinha} />
     <Suspenso rotulo="Posição" icone="posicao" forma="pequeno" desativado={!s.sozinha} dica="O lado na coluna ou um lugar fixo na página">
       {fechar => <>
@@ -168,7 +168,7 @@ function FerramentasImagem({ s, executar, acoes }: { s: ImagemSelecionada; execu
     <Suspenso rotulo="Texto alternativo" icone="textoAlt" forma="pequeno" papel="dialog" dica="O que o leitor de tela diz da imagem">
       {fechar => <TextoAlternativo atual={s.alt} aoSalvar={t => { executar(definirAlt(t), true); fechar() }} />}
     </Suspenso>
-  </div>
+  </>
 }
 
 function FerramentasForma({ s, executar }: { s: ImagemSelecionada; executar: Executar }) {
@@ -192,7 +192,7 @@ function FerramentasForma({ s, executar }: { s: ImagemSelecionada; executar: Exe
   </>
 }
 
-function FerramentasQuadro({ s, executar, acoes }: { s: QuadroSelecionado; executar: Executar; acoes: AcoesDeObjeto }) {
+export function FerramentasQuadro({ s, executar, acoes }: { s: QuadroSelecionado; executar: Executar; acoes: AcoesDeObjeto }) {
   const q = s.quadro
   const balao = q.forma === "balao" || q.forma === "pensamento"
   const volta: Volta = q.volta ?? (q.livre ? "frente" : "quadrado")
@@ -200,7 +200,7 @@ function FerramentasQuadro({ s, executar, acoes }: { s: QuadroSelecionado; execu
     const m = acoes.medidas()
     if (m) executar(mudarQuadro({ livre: { x: m.x, y: m.y }, volta: q.volta ?? "quadrado" }), true)
   }
-  return <div className="tome-linha-faixa">
+  return <>
     <Suspenso rotulo="Forma" icone={balao ? "balao" : "caixaTexto"} forma="pequeno" dica="O desenho da caixa">
       {fechar => FORMAS_QUADRO.map(f => <ItemMenu key={f.valor} rotulo={f.nome} marcado={q.forma === f.valor}
         onClick={() => { executar(mudarQuadro({ forma: f.valor }), true); fechar() }} />)}
@@ -235,7 +235,7 @@ function FerramentasQuadro({ s, executar, acoes }: { s: QuadroSelecionado; execu
     </Suspenso>
     <Camadas executar={executar} />
     {s.dentro && <BotaoPequeno rotulo="Selecionar caixa" icone="caixaTexto" dica="A caixa inteira, para mover, copiar ou apagar" onClick={() => executar(selecionarQuadro, true)} />}
-  </div>
+  </>
 }
 
 function Espessura({ atual, desativado, aoEscolher }: { atual: number | null; desativado?: boolean; aoEscolher: (pt: number) => void }) {

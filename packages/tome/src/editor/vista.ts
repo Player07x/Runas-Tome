@@ -8,7 +8,7 @@ import { ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
 import { ConversorDocumento, modeloDaPagina } from "../paginas/documento"
-import { medidorCanvas, type Medidor } from "../paginas/medir"
+import { medidorCanvas, tamanhoDaFonte, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import type { PaginaTema } from "../nucleo/estilos"
 import { paginaDoTema } from "./pagina"
@@ -882,6 +882,29 @@ export class EditorPaginado {
    */
   /** O lugar do objeto selecionado na folha (mm) e o tamanho do quadro dele (px), pelo leiaute. */
   medidasDoObjeto() { return this.alcas?.medidas() ?? null }
+
+  /**
+   * As medidas que valem no parágrafo do cursor, como o motor compôs: recuo (mm), entrelinhas (× o corpo) e espaços
+   * (pt). O inspetor mostra estas, esmaecidas, quando o parágrafo não tem valor próprio.
+   */
+  medidasDoParagrafo(): { recuo: number; entrelinha: number; espacoAntes: number; espacoDepois: number } | null {
+    this.sincronizarLeiaute()
+    const l = chave.getState(this.view.state)!
+    const original = this.documento.origem(this.view.state.selection.$from.parent)
+    const bloco = original ? l.geometria.caixas.get(original)?.partes[0]?.linhas[0]?.bloco : undefined
+    if (!bloco?.trechos.length) return null
+    const corpo = Math.max(...bloco.trechos.map(t => tamanhoDaFonte(t.fonte)))
+    const mm = (px: number) => Math.round(px / (96 / 25.4) * 10) / 10, pt = (px: number) => Math.round(px * 0.75 * 10) / 10
+    const e = bloco.estilo
+    return { recuo: mm(e.recuo), entrelinha: Math.round(e.entrelinha / corpo * 100) / 100, espacoAntes: pt(e.antes), espacoDepois: pt(e.depois) }
+  }
+
+  /** Desfaz ou refaz, como Ctrl+Z e Ctrl+Y, e devolve o foco ao texto. */
+  historico(direcao: "desfazer" | "refazer"): boolean {
+    const feito = (direcao === "desfazer" ? undo : redo)(this.view.state, this.view.dispatch)
+    this.view.focus()
+    return feito
+  }
 
   /** Liga ou desliga o recorte pelas alças da imagem selecionada. Diz se ficou ligado. */
   alternarRecorte(ligar?: boolean): boolean {

@@ -5,7 +5,9 @@ import { gravarCapitulo } from "../nucleo/cofre"
 import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar, type Par } from "../nucleo/par"
 import { VERSAO } from "../versao"
-import { Faixa, Inspetor, type SecaoInspetor } from "./Ferramentas"
+import { Faixa, Inspetor, type MedidasHerdadas, type SecaoInspetor } from "./Ferramentas"
+import { Divisa, Trilho, useLarguras } from "./Paineis"
+import { segurar } from "./Menus"
 import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinkApontado, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
@@ -78,6 +80,20 @@ export type TomeAppProps = {
    * app sozinho, os outros capítulos pintados (B5).
    */
   contexto?: { antes?: ReactNode; depois?: ReactNode }
+  /**
+   * A barra do livro (48 px), no app sozinho: `titulo` (o livro › o capítulo), o estado de salvo, desfazer e refazer e,
+   * à direita, as `acoes` do anfitrião (Exportar, Configurações). Sem ela (no Codex), a barra é a do anfitrião, e
+   * desfazer, refazer e as `acoes` vão para a ponta direita da linha das abas.
+   */
+  barraDoLivro?: { titulo: ReactNode }
+  /** Botões do anfitrião (Exportar, Configurações), na barra do livro ou na linha das abas. */
+  acoes?: ReactNode
+  /** O painel de capítulos (248 px, à esquerda): o anfitrião dá o conteúdo; o Tome dá o painel, o trilho e a largura. */
+  capitulos?: ReactNode
+  /** Outras abas no painel da direita, ao lado do Inspetor (no Codex, a Wiki). */
+  paineis?: readonly { id: string; nome: string; conteudo: ReactNode }[]
+  /** A barra de status mostra o capítulo ("Capítulo 2 de 6") quando o anfitrião sabe. */
+  capitulo?: { atual: number; total: number }
 }
 
 /** Uma imagem que o editor pede para o anfitrião guardar: o nome do arquivo, o tipo MIME e os bytes. */
@@ -125,7 +141,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -148,6 +164,10 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [substituidas, setSubstituidas] = useState<number | null>(null)
   // O inspetor começa aberto onde cabe ao lado das páginas, como na maquete do PC.
   const [inspetor, setInspetor] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1180)
+  const [painelCapitulos, setPainelCapitulos] = useState(() => typeof window !== "undefined" && window.innerWidth >= 900)
+  const [abaDireita, setAbaDireita] = useState("inspetor")
+  const larguras = useLarguras()
+  const [herdado, setHerdado] = useState<MedidasHerdadas | null>(null)
   const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
   const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
@@ -203,6 +223,16 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   if ((md !== aberto.current.md || aux !== aberto.current.aux) && !ehIndo) aberto.current = { md, aux, versao: aberto.current.versao + 1 }
   const versao = aberto.current.versao
 
+  // As medidas herdadas do parágrafo pedem o leiaute em dia: leem-se depois do quadro, não no meio da transação.
+  const quadroHerdado = useRef(0)
+  function agendarHerdado() {
+    cancelAnimationFrame(quadroHerdado.current)
+    quadroHerdado.current = requestAnimationFrame(() => {
+      const m = editor.current?.medidasDoParagrafo() ?? null
+      setHerdado(a => a && m && a.recuo === m.recuo && a.entrelinha === m.entrelinha && a.espacoAntes === m.espacoAntes && a.espacoDepois === m.espacoDepois ? a : m)
+    })
+  }
+  useEffect(() => () => cancelAnimationFrame(quadroHerdado.current), [])
   const contagem = useRef<ReturnType<typeof setTimeout>>(undefined)
   function contarAgora() {
     const view = editor.current?.view
@@ -229,6 +259,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       formatoAtual.current = novo
       setFormato(novo)
     }
+    agendarHerdado()
   }
 
   useEffect(() => {
@@ -298,30 +329,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     return () => clearTimeout(t)
   }, [mensagem])
 
-  // A altura da faixa, da barra de status e da área que rola: o inspetor fica preso entre as duas enquanto as páginas
-  // rolam (o CSS lê as três medidas).
   const raiz = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const el = raiz.current
-    if (!el) return
-    const janela = el.ownerDocument.defaultView!
-    let rolavel: HTMLElement | null = null
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      const { overflowY } = janela.getComputedStyle(p)
-      if (overflowY === "auto" || overflowY === "scroll") { rolavel = p; break }
-    }
-    const medir = () => {
-      const faixa = el.querySelector<HTMLElement>(":scope > .tome-faixa"), status = el.querySelector<HTMLElement>(":scope > .tome-status")
-      el.style.setProperty("--tome-faixa-altura", (faixa?.offsetHeight ?? 0) + "px")
-      el.style.setProperty("--tome-status-altura", (status?.offsetHeight ?? 0) + "px")
-      el.style.setProperty("--tome-vista-altura", (rolavel?.clientHeight ?? janela.innerHeight) + "px")
-    }
-    const ro = new janela.ResizeObserver(medir)
-    for (const alvo of [el.querySelector(":scope > .tome-faixa"), el.querySelector(":scope > .tome-status"), rolavel]) if (alvo) ro.observe(alvo)
-    janela.addEventListener("resize", medir)
-    medir()
-    return () => { ro.disconnect(); janela.removeEventListener("resize", medir) }
-  }, [])
 
   useImperativeHandle(ref, () => ({
     documento: () => {
@@ -473,6 +481,22 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     }
   }
 
+  const desfazerRefazer = <>
+    <button type="button" className="tome-icone-so" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" onMouseDown={segurar}
+      onClick={() => editor.current?.historico("desfazer")}><Icone nome="desfazer" /></button>
+    <button type="button" className="tome-icone-so" aria-label="Refazer" title="Refazer (Ctrl+Y)" onMouseDown={segurar}
+      onClick={() => editor.current?.historico("refazer")}><Icone nome="refazer" /></button>
+  </>
+  const pendente = sujo || !!alteradoFora
+  // O estado de salvo: no Tome, um ponto e a palavra; com algo a gravar, vira o botão Salvar (Ctrl+S).
+  const estadoSalvo = aoSalvar && (pendente || salvando
+    ? <button type="button" className="tome-salvar" data-estado={salvando ? "salvando" : "pendente"} disabled={salvando} onClick={() => void salvar()}
+      title="Salvar (Ctrl+S)"><span className="tome-ponto" aria-hidden="true" />{salvando ? "Salvando…" : "Salvar"}</button>
+    : <span className="tome-salvo" role="status"><span className="tome-ponto" aria-hidden="true" />Salvo</span>)
+  const direita = [{ id: "inspetor", nome: "Inspetor" }, ...paineis ?? []]
+  const abaDaDireita = direita.some(p => p.id === abaDireita) ? abaDireita : "inspetor"
+  const totalPaginas = paginas ? Math.max(paginas.livro, paginas.antes + pagina.total) : pagina.total
+
   return (
     <section ref={raiz} className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
@@ -495,34 +519,19 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         encontrar(undefined, e.shiftKey ? -1 : 1)
       }
     }}>
+      {barraDoLivro && <header className="tome-barra-livro">
+        <span className="tome-marca" aria-hidden="true"><Icone nome="livro" /></span>
+        <div className="tome-barra-titulo">{barraDoLivro.titulo}</div>
+        {estadoSalvo}
+        <div className="tome-barra-grupo" role="group" aria-label="Histórico">{desfazerRefazer}</div>
+        <span className="tome-ferramentas-vao" />
+        {acoesDoAnfitriao && <div className="tome-barra-grupo">{acoesDoAnfitriao}</div>}
+      </header>}
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
-        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes}
-        salvar={aoSalvar && <button type="button" disabled={!(sujo || alteradoFora) || salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</button>} />
-      {/* A busca flutua no canto de cima da área das páginas, numa linha só: abrir não move a página. */}
-      <div className="tome-busca-ancora">
-        {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
-          <div className="tome-busca-linha">
-            <input ref={busca} type="search" aria-label="Localizar no documento" placeholder="Localizar" value={termo} onChange={e => setTermo(e.target.value)} />
-            <span className="tome-busca-contagem" role="status" aria-atomic="true">
-              {substituidas !== null && (substituidas === 1 ? "1 trocada · " : substituidas + " trocadas · ")}
-              {resultado && (resultado.total ? resultado.atual + " de " + resultado.total : "Nenhum")}
-            </span>
-            <button type="button" className="tome-icone-so" aria-label="Anterior" title="Anterior (Shift+F3)" disabled={!termo} onClick={() => encontrar(undefined, -1)}><Icone nome="acima" /></button>
-            <button type="submit" className="tome-icone-so" aria-label="Próximo" title="Próximo (Enter ou F3)" disabled={!termo}><Icone nome="abaixo" /></button>
-            <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={maiusculas} aria-label="Diferenciar maiúsculas e minúsculas" title="Diferenciar maiúsculas e minúsculas" onClick={() => setMaiusculas(v => !v)}>Aa</button>
-            <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={palavraInteira} aria-label="Palavra inteira" title="Palavra inteira" onClick={() => setPalavraInteira(v => !v)}><span className="tome-palavra-inteira">ab</span></button>
-            <button type="button" className="tome-icone-so" aria-pressed={painelBusca === "substituir"} aria-label="Substituir" title="Substituir (Ctrl+H)"
-              onClick={() => setPainelBusca(p => p === "substituir" ? "localizar" : "substituir")}><Icone nome="substituir" /></button>
-            <button type="button" className="tome-icone-so" aria-label="Fechar busca" title="Fechar (Esc)" onClick={fecharBusca}><Icone nome="fechar" /></button>
-          </div>
-          {painelBusca === "substituir" && <div className="tome-busca-linha">
-            <input aria-label="Substituir por" placeholder="Substituir por" value={troca} onChange={e => setTroca(e.target.value)} />
-            <button type="button" disabled={!termo} onClick={() => substituir(false)}>Substituir</button>
-            <button type="button" disabled={!termo} onClick={() => substituir(true)}>Todas</button>
-          </div>}
-        </form>}
-      </div>
+        capitulos={capitulos ? { id: inspetorId + "-capitulos", aberto: painelCapitulos, alternar: () => setPainelCapitulos(v => !v) } : undefined}
+        extrasAbas={!barraDoLivro && <>{estadoSalvo}{desfazerRefazer}{acoesDoAnfitriao}</>}
+        destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes} />
       <BarraSelecao editor={editor} formato={formato} executar={executar} />
       <input ref={escolherArquivo} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml,image/bmp"
         onChange={e => {
@@ -530,36 +539,113 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           e.currentTarget.value = ""
           if (arquivos.length) void inserirArquivos(arquivos)
         }} />
-      <div className="tome-area-editor" data-inspetor={inspetor}>
-        <Inspetor id={inspetorId} aberto={inspetor} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} acoes={acoes} />
-        <div className="tome-viewport" ref={viewport}>
-          <EspacoDasPaginas.Provider value={espaco === null ? null : Math.floor(espaco / escala)}>
-          {contexto?.antes && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.antes}</div>}
-          <div className="tome-palco" ref={palco}>
-            <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />
-            <div ref={area} />
+      <div className="tome-corpo">
+        {capitulos && (painelCapitulos
+          ? <nav className="tome-painel tome-painel-capitulos" id={inspetorId + "-capitulos"} aria-label="Capítulos" style={{ inlineSize: larguras.capitulos }}>
+            {capitulos}
+            <Divisa rotulo="Largura do painel de capítulos" lado="esquerda" largura={larguras.capitulos} mudar={n => larguras.mudar("capitulos", n)} />
+          </nav>
+          : <Trilho rotulo="Painel de capítulos" icone="painelEsquerdo" controla={inspetorId + "-capitulos"} abrir={() => setPainelCapitulos(true)} />)}
+        <div className="tome-centro">
+          {/* A busca flutua no canto de cima da área das páginas, numa linha só: abrir não move a página. */}
+          {painelBusca && <form className="tome-busca" aria-label="Localizar e substituir" onSubmit={e => encontrar(e)}>
+            <div className="tome-busca-linha">
+              <input ref={busca} type="search" aria-label="Localizar no documento" placeholder="Localizar" value={termo} onChange={e => setTermo(e.target.value)} />
+              <span className="tome-busca-contagem" role="status" aria-atomic="true">
+                {substituidas !== null && (substituidas === 1 ? "1 trocada · " : substituidas + " trocadas · ")}
+                {resultado && (resultado.total ? resultado.atual + " de " + resultado.total : "Nenhum")}
+              </span>
+              <button type="button" className="tome-icone-so" aria-label="Anterior" title="Anterior (Shift+F3)" disabled={!termo} onClick={() => encontrar(undefined, -1)}><Icone nome="acima" /></button>
+              <button type="submit" className="tome-icone-so" aria-label="Próximo" title="Próximo (Enter ou F3)" disabled={!termo}><Icone nome="abaixo" /></button>
+              <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={maiusculas} aria-label="Diferenciar maiúsculas e minúsculas" title="Diferenciar maiúsculas e minúsculas" onClick={() => setMaiusculas(v => !v)}>Aa</button>
+              <button type="button" className="tome-icone-so tome-busca-opcao" aria-pressed={palavraInteira} aria-label="Palavra inteira" title="Palavra inteira" onClick={() => setPalavraInteira(v => !v)}><span className="tome-palavra-inteira">ab</span></button>
+              <button type="button" className="tome-icone-so" aria-pressed={painelBusca === "substituir"} aria-label="Substituir" title="Substituir (Ctrl+H)"
+                onClick={() => setPainelBusca(p => p === "substituir" ? "localizar" : "substituir")}><Icone nome="substituir" /></button>
+              <button type="button" className="tome-icone-so" aria-label="Fechar busca" title="Fechar (Esc)" onClick={fecharBusca}><Icone nome="fechar" /></button>
+            </div>
+            {painelBusca === "substituir" && <div className="tome-busca-linha">
+              <input aria-label="Substituir por" placeholder="Substituir por" value={troca} onChange={e => setTroca(e.target.value)} />
+              <button type="button" className="tome-pequeno" disabled={!termo} onClick={() => substituir(false)}>Substituir</button>
+              <button type="button" className="tome-pequeno" disabled={!termo} onClick={() => substituir(true)}>Todas</button>
+            </div>}
+          </form>}
+          <div className="tome-viewport" ref={viewport}>
+            <EspacoDasPaginas.Provider value={espaco === null ? null : Math.floor(espaco / escala)}>
+            {contexto?.antes && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.antes}</div>}
+            <div className="tome-palco" ref={palco}>
+              <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />
+              <div ref={area} />
+            </div>
+            {contexto?.depois && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.depois}</div>}
+            </EspacoDasPaginas.Provider>
           </div>
-          {contexto?.depois && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.depois}</div>}
-          </EspacoDasPaginas.Provider>
+          {/* Os avisos flutuam sobre a página, presos acima da barra de status: não empurram o texto. */}
+          <div className="tome-avisos">
+            {mensagem && <div className="tome-mensagem" role="status">{mensagem}</div>}
+            {linkAtual && <div className="tome-mensagem tome-dica-link" role="status">“{linkAtual}”: Alt+Enter ou Ctrl + clique abre.</div>}
+          </div>
         </div>
-      </div>
-      {/* Os avisos flutuam sobre a página, presos acima da barra de status: não empurram o texto. */}
-      <div className="tome-avisos">
-        {mensagem && <div className="tome-mensagem" role="status">{mensagem}</div>}
-        {linkAtual && <div className="tome-mensagem tome-dica-link" role="status">“{linkAtual}”: Alt+Enter ou Ctrl + clique abre.</div>}
+        {inspetor
+          ? <aside className="tome-painel tome-painel-direito" id={inspetorId} aria-label={direita.length > 1 ? "Painel da direita" : "Inspetor"} style={{ inlineSize: larguras.direito }}>
+            <Divisa rotulo="Largura do painel da direita" lado="direita" largura={larguras.direito} mudar={n => larguras.mudar("direito", n)} />
+            {direita.length > 1
+              ? <div className="tome-painel-cabecalho tome-painel-abas" role="tablist" aria-label="Painel da direita">
+                {direita.map(p => <button key={p.id} type="button" role="tab" id={inspetorId + "-aba-" + p.id} aria-selected={abaDaDireita === p.id}
+                  aria-controls={inspetorId + "-conteudo"} tabIndex={abaDaDireita === p.id ? 0 : -1} onClick={() => setAbaDireita(p.id)}
+                  onKeyDown={e => {
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+                    const i = (direita.findIndex(x => x.id === p.id) + (e.key === "ArrowRight" ? 1 : -1) + direita.length) % direita.length
+                    setAbaDireita(direita[i].id)
+                    e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]")[i]?.focus()
+                  }}>{p.nome}</button>)}
+              </div>
+              : <div className="tome-painel-cabecalho"><h2>Inspetor</h2><span className="tome-painel-subtitulo">parágrafo e trecho</span></div>}
+            <div id={inspetorId + "-conteudo"} className="tome-painel-conteudo" role={direita.length > 1 ? "tabpanel" : undefined}
+              aria-labelledby={direita.length > 1 ? inspetorId + "-aba-" + abaDaDireita : undefined}>
+              {abaDaDireita === "inspetor"
+                ? <Inspetor id={inspetorId + "-campos"} formato={formato} executar={executar} estilos={estilos} pedida={secaoPedida} acoes={acoes} herdado={herdado} />
+                : paineis?.find(p => p.id === abaDaDireita)?.conteudo}
+            </div>
+          </aside>
+          : <Trilho rotulo="Inspetor" icone="inspetor" controla={inspetorId} abrir={() => setInspetor(true)} />}
       </div>
       <footer className="tome-status" aria-label="Barra de status">
-        <span>Página {(paginas?.antes ?? 0) + pagina.atual} de {paginas ? Math.max(paginas.livro, paginas.antes + pagina.total) : pagina.total}</span>
+        <IrParaPagina atual={(paginas?.antes ?? 0) + pagina.atual} total={totalPaginas}
+          ir={n => { const local = n - (paginas?.antes ?? 0); return local >= 1 && local <= pagina.total && !!editor.current?.irParaPagina(local) }} />
+        {capitulo && <span>Capítulo {capitulo.atual} de {capitulo.total}</span>}
         <span>{palavras.toLocaleString("pt-BR")} {palavras === 1 ? "palavra" : "palavras"}</span>
         <span className="tome-status-discreto">Português (Brasil)</span>
-        <span className="tome-status-discreto" title={NOME[anfitriao]}>Tome {VERSAO}</span>
         <span className="tome-status-extra">{status}</span>
+        <span className="tome-status-discreto tome-versao" title={NOME[anfitriao]}>Tome {VERSAO}</span>
         <div className="tome-zoom" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Diminuir zoom" title="Diminuir zoom (Ctrl+-)" disabled={escala <= ZOOM[0]} onClick={() => mudarZoom(-1)}><Icone nome="menos" /></button>
-          <button type="button" aria-label={"Zoom de " + Math.round(escala * 100) + "%: voltar a 100%"} title="Voltar a 100% (Ctrl+0)" onClick={() => mudarZoom(0)}>{Math.round(escala * 100)}%</button>
-          <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom (Ctrl++)" disabled={escala >= ZOOM[ZOOM.length - 1]} onClick={() => mudarZoom(1)}><Icone nome="mais" /></button>
+          <button type="button" className="tome-icone-so" aria-label="Diminuir zoom" title="Diminuir zoom (Ctrl+-)" disabled={escala <= ZOOM[0]} onClick={() => mudarZoom(-1)}><Icone nome="menos" /></button>
+          <input type="range" min={0} max={ZOOM.length - 1} step={1} value={Math.max(0, (ZOOM as readonly number[]).indexOf(escala))} aria-label="Zoom"
+            aria-valuetext={Math.round(escala * 100) + "%"} onChange={e => setEscala(ZOOM[Number(e.currentTarget.value)])} />
+          <button type="button" className="tome-icone-so" aria-label="Aumentar zoom" title="Aumentar zoom (Ctrl++)" disabled={escala >= ZOOM[ZOOM.length - 1]} onClick={() => mudarZoom(1)}><Icone nome="mais" /></button>
+          <button type="button" className="tome-zoom-valor" aria-label={"Zoom de " + Math.round(escala * 100) + "%: voltar a 100%"} title="Voltar a 100% (Ctrl+0)" onClick={() => mudarZoom(0)}>{Math.round(escala * 100)}%</button>
         </div>
       </footer>
     </section>
   )
+}
+
+/** "Página 13 de 64": clicar abre um campo para ir a outra página (Enter vai; Esc fecha). */
+function IrParaPagina({ atual, total, ir }: { atual: number; total: number; ir: (n: number) => boolean }) {
+  const [aberto, setAberto] = useState(false)
+  const [texto, setTexto] = useState("")
+  const [erro, setErro] = useState(false)
+  const campo = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (aberto) { campo.current?.focus(); campo.current?.select() } }, [aberto])
+  if (!aberto) return <button type="button" className="tome-ir-pagina" title="Ir para a página" onClick={() => { setTexto(String(atual)); setErro(false); setAberto(true) }}>
+    Página {atual} de {total}</button>
+  return <form className="tome-ir-pagina-campo" onSubmit={e => {
+    e.preventDefault()
+    const n = Number(texto)
+    if (Number.isInteger(n) && ir(n)) setAberto(false)
+    else setErro(true)
+  }}>
+    <label>Ir para a página <input ref={campo} type="text" inputMode="numeric" value={texto} aria-invalid={erro} onChange={e => { setTexto(e.currentTarget.value); setErro(false) }}
+      onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setAberto(false) } }} onBlur={() => setAberto(false)} /></label>
+    <span aria-live="polite">{erro ? "Página fora do capítulo" : "de " + total}</span>
+  </form>
 }
