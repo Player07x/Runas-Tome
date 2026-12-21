@@ -14,7 +14,7 @@ import { ajustarImagem, mudarQuadro, objetoSelecionado, type ObjetoSelecionado }
 
 const MM = 96 / 25.4
 const paraMm = (px: number) => Math.round(px / MM * 10) / 10
-type Folha = { topo: number; pagina: Pagina }
+type Folha = { topo: number; x: number; pagina: Pagina }
 
 export type ContextoAlcas = {
   view: EditorView
@@ -83,7 +83,7 @@ export class Alcas {
     const alvo = this.alvo
     if (!alvo) return null
     const folha = alvo.folha ?? this.folhaEm(alvo.caixa.y)
-    return { x: paraMm(alvo.caixa.x), y: paraMm(alvo.caixa.y - (folha?.topo ?? 0)), largura: alvo.quadro.largura, altura: alvo.quadro.altura }
+    return { x: paraMm(alvo.caixa.x - (folha?.x ?? 0)), y: paraMm(alvo.caixa.y - (folha?.topo ?? 0)), largura: alvo.quadro.largura, altura: alvo.quadro.altura }
   }
 
   /** Liga ou desliga o recorte da imagem selecionada (só sem giro). Diz se ficou ligado. */
@@ -127,7 +127,7 @@ export class Alcas {
         for (const q of coluna.quadros) {
           if (indice.localizar(q.bloco.chave as Node)?.offset !== sel.pos) continue
           const folha = folhas[i] ?? null
-          const caixa = { x: q.x, y: (folha?.topo ?? 0) + q.y, largura: q.largura, altura: q.altura }
+          const caixa = { x: (folha?.x ?? 0) + q.x, y: (folha?.topo ?? 0) + q.y, largura: q.largura, altura: q.altura }
           return { sel, caixa, quadro: { largura: q.largura, altura: q.altura }, giro: 0, folha, noFluxo: false, recorte: null }
         }
       }
@@ -140,7 +140,7 @@ export class Alcas {
           if (indice.localizar(im.bloco.chave as Node)?.offset !== sel.pos - 1) continue
           const folha = folhas[i] ?? null
           return {
-            sel, caixa: { x: im.x, y: (folha?.topo ?? 0) + im.y, largura: im.largura, altura: im.altura }, quadro: im.quadro,
+            sel, caixa: { x: (folha?.x ?? 0) + im.x, y: (folha?.topo ?? 0) + im.y, largura: im.largura, altura: im.altura }, quadro: im.quadro,
             giro: sel.visual.giro, folha, noFluxo, recorte: sel.visual.recorte,
           }
         }
@@ -379,7 +379,7 @@ export class Alcas {
   private livreDoCentro(alvo: Alvo, cx: number, cy: number, tamanho: { largura: number; altura: number }) {
     const livre = alvo.sel.tipo === "imagem" ? alvo.sel.visual.livre : alvo.sel.quadro.livre
     if (!livre || !alvo.folha) return null
-    return { x: paraMm(cx - tamanho.largura / 2), y: paraMm(cy - tamanho.altura / 2 - alvo.folha.topo) }
+    return { x: paraMm(cx - tamanho.largura / 2 - alvo.folha.x), y: paraMm(cy - tamanho.altura / 2 - alvo.folha.topo) }
   }
 
   /** A folha sob o ponto `y` do documento (ou a mais perto). */
@@ -438,7 +438,7 @@ export class Alcas {
     const base = view.dom.getBoundingClientRect(), k = this.c.escala()
     const destino = this.folhaEm((e.clientY - base.top) / k)
     if (!destino) return
-    const livre = { x: paraMm(alvo.caixa.x + dx), y: paraMm(alvo.caixa.y + dy - destino.topo) }
+    const livre = { x: paraMm(alvo.caixa.x + dx - destino.x), y: paraMm(alvo.caixa.y + dy - destino.topo) }
     // Em outra página, a âncora vai junto: o objeto passa a pertencer ao parágrafo onde caiu.
     const outraPagina = alvo.folha && destino !== alvo.folha
     const para = outraPagina ? this.lugarDoBloco(e) : null

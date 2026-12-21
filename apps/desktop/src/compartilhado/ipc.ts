@@ -25,7 +25,15 @@ export const IPC = {
   atualizacaoAutomatica: "tome:atualizacao-automatica",
   /** Do processo principal para todas as janelas: o estado da atualização mudou. */
   mudouAtualizacao: "tome:mudou-atualizacao",
+  /** Do processo principal para a janela: um botão direito, com a palavra errada e as sugestões do corretor. */
+  menuPedido: "tome:menu-pedido",
+  /** A janela não usou o pedido (o clique foi fora do texto do Tome): o processo principal mostra o menu do sistema. */
+  menuNativo: "tome:menu-nativo",
+  adicionarPalavra: "tome:adicionar-palavra",
 } as const
+
+/** O que o botão direito achou: a palavra errada sob o ponteiro (vazia se não houver) e as sugestões. */
+export type PedidoDeMenu = { palavra: string; sugestoes: string[] }
 
 export type Aberto = { caminho: string; nome: string; bytes: Uint8Array }
 export type Recente = { caminho: string; nome: string; quando: number; existe: boolean }
@@ -48,6 +56,9 @@ export type PonteTome = {
   estado(sujo: boolean): void
   fechar(): void
   aoPedirSalvarEFechar(fn: () => void): void
+  /** O botão direito: `fn` diz se a janela cuidou do menu; senão, sai o menu do sistema. */
+  aoPedirMenu(fn: (pedido: PedidoDeMenu) => boolean): void
+  adicionarPalavra(palavra: string): void
   atualizacao: {
     estado(): Promise<EstadoAtualizacao>
     procurar(): Promise<EstadoAtualizacao>

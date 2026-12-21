@@ -18,7 +18,7 @@ const MOSTRAR: { valor: Mostrar; rotulo: string }[] = [
 export function FerramentasReferencias({ formato, executar, destinos }: Props) {
   const referencia = formato?.referencia
   const naNota = formato?.nota.naNota
-  return <div className="tome-linha-faixa">
+  return <>
     <BotaoGrande rotulo="Nota de rodapé" icone="nota" dica="Inserir nota de rodapé" desativado={!formato?.nota.podeInserir}
       onClick={() => executar(inserirNota, true)} />
     <BotaoGrande rotulo={naNota ? "Voltar ao texto" : "Ir para a nota"} icone={naNota ? "voltarChamada" : "irNota"}
@@ -39,7 +39,7 @@ export function FerramentasReferencias({ formato, executar, destinos }: Props) {
     </label>}
     <BotaoGrande rotulo="Âncora" icone="ancora" dica="Criar uma âncora no parágrafo (destino de referências)"
       desativado={!referencia?.podeAncorar} onClick={() => executar(criarAncora, true)} />
-  </div>
+  </>
 }
 
 function FormularioReferencia({ destinos, inserir }: { destinos: () => Destino[]; inserir(d: Destino, m: Mostrar): void }) {

@@ -25,13 +25,23 @@ export const roteiro = (escrever: boolean) => `(async () => {
   r.editor = !!superficie
   if (!superficie) return r
   r.titulo = document.title
-  r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.firstChild.textContent.trim())
-  r.logo = !!document.querySelector(".app-logo")
+  // Numa tela pequena (o Windows do CI tem 1024×768), os painéis começam recolhidos: o smoke abre pelos trilhos.
+  for (const rotulo of ["Abrir painel de capítulos", "Abrir inspetor"]) document.querySelector('.tome-trilho button[aria-label="' + rotulo + '"]')?.click()
+  await esperar(() => document.querySelector("[data-capitulo]") && document.querySelector(".tome-inspetor:not([hidden])"), 3000)
+  r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.querySelector(".tome-lista-nome").textContent.trim())
+  r.logo = !!document.querySelector(".tome-barra-livro .tome-marca")
   r.inspetor = !!document.querySelector(".tome-inspetor:not([hidden])")
   r.status = (await esperar(() => /Página \\d+ de \\d+/.test(document.querySelector(".tome-status")?.textContent ?? "") && document.querySelector(".tome-status").textContent)) ?? null
   // A página em que cada capítulo começa, contada sem abrir o capítulo.
-  r.paginas = (await esperar(() => document.querySelectorAll("[data-capitulo] .app-pagina").length === 2 && [...document.querySelectorAll("[data-capitulo] .app-pagina")].map(p => p.textContent))) ?? null
-  r.colunas = [...document.querySelectorAll(".runas-tome [role=tabpanel] button")].some(b => b.textContent.includes("Colunas"))
+  r.paginas = (await esperar(() => document.querySelectorAll("[data-capitulo] .tome-lista-pagina").length === 2 && [...document.querySelectorAll("[data-capitulo] .tome-lista-pagina")].map(p => p.textContent))) ?? null
+  // As colunas ficam na aba Layout (o visual da 0.12); depois, volta para a aba Início.
+  {
+    const aba = nome => [...document.querySelectorAll("[role=tab]")].find(b => b.textContent.trim() === nome)
+    aba("Layout")?.click()
+    r.colunas = !!(await esperar(() => [...document.querySelectorAll(".runas-tome [role=tabpanel] button")].some(b => b.textContent.includes("Colunas")), 3000))
+    aba("Início")?.click()
+    await new Promise(r => setTimeout(r, 100))
+  }
   // Selecionar texto mostra a barra de formatação sobre a seleção.
   {
     const t = await esperar(() => { const w = document.createTreeWalker(superficie, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.includes("viagem")) return n; return null })
@@ -41,6 +51,8 @@ export const roteiro = (escrever: boolean) => `(async () => {
     superficie.focus()
     document.getSelection().setBaseAndExtent(t, t.data.indexOf("viagem"), t, t.data.indexOf("viagem") + 6)
     r.barraSelecao = !!(await esperar(() => { const b = document.querySelector(".tome-barra-selecao"); return b && b.style.visibility !== "hidden" && b.querySelectorAll("button").length >= 6 }, 5000))
+    // Quando falha, o que a barra viu: a seleção, onde ela está e os limites (faixa em cima, status embaixo).
+    if (!r.barraSelecao) { const sel = document.getSelection(); const raiz = document.querySelector(".runas-tome"); r.barraSelecaoVista = { colapsada: sel.isCollapsed, foco: document.activeElement?.className, ret: sel.rangeCount ? [...sel.getRangeAt(0).getClientRects()].map(q => [Math.round(q.top), Math.round(q.bottom), Math.round(q.width)]) : [], teto: raiz?.querySelector(":scope > .tome-faixa")?.getBoundingClientRect().bottom, chao: raiz?.querySelector(":scope > .tome-status")?.getBoundingClientRect().top, janela: [innerWidth, innerHeight] } }
     document.getSelection().collapse(t, 0)
   }
   r.realceSuportado = !!(globalThis.CSS && CSS.highlights)
@@ -130,7 +142,7 @@ export const roteiro = (escrever: boolean) => `(async () => {
   // Documento inteiro (B5): o capítulo aberto fica no editor, o outro aparece pintado na mesma rolagem; clicar numa
   // palavra do pintado passa a edição para ele, com o cursor naquela palavra e a página parada na tela.
   {
-    const botao = [...document.querySelectorAll(".app-estrutura-topo button")].find(b => b.textContent.includes("Documento inteiro"))
+    const botao = [...document.querySelectorAll(".tome-painel-capitulos button")].find(b => b.textContent.includes("Documento inteiro"))
     botao?.click()
     const i = r.inteiro = {}
     i.pintadas = (await esperar(() => document.querySelectorAll(".tome-contexto .tome-pagina").length)) ?? 0
@@ -159,7 +171,8 @@ export const roteiro = (escrever: boolean) => `(async () => {
       if (segundo) { const r2 = segundo.getBoundingClientRect(); segundo.dispatchEvent(new MouseEvent("click", { clientX: r2.left + 60, clientY: r2.top + 120, button: 0, detail: 1, bubbles: true, cancelable: true })) }
       i.voltou = !!(await esperar(() => document.querySelector("[data-capitulo][aria-current=true]")?.textContent.includes("Forja")))
     }
-    botao?.click()
+    // O editor remonta a cada capítulo (e o painel junto): o botão é procurado de novo.
+    ;[...document.querySelectorAll(".tome-painel-capitulos button")].find(b => b.textContent.includes("Documento inteiro"))?.click()
     i.saiu = !!(await esperar(() => !document.querySelector(".tome-contexto")))
   }
   if (!${escrever}) return r
@@ -186,7 +199,9 @@ export const roteiro = (escrever: boolean) => `(async () => {
     tb.celulas = (await esperar(() => document.querySelectorAll(".tome-celula").length >= 4 && document.querySelectorAll(".tome-celula").length)) ?? 0
     aba("Tabela")?.click()
     await new Promise(r => setTimeout(r, 200))
-    naFaixa("Estilo")?.click()
+    // Numa janela menor, o grupo Aparência vai inteiro para o menu Mais: o Estilo é procurado lá dentro também.
+    if (!naFaixa("Estilo")) naFaixa("Mais")?.click()
+    ;(await esperar(() => naFaixa("Estilo"), 3000))?.click()
     const item = await esperar(() => [...document.querySelectorAll("[role=menu] [role^=menuitem]")].find(b => b.textContent.trim().startsWith("Cabeçalho em destaque")))
     item?.click()
     const fundo = () => { const c = document.querySelector(".tome-celula"); const cor = c && getComputedStyle(c).backgroundColor; return cor && cor !== "rgba(0, 0, 0, 0)" && cor !== "transparent" ? cor : null }

@@ -16,6 +16,10 @@ const ponte: PonteTome = {
   estado: sujo => ipcRenderer.send(IPC.estado, sujo),
   fechar: () => ipcRenderer.send(IPC.fechar),
   aoPedirSalvarEFechar: fn => { ipcRenderer.on(IPC.salvarEFechar, () => fn()) },
+  aoPedirMenu: fn => {
+    ipcRenderer.on(IPC.menuPedido, (_: unknown, pedido: Parameters<typeof fn>[0]) => { if (!fn(pedido)) ipcRenderer.send(IPC.menuNativo) })
+  },
+  adicionarPalavra: palavra => ipcRenderer.send(IPC.adicionarPalavra, palavra),
   atualizacao: {
     estado: () => ipcRenderer.invoke(IPC.atualizacao),
     procurar: () => ipcRenderer.invoke(IPC.procurarAtualizacao),

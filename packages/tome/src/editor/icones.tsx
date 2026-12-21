@@ -99,6 +99,16 @@ const CAMINHOS = {
   subir: "M12 19V5M6.5 10.5L12 5l5.5 5.5",
   descer: "M12 5v14M6.5 13.5L12 19l5.5-5.5",
   concluida: "M4 12.5l5 5L20 6.5",
+  // Casca do editor (visual novo, 0.12)
+  realce: "M4.5 20.25h15M7.5 15l7.5-7.5 3 3-7.5 7.5H7.5z",
+  painelEsquerdo: "M3 4.5h18v15H3zM9 4.5v15",
+  desfazer: "M7.5 6L3 10.5l4.5 4.5M3 10.5h10.5a5.25 5.25 0 0 1 0 10.5H10.5",
+  refazer: "M16.5 6l4.5 4.5-4.5 4.5M21 10.5H10.5a5.25 5.25 0 0 0 0 10.5h3",
+  exportar: "M12 3v12M7.5 7.5L12 3l4.5 4.5M4.5 15v5.25h15V15",
+  configuracoes: "M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5zM12 2.25v3M12 18.75v3M2.25 12h3M18.75 12h3M5.1 5.1l2.1 2.1M16.8 16.8l2.1 2.1M5.1 18.9l2.1-2.1M16.8 7.2l2.1-2.1",
+  livro: "M4.5 3.75h12a3 3 0 0 1 3 3v13.5H7.5a3 3 0 0 1-3-3zM4.5 17.25a3 3 0 0 1 3-3h12",
+  seta: "M9 6l6 6-6 6",
+  voltarPadrao: "M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 3.75v3.75h3.75",
 } as const
 
 export type NomeIcone = keyof typeof CAMINHOS

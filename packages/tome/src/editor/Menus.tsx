@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { Icone, type NomeIcone } from "./icones"
 
 /** O clique num botão da faixa não tira o foco (nem a seleção) do editor. */
@@ -44,6 +44,11 @@ type SuspensoProps = {
   papel?: "menu" | "dialog"
   desativado?: boolean
   dica?: string
+  /** O nome para o leitor de tela, quando o texto do botão sozinho não diz o que ele é ("Corpo" → "Estilo: Corpo"). */
+  nome?: string
+  /** O que vem antes do rótulo no botão (o ¶ da galeria de estilos). */
+  antes?: ReactNode
+  classe?: string
   children: (fechar: () => void) => ReactNode
 }
 
@@ -51,7 +56,7 @@ type SuspensoProps = {
  * Menu ou painel que abre embaixo do botão. Esc fecha e volta ao botão; clicar fora ou rolar a página fecha. No menu,
  * as setas, Home e End andam pelos itens.
  */
-export function Suspenso({ rotulo, icone, forma = "grande", papel = "menu", desativado, dica, children }: SuspensoProps) {
+export function Suspenso({ rotulo, icone, forma = "grande", papel = "menu", desativado, dica, nome, antes, classe: extra, children }: SuspensoProps) {
   const [aberto, setAberto] = useState(false)
   const botao = useRef<HTMLButtonElement>(null), caixa = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -99,11 +104,11 @@ export function Suspenso({ rotulo, icone, forma = "grande", papel = "menu", desa
   }
   const classe = forma === "grande" ? "tome-grande" : forma === "pequeno" ? "tome-pequeno" : "tome-icone-so"
   return <>
-    <button ref={botao} type="button" className={classe + " tome-abre"} aria-haspopup={papel} aria-expanded={aberto}
-      aria-controls={aberto ? id : undefined} aria-label={forma === "icone" ? rotulo : undefined} title={dica ?? (forma === "icone" ? rotulo : undefined)}
+    <button ref={botao} type="button" className={classe + " tome-abre" + (extra ? " " + extra : "")} aria-haspopup={papel} aria-expanded={aberto}
+      aria-controls={aberto ? id : undefined} aria-label={nome ?? (forma === "icone" ? rotulo : undefined)} title={dica ?? (forma === "icone" ? rotulo : undefined)}
       disabled={desativado} onMouseDown={segurar} onClick={() => aberto ? fechar() : setAberto(true)}
       onKeyDown={e => { if (e.key === "ArrowDown" && !aberto) { e.preventDefault(); setAberto(true) } }}>
-      {icone && <Icone nome={icone} />}{forma !== "icone" && <span>{rotulo}</span>}<Icone nome="abaixo" />
+      {antes}{icone && <Icone nome={icone} />}{forma !== "icone" && <span className="tome-rotulo">{rotulo}</span>}<Icone nome="abaixo" />
     </button>
     {aberto && <div ref={caixa} id={id} role={papel} aria-label={rotulo} className={papel === "menu" ? "tome-suspenso tome-menu" : "tome-suspenso tome-dialogo"}
       style={{ visibility: "hidden" }} onKeyDown={teclas}>
@@ -125,3 +130,103 @@ export function ItemMenu({ rotulo, icone, marcado, desativado, detalhe, onClick 
 }
 
 export const SeparadorMenu = () => <div role="separator" className="tome-menu-separador" />
+
+/**
+ * Um grupo da linha de ferramentas. `prioridade`: 1 é o que fica até o fim; quando falta espaço, os grupos de número
+ * maior vão inteiros para o menu "Mais" (regra 5 do AGENTS.md), nunca pela metade.
+ */
+export type GrupoFaixa = { id: string; nome: string; prioridade: number; conteudo: ReactNode }
+
+/** O que sobra entre os grupos visíveis: o separador de 1 px com 6 px de cada lado. */
+const ENTRE_GRUPOS = 13
+
+/**
+ * A linha de ferramentas (44 px) que nunca quebra. Mede cada grupo quando ele aparece e guarda a largura; com a linha
+ * estreita, tira os grupos de prioridade menor, que passam a morar no "Mais".
+ */
+export function LinhaFerramentas({ grupos, inicio, fim, rotulo, id }: {
+  grupos: GrupoFaixa[]; inicio?: ReactNode; fim?: ReactNode; rotulo: string; id?: string
+}) {
+  const linha = useRef<HTMLDivElement>(null)
+  const larguras = useRef(new Map<string, number>())
+  const [fora, setFora] = useState<readonly string[]>([])
+  const calcular = () => {
+    const el = linha.current
+    if (!el) return
+    for (const g of el.querySelectorAll<HTMLElement>(":scope > .tome-grupos > [data-grupo]")) {
+      larguras.current.set(g.dataset.grupo!, g.getBoundingClientRect().width + (g.previousElementSibling ? 0 : ENTRE_GRUPOS))
+    }
+    const fixos = [...el.querySelectorAll<HTMLElement>(":scope > [data-fixo]")].reduce((s, f) => s + f.getBoundingClientRect().width, 0)
+    const cs = getComputedStyle(el)
+    const total = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - fixos -
+      (parseFloat(cs.columnGap) || 0) * 3
+    const ordem = [...grupos].sort((a, b) => a.prioridade - b.prioridade)
+    // Sem largura conhecida, o grupo aparece uma vez para ser medido (a linha corta o que passa, antes da pintura).
+    const caber = (disponivel: number) => {
+      const saem: string[] = []
+      let usado = 0
+      for (const g of ordem) {
+        const w = larguras.current.get(g.id)
+        if (w === undefined) continue
+        if (saem.length || usado + w > disponivel) saem.push(g.id)
+        else usado += w
+      }
+      return saem
+    }
+    let saem = caber(total)
+    // Com algo no "Mais", o botão dele também ocupa a linha.
+    if (saem.length) saem = caber(total - LARGURA_MAIS)
+    setFora(atual => atual.length === saem.length && atual.every((g, i) => g === saem[i]) ? atual : saem)
+  }
+  useLayoutEffect(calcular)
+  useEffect(() => {
+    const el = linha.current
+    if (!el) return
+    const ro = new ResizeObserver(() => calcular())
+    ro.observe(el)
+    for (const g of el.querySelectorAll(":scope > .tome-grupos > [data-grupo]")) ro.observe(g)
+    return () => ro.disconnect()
+  })
+  const visiveis = grupos.filter(g => !fora.includes(g.id)), escondidos = grupos.filter(g => fora.includes(g.id))
+  return <div ref={linha} id={id} className="tome-ferramentas" role="toolbar" aria-label={rotulo}>
+    {inicio && <div className="tome-ferramentas-ponta" data-fixo="">{inicio}</div>}
+    <div className="tome-grupos">
+      {visiveis.map(g => <div key={g.id} className="tome-grupo-faixa" data-grupo={g.id} role="group" aria-label={g.nome}>{g.conteudo}</div>)}
+    </div>
+    {escondidos.length > 0 && <div className="tome-ferramentas-mais">
+      <Suspenso rotulo="Mais" forma="pequeno" papel="dialog" dica="O que não cabe na linha">
+        {() => <div className="tome-mais">
+          {escondidos.map(g => <div key={g.id} className="tome-mais-grupo" role="group" aria-label={g.nome}>
+            <div className="tome-mais-titulo" aria-hidden="true">{g.nome}</div>
+            <div className="tome-grupo-faixa" data-no-mais="">{g.conteudo}</div>
+          </div>)}
+        </div>}
+      </Suspenso>
+    </div>}
+    <span className="tome-ferramentas-vao" />
+    {fim && <div className="tome-ferramentas-ponta" data-fixo="">{fim}</div>}
+  </div>
+}
+const LARGURA_MAIS = 76
+
+/** Um separador da linha de ferramentas: `dividir` parte a linha nele. */
+export const Separador = () => <span className="tome-separador" aria-hidden="true" />
+
+/**
+ * Parte uma linha de ferramentas antiga (um fragmento com separadores) em grupos da `LinhaFerramentas`. `grupos` dá o
+ * nome e a prioridade de cada parte, na ordem; as que sobram ficam com a prioridade da posição.
+ */
+export function dividir(prefixo: string, linha: ReactNode, grupos: readonly (readonly [nome: string, prioridade: number])[]): GrupoFaixa[] {
+  const partes: ReactNode[][] = [[]]
+  const percorrer = (n: ReactNode) => Children.forEach(n, filho => {
+    if (isValidElement(filho) && filho.type === Fragment) percorrer((filho.props as { children?: ReactNode }).children)
+    else if (isValidElement(filho) && (filho.type === Separador ||
+      filho.type === "span" && (filho.props as { className?: string }).className === "tome-separador")) partes.push([])
+    else if (filho !== null && filho !== undefined && typeof filho !== "boolean" && filho !== "") partes.at(-1)!.push(filho)
+  })
+  percorrer(linha)
+  return partes.filter(p => p.length).map((p, i) => ({
+    id: prefixo + "-" + i, nome: grupos[i]?.[0] ?? prefixo, prioridade: grupos[i]?.[1] ?? i + 1,
+    conteudo: p.map((x, j) => <Fragment key={j}>{x}</Fragment>),
+  }))
+}

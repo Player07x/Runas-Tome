@@ -108,12 +108,23 @@ export function contextMenuTemplate(params: MenuParams, actions: { replace(word:
   return items
 }
 
-export function attachContextMenu(window: BrowserWindow): void {
+/**
+ * O botão direito vai primeiro para a janela, com a palavra errada e as sugestões: no texto do Tome, elas entram no
+ * menu do próprio Tome. Fora dele (um campo de diálogo, a tela Início), a janela devolve, e sai o menu do sistema.
+ */
+export function attachContextMenu(window: BrowserWindow, menuPedido: string, menuNativo: string): void {
+  let ultimo: Electron.ContextMenuParams | null = null
   window.webContents.on("context-menu", (_event, params) => {
-    const items = contextMenuTemplate(params, {
+    ultimo = params
+    window.webContents.send(menuPedido, { palavra: params.misspelledWord, sugestoes: params.dictionarySuggestions.slice(0, 6) })
+  })
+  window.webContents.ipc.on(menuNativo, () => {
+    if (!ultimo) return
+    const items = contextMenuTemplate(ultimo, {
       replace: (word) => window.webContents.replaceMisspelling(word),
       addWord: (word) => window.webContents.session.addWordToSpellCheckerDictionary(word),
     })
+    ultimo = null
     if (items.length) Menu.buildFromTemplate(items).popup({ window })
   })
 }

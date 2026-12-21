@@ -71,7 +71,7 @@ export function FerramentasTabela({ formato, executar }: Props) {
   const tabela = formato?.tabela
   if (!tabela) return null
   const fazer = (comando: Command) => () => executar(comando, true)
-  return <div className="tome-linha-faixa">
+  return <>
     <div className="tome-grupo-pequeno" role="group" aria-label="Inserir linhas e colunas">
       <BotaoPequeno rotulo="Linha acima" dica="Inserir linha acima" icone="linhaAcima" onClick={fazer(inserirLinhaAcima)} />
       <BotaoPequeno rotulo="Linha abaixo" dica="Inserir linha abaixo" icone="linhaAbaixo" onClick={fazer(inserirLinhaAbaixo)} />
@@ -133,7 +133,7 @@ export function FerramentasTabela({ formato, executar }: Props) {
     </Suspenso>
     <BotaoPequeno rotulo="Repetir cabeçalho" icone="repetirCabecalho" pressionado={tabela.repetirCabecalho}
       dica="Repetir a primeira linha quando a tabela continua em outra coluna ou página" onClick={fazer(alternarRepetirCabecalho)} />
-  </div>
+  </>
 }
 
 const VERTICAIS: { valor: AlinhamentoVertical; rotulo: string; icone: NomeIcone }[] = [

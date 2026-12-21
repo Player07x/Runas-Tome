@@ -1,13 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
-import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
+import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
 import { Logo } from "./Logo"
 import { chaveDoDestino, destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
 const ponte = window.tome
+
+// O botão direito: o processo principal manda a palavra errada e as sugestões; no texto, o Tome pediu e põe no menu
+// dele. Sem ninguém pedindo (um campo de diálogo, a tela Início), sai o menu do sistema.
+const pedindoMenu = new Set<(pedido: PedidoDeMenu) => void>()
+ponte.aoPedirMenu(pedido => {
+  if (!pedindoMenu.size) return false
+  for (const f of [...pedindoMenu]) f(pedido)
+  return true
+})
+const ortografia = {
+  aoClicar(fn: (pedido: PedidoDeMenu) => void) {
+    pedindoMenu.add(fn)
+    return () => { pedindoMenu.delete(fn) }
+  },
+  adicionar: (palavra: string) => ponte.adicionarPalavra(palavra),
+}
 
 type Livro = {
   tom: Tom
@@ -332,54 +348,56 @@ export function App() {
   }
 
   const cap = capitulos[atual]
+  // O painel de capítulos do Tome: a lista, os títulos do capítulo aberto e, embaixo, os botões da estrutura.
+  const painelCapitulos = <>
+    <div className="tome-painel-cabecalho">
+      <h2>Capítulos</h2>
+      <div className="tome-painel-botoes">
+        <button type="button" className="tome-pequeno" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique em qualquer página para editar ali"
+          onClick={alternarInteiro}>Documento inteiro</button>
+      </div>
+    </div>
+    <ol className="tome-lista-capitulos">
+      {capitulos.map((c, i) => <li key={c.id}>
+        <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
+          <span className="tome-lista-numero">{i + 1}</span><span className="tome-lista-nome">{c.nome}</span>
+          {inicios[i] !== undefined && <span className="tome-lista-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
+        </button>
+        {i === atual && titulosDoCapitulo(c).length > 1 && <ul className="tome-lista-titulos" aria-label={`Títulos de ${c.nome}`}>
+          {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 12}px` }}>
+            <button type="button" onClick={() => irParaCapitulo(i, t.texto)}><span className="tome-lista-nome">{t.texto}</span></button>
+          </li>)}
+        </ul>}
+      </li>)}
+    </ol>
+    <div className="tome-painel-rodape" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
+      <button type="button" className="tome-pequeno" aria-label="Novo capítulo" title="Novo capítulo" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
+        <Icone nome="mais" />Novo</button>
+      <span className="tome-ferramentas-vao" />
+      <button type="button" className="tome-icone-so" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Descer capítulo" title="Descer capítulo" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}><Icone nome="descer" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Excluir capítulo" title="Excluir capítulo" disabled={capitulos.length === 1} onClick={() => {
+        if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
+          mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
+        }
+      }}><Icone nome="excluir" /></button>
+    </div>
+  </>
+  const acoesDoLivro = <>
+    <button type="button" className="tome-pequeno" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
+    <button type="button" className="tome-pequeno" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
+    <button type="button" className="tome-pequeno" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
+    <button type="button" className="tome-pequeno" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
+  </>
   return (
     <div className="app-livro">
-      <header className="app-topo">
-        <Logo className="app-logo" pequena />
-        <h1>{livro.nome}<span className="app-suave"> · {cap.nome}</span></h1>
-        <div className="app-acoes app-acoes-topo">
-          <button type="button" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
-          <button type="button" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
-          <button type="button" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
-          <button type="button" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
-        </div>
-        <span className={sujo ? "app-salvo app-nao-salvo" : "app-salvo"}>{sujo ? "Não salvo" : "Salvo"}</span>
-      </header>
       {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
       <div className="app-corpo">
-        <nav className="app-estrutura" aria-label="Capítulos do livro">
-          <div className="app-estrutura-topo">
-            <h2>Capítulos</h2>
-            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique em qualquer página para editar ali"
-              onClick={alternarInteiro}>Documento inteiro</button>
-          </div>
-          <ol>
-            {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
-                <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
-              </button>
-              {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
-                {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 10}px` }}>
-                  <button type="button" className="app-titulo" onClick={() => irParaCapitulo(i, t.texto)}>{t.texto}</button>
-                </li>)}
-              </ul>}
-            </li>)}
-          </ol>
-          <div className="app-ferramentas" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
-            <button type="button" className="app-novo-capitulo" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
-              <Icone nome="mais" />Novo capítulo</button>
-            <button type="button" className="app-so-icone" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
-            <button type="button" className="app-so-icone" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
-            <button type="button" className="app-so-icone" aria-label="Descer capítulo" title="Descer capítulo" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}><Icone nome="descer" /></button>
-            <button type="button" className="app-so-icone" aria-label="Excluir capítulo" title="Excluir capítulo" disabled={capitulos.length === 1} onClick={() => {
-              if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
-                mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
-              }
-            }}><Icone nome="excluir" /></button>
-          </div>
-        </nav>
         <main className="app-editor">
           {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+            barraDoLivro={{ titulo: <><b>{livro.nome}</b><span aria-hidden="true">›</span><span>{cap.nome}</span></> }}
+            acoes={acoesDoLivro} ortografia={ortografia} capitulos={painelCapitulos} capitulo={{ atual: atual + 1, total: capitulos.length }}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} guardarImagem={guardarNoLivro}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}

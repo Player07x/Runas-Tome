@@ -3,7 +3,7 @@ import { lerMarkdown } from "../nucleo/markdown/ler"
 import { ConversorDocumento, modeloManual } from "../paginas/documento"
 import type { ModeloPagina } from "../paginas/modelo"
 import { Paginador } from "../paginas/paginar"
-import { decorar, geometria } from "./geometria"
+import { decorar, desenharFolha, geometria } from "./geometria"
 
 const medidor = { largura: (texto: string) => texto.length * 6, metricas: () => ({ ascendente: 7, descendente: 3 }) }
 const comCabecalho: ModeloPagina = {
@@ -48,4 +48,26 @@ it("move o parágrafo de coluna sem trocar as decorações de texto", () => {
   expect(depois.mudaram.has(no)).toBe(true)
   expect(depois.redesenhar.has(no)).toBe(false)
   expect(decorar(caixaDepois, no, 0).map(d => d.spec.chave)).toEqual(decorar(caixaAntes, no, 0).map(d => d.spec.chave))
+})
+
+it("centraliza cada folha no palco, também quando as larguras são diferentes", () => {
+  const { doc } = lerMarkdown("Um parágrafo na folha em retrato.\n\nOutro na folha em paisagem.")
+  const [a, b] = [doc.child(0), doc.child(1)]
+  const conversor = new ConversorDocumento(medidor)
+  const paginador = new Paginador(medidor, null)
+  const paisagem: ModeloPagina = { ...modeloManual, largura: modeloManual.altura, altura: modeloManual.largura }
+  const so = (no: typeof a) => doc.type.create(doc.attrs, no)
+  const g = geometria(paginador.compor({
+    secoes: [conversor.secao(so(a), { modelo: modeloManual }), conversor.secao(so(b), { modelo: paisagem })],
+  }))
+  const [retrato, larga] = g.folhas
+  expect(larga.x).toBe(0)
+  expect(retrato.x).toBe(Math.round((paisagem.largura - modeloManual.largura) / 2))
+  // O texto da folha estreita vem junto: a caixa começa na margem dela, somada ao x da folha.
+  const caixa = [...g.caixas].find(([no]) => no.textContent.startsWith("Um parágrafo"))![1]
+  expect(caixa.esquerda).toBe(retrato.x + modeloManual.margens.interna)
+  // O papel também (sem DOM no teste: um documento de mentira basta para o desenho).
+  const elemento = () => ({ style: {} as Record<string, string>, className: "", append() {}, textContent: "" })
+  const papel = desenharFolha({ createElement: elemento } as unknown as Document, retrato)
+  expect(papel.style.left).toBe(`${retrato.x}px`)
 })

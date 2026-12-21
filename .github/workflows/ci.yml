@@ -48,8 +48,20 @@ jobs:
         working-directory: apps/desktop
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb
-          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox
-          timeout -k 15 300 xvfb-run -a release/linux-unpacked/runas-tome --smoke --no-sandbox --write
+          timeout -k 15 300 xvfb-run -a -s "-screen 0 1920x1080x24" release/linux-unpacked/runas-tome --smoke --no-sandbox
+          timeout -k 15 300 xvfb-run -a -s "-screen 0 1920x1080x24" release/linux-unpacked/runas-tome --smoke --no-sandbox --write
+      # Regras 13 e 14 do AGENTS.md: alinhamento em 1024×768, 1366×768 e 1920×1080, e as capturas em 1366×768, 390×844
+      # e 320 px nos temas claro e escuro, comparadas com as de apps/desktop/capturas (as capturas novas ficam nos
+      # artefatos, para trocar as referências quando o visual mudar de propósito).
+      - name: Alinhamento e capturas
+        working-directory: apps/desktop
+        run: timeout -k 15 300 xvfb-run -a -s "-screen 0 1920x1080x24" release/linux-unpacked/runas-tome --smoke --visual --no-sandbox --capturas=release/capturas --referencias=capturas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: apps/desktop/release/capturas/
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Runas-Tome-linux
@@ -80,6 +92,7 @@ jobs:
         run: |
           release/win-unpacked/Runas-Tome.exe --smoke
           release/win-unpacked/Runas-Tome.exe --smoke --write
+          release/win-unpacked/Runas-Tome.exe --smoke --visual
       - uses: actions/upload-artifact@v4
         with:
           name: Runas-Tome-windows
