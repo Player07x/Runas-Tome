@@ -787,3 +787,11 @@
 }
 .runas-tome .tome-procurar-nada { padding: 12px 8px; color: var(--tome-suave); }
 .runas-tome .tome-procurar-dicas { display: flex; gap: 16px; padding: 8px 12px; font-size: 12px; color: var(--tome-suave); border-block-start: 1px solid var(--tome-linha); }
+
+/* Menu de contexto: itens de 32 px, atalho à direita, submenu com a seta. */
+.runas-tome .tome-menu-contexto { min-inline-size: 260px; border-radius: 12px; padding: 4px; font-size: 13px; }
+.runas-tome .tome-menu-contexto [role^="menuitem"] { grid-template-columns: 1fr auto auto; min-block-size: var(--tome-controle); padding: 0 10px; gap: 12px; border-radius: 8px; white-space: nowrap; }
+.runas-tome .tome-menu-contexto [role^="menuitem"]:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--tome-elevado); color: var(--tome-texto); }
+.runas-tome .tome-menu-contexto kbd { font: 500 12px/1 var(--tome-fonte); color: var(--tome-suave); }
+.runas-tome .tome-menu-contexto .tome-item-seta { color: var(--tome-suave); font-size: 14px; }
+.runas-tome .tome-menu-contexto .tome-item-marca { color: var(--tome-foco); }

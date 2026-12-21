@@ -17,6 +17,7 @@ import { EspacoDasPaginas } from "./espaco"
 import { contarPalavras } from "./contar"
 import { Icone } from "./icones"
 import { ProcurarComando, comandosDoTome } from "./ProcurarComando"
+import { MenuDeContexto, itensDoContexto } from "./MenuContexto"
 import { inserirImagem } from "./objetos"
 import type { AcoesDeObjeto } from "./FerramentasObjeto"
 import { dimensoesDaImagem, tipoDaImagem } from "../nucleo/imagens"
@@ -171,6 +172,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [herdado, setHerdado] = useState<MedidasHerdadas | null>(null)
   const [procurando, setProcurando] = useState(false)
   const [pedirPagina, setPedirPagina] = useState(0)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
   const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
@@ -400,6 +402,35 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     return feito
   }
 
+  /** Colar pelo menu: a área de transferência do sistema, quando o navegador deixa; senão, o aviso do Ctrl+V. */
+  async function colar(soTexto: boolean) {
+    const vista = editor.current
+    if (!vista) return
+    try {
+      if (!soTexto && navigator.clipboard.read) {
+        const itens = await navigator.clipboard.read()
+        const imagens: File[] = []
+        for (const item of itens) {
+          const tipo = item.types.find(t => t.startsWith("image/"))
+          if (tipo) imagens.push(new File([await item.getType(tipo)], "imagem." + tipo.slice(6).replace("+xml", ""), { type: tipo }))
+        }
+        const html = itens.find(i => i.types.includes("text/html"))
+        if (html) { vista.view.pasteHTML(await (await html.getType("text/html")).text()); return }
+        if (imagens.length) { void inserirArquivos(imagens); return }
+      }
+      vista.view.pasteText(await navigator.clipboard.readText())
+    } catch {
+      setMensagem(soTexto ? "Para colar só o texto, use Ctrl+Shift+V." : "Para colar, use Ctrl+V.")
+    }
+  }
+
+  function abrirMenuNoCursor() {
+    const vista = editor.current
+    if (!vista) return
+    const ponto = vista.pontoDoCursor() ?? (() => { const r = viewport.current!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 3 } })()
+    setMenu(ponto)
+  }
+
   /** Guarda cada imagem pelo anfitrião e a insere onde está o cursor, uma depois da outra. */
   async function inserirArquivos(arquivos: readonly File[]) {
     const guardarAgora = guardar.current
@@ -504,6 +535,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     <section ref={raiz} className="runas-tome" data-tome-anfitriao={anfitriao} aria-label={"Editor do Tome no " + NOME[anfitriao]} lang="pt-BR" onKeyDownCapture={e => {
       if (e.nativeEvent.isComposing) return
       if (e.key === "Escape" && painelBusca) { e.preventDefault(); fecharBusca(); return }
+      if ((e.key === "F10" && e.shiftKey || e.key === "ContextMenu") && area.current?.contains(document.activeElement)) {
+        e.preventDefault()
+        abrirMenuNoCursor()
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "/" || e.code === "Slash")) {
         e.preventDefault()
         setProcurando(true)
@@ -541,6 +577,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         extrasAbas={!barraDoLivro && <>{estadoSalvo}{desfazerRefazer}{acoesDoAnfitriao}</>}
         destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes}
         procurar={() => setProcurando(true)} />
+      {menu && <MenuDeContexto x={menu.x} y={menu.y} fechar={() => setMenu(null)} itens={itensDoContexto({
+        formato, estilos, executar, inserirQuebraLinha: inserirQuebra, temSelecao: !!editor.current && !editor.current.view.state.selection.empty, colar: t => void colar(t),
+        recortar: () => { editor.current?.view.focus(); document.execCommand("cut") },
+        copiar: () => { editor.current?.view.focus(); document.execCommand("copy") },
+      })} />}
       {procurando && <ProcurarComando fechar={() => setProcurando(false)} comandos={comandosDoTome({
         formato, estilos, executar, abrirBusca, abrirSecao, inserirQuebraLinha: inserirQuebra, zoom: mudarZoom,
         irParaPagina: () => setPedirPagina(v => v + 1),
@@ -589,7 +630,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
           <div className="tome-viewport" ref={viewport}>
             <EspacoDasPaginas.Provider value={espaco === null ? null : Math.floor(espaco / escala)}>
             {contexto?.antes && <div className="tome-contexto" style={{ zoom: escala === 1 ? undefined : escala }}>{contexto.antes}</div>}
-            <div className="tome-palco" ref={palco}>
+            <div className="tome-palco" ref={palco} onContextMenu={e => {
+              // No texto, o menu do Tome; em campos (a legenda de uma imagem, por exemplo), o do sistema.
+              if (!editor.current || !area.current?.contains(e.target as globalThis.Node) || (e.target as Element).closest?.("input, textarea")) return
+              e.preventDefault()
+              editor.current.cursorNoPonto(e.clientX, e.clientY)
+              setMenu({ x: e.clientX, y: e.clientY })
+            }}>
               <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />
               <div ref={area} />
             </div>

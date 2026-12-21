@@ -906,6 +906,26 @@ export class EditorPaginado {
     return feito
   }
 
+  /**
+   * Antes do menu de contexto: o botão direito fora da seleção põe o cursor no ponto, pelo leiaute do Tome (como no
+   * Word); dentro da seleção, ela fica, para recortar ou copiar o trecho.
+   */
+  cursorNoPonto(clienteX: number, clienteY: number) {
+    const ponto = this.pontoNoDocumento(this.view, clienteX, clienteY, true)
+    const { from, to, empty } = this.view.state.selection
+    if (ponto && (empty || ponto.pos < from || ponto.pos > to))
+      this.view.dispatch(this.view.state.tr.setSelection(this.selecaoAte(this.view, ponto.pos, ponto)))
+    this.view.focus()
+  }
+
+  /** Onde abrir o menu de contexto pelo teclado (Shift+F10): logo abaixo do cursor, na tela. */
+  pontoDoCursor(): { x: number; y: number } | null {
+    try {
+      const c = this.view.coordsAtPos(this.view.state.selection.head)
+      return c.bottom > c.top || c.left ? { x: c.left, y: c.bottom + 4 } : null
+    } catch { return null }
+  }
+
   /** Liga ou desliga o recorte pelas alças da imagem selecionada. Diz se ficou ligado. */
   alternarRecorte(ligar?: boolean): boolean {
     const ligado = this.alcas?.alternarRecorte(ligar) ?? false
