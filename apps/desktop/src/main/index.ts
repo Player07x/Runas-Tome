@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron"
 import { IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
@@ -8,11 +9,14 @@ import { attachContextMenu, configureSpellchecker, installDictionary, spellcheck
 import { Recentes } from "./recentes"
 import { BloqueioDeRede } from "./rede"
 import { conferirArquivo, livroDeTeste, passou, roteiro } from "./smoke"
+import { rodarVisual } from "./visual"
 
 // Instalado ou em desenvolvimento, o perfil fica na mesma pasta: %APPDATA%\runas-tome ou ~/.config/runas-tome.
 if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", join(app.getPath("appData"), "runas-tome"))
 
 const smoke = process.argv.includes("--smoke")
+// O teste visual precisa da janela à mostra: escondida, ela não pinta, e a captura não chega.
+const visual = smoke && process.argv.includes("--visual")
 if (!smoke && !app.requestSingleInstanceLock()) app.exit(0)
 
 installDictionary()
@@ -134,7 +138,7 @@ function registrarIpc() {
 function criarJanela(inicial: string | null): BrowserWindow {
   const janela = new BrowserWindow({
     width: 1360, height: 900, minWidth: 360, minHeight: 560,
-    backgroundColor: "#11131a", title: "Runas-Tome", show: !smoke,
+    backgroundColor: "#11131a", title: "Runas-Tome", show: !smoke || visual,
     webPreferences: { preload: join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   })
   const j: Janela = { janela, inicial, caminho: null, sujo: false, podeFechar: false }
@@ -150,7 +154,8 @@ function criarJanela(inicial: string | null): BrowserWindow {
   janela.webContents.on("will-navigate", (e, url) => {
     if (url.split("#")[0] !== janela.webContents.getURL().split("#")[0]) e.preventDefault()
   })
-  attachContextMenu(janela)
+  attachContextMenu(janela, IPC.menuPedido, IPC.menuNativo)
+  janela.webContents.ipc.on(IPC.adicionarPalavra, (_e, palavra) => { if (typeof palavra === "string" && palavra.length < 100) janela.webContents.session.addWordToSpellCheckerDictionary(palavra) })
 
   janela.on("close", e => {
     if (!j.sujo || j.podeFechar || smoke) return
@@ -176,6 +181,22 @@ async function rodarSmoke() {
     const caminho = await livroDeTeste()
     const janela = criarJanela(caminho)
     await new Promise<void>(r => janela.webContents.once("did-finish-load", () => r()))
+    // `--visual`: as regras 13 e 14 (alinhamento e capturas), no lugar do roteiro.
+    if (process.argv.includes("--visual")) {
+      const opcao = (nome: string) => process.argv.find(a => a.startsWith(`--${nome}=`))?.slice(nome.length + 3)
+      const referencias = opcao("referencias")
+      const v = await rodarVisual(janela, {
+        saida: opcao("capturas") ?? join(tmpdir(), "runas-tome-capturas"),
+        referencias: referencias ?? "",
+        // As letras saem diferentes em cada sistema: as referências são as do Linux do CI.
+        comparar: !!referencias && process.platform === "linux",
+        atualizar: !!referencias && process.argv.includes("--atualizar-capturas"),
+      })
+      console.log(JSON.stringify(v, null, 2))
+      ok = v.problemas.length === 0
+      app.exit(ok ? 0 : 1)
+      return
+    }
     const r = await janela.webContents.executeJavaScript(roteiro(escrever)) as Record<string, unknown>
     if (escrever) r.arquivo = await conferirArquivo(caminho)
     // `--shot=<arquivo.png>`: guarda como a janela ficou, para conferir o visual.

@@ -259,9 +259,12 @@
 .runas-tome :is(.tome-painel-conteudo, .tome-painel-rolagem) { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
 .runas-tome .tome-painel-conteudo > .tome-painel-rolagem { overflow: visible; }
 .runas-tome .tome-divisa { position: absolute; inset-block: 0; inline-size: 8px; z-index: 3; cursor: col-resize; touch-action: none; }
-.runas-tome .tome-divisa[data-lado="esquerda"] { inset-inline-end: -4px; }
-.runas-tome .tome-divisa[data-lado="direita"] { inset-inline-start: -4px; }
-.runas-tome .tome-divisa:is(:hover, :focus-visible)::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; inline-size: 2px; background: var(--tome-foco); }
+/* A divisa fica dentro do painel, na borda: por fora, o painel ganharia rolagem de lado. */
+.runas-tome .tome-divisa[data-lado="esquerda"] { inset-inline-end: 0; }
+.runas-tome .tome-divisa[data-lado="direita"] { inset-inline-start: 0; }
+.runas-tome .tome-divisa:is(:hover, :focus-visible)::after { content: ""; position: absolute; inset-block: 0; inline-size: 2px; background: var(--tome-foco); }
+.runas-tome .tome-divisa[data-lado="esquerda"]::after { inset-inline-end: 0; }
+.runas-tome .tome-divisa[data-lado="direita"]::after { inset-inline-start: 0; }
 .runas-tome .tome-divisa:focus-visible { outline: none; }
 .runas-tome .tome-trilho {
   flex: none;
@@ -391,6 +394,20 @@
 .runas-tome .tome-zoom input[type="range"] { inline-size: 96px; accent-color: var(--tome-foco); margin: 0; }
 .runas-tome button.tome-zoom-valor { inline-size: 48px; padding: 0; color: var(--tome-texto); font-weight: 400; }
 @container tome (max-width: 720px) { .runas-tome .tome-status-discreto, .runas-tome .tome-zoom input[type="range"] { display: none; } }
+@container tome (max-width: 480px) {
+  .runas-tome :is(.tome-status-capitulo, .tome-status-palavras) { display: none; }
+  /* Na barra do livro, só o capítulo: o nome do livro e a seta saem. */
+  .runas-tome .tome-barra-titulo > :not(:last-child) { display: none; }
+}
+
+/* As ações do anfitrião na barra do livro: em linha na tela larga, num menu na estreita. */
+.runas-tome .tome-acoes-estreitas { display: none; flex: none; }
+.runas-tome .tome-acoes-lista { display: grid; gap: 2px; min-inline-size: 180px; }
+.runas-tome .tome-acoes-lista button { justify-content: flex-start; border-color: transparent; background: transparent; }
+@container tome (max-width: 720px) {
+  .runas-tome .tome-acoes-largas { display: none; }
+  .runas-tome .tome-acoes-estreitas { display: flex; }
+}
 
 /* ---------- Busca flutuante e avisos, sobre a área das folhas ---------- */
 .runas-tome .tome-busca {

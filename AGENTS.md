@@ -106,8 +106,10 @@ pergunte ao dono antes de mudar a regra aqui. As medidas são em px CSS, com a i
 14. **Capturas no CI.** Cada tela é capturada em **1366×768**, **390×844** e **320 px** de largura, nos temas claro e
     escuro, e comparada com a referência aprovada. Uma diferença exige uma captura nova, aprovada no PR.
 
-As regras 12 a 14 são testes do CI (entram com o visual novo, na 0.12.0). Enquanto um teste não existir, confira a
-regra à mão e diga no PR como conferiu.
+As regras 13 e 14 são testes do CI desde a 0.12.0: o app empacotado roda com `--smoke --visual` (código em
+`apps/desktop/src/main/visual.ts`), e as referências das capturas ficam em `apps/desktop/capturas/`. Quando o visual
+muda de propósito, baixe as capturas novas do artefato `capturas` do CI, troque as referências e mostre a diferença no
+PR. A regra 12 (contraste) ainda não tem teste: confira à mão e diga no PR como conferiu.
 
 ## Fluxo de trabalho
 

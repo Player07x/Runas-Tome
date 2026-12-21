@@ -1,13 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
-import type { Aberto, PonteTome, Recente } from "../compartilhado/ipc"
+import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
 import { Logo } from "./Logo"
 import { chaveDoDestino, destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
 const ponte = window.tome
+
+// O botão direito: o processo principal manda a palavra errada e as sugestões; no texto, o Tome pediu e põe no menu
+// dele. Sem ninguém pedindo (um campo de diálogo, a tela Início), sai o menu do sistema.
+const pedindoMenu = new Set<(pedido: PedidoDeMenu) => void>()
+ponte.aoPedirMenu(pedido => {
+  if (!pedindoMenu.size) return false
+  for (const f of [...pedindoMenu]) f(pedido)
+  return true
+})
+const ortografia = {
+  aoClicar(fn: (pedido: PedidoDeMenu) => void) {
+    pedindoMenu.add(fn)
+    return () => { pedindoMenu.delete(fn) }
+  },
+  adicionar: (palavra: string) => ponte.adicionarPalavra(palavra),
+}
 
 type Livro = {
   tom: Tom
@@ -355,8 +371,8 @@ export function App() {
       </li>)}
     </ol>
     <div className="tome-painel-rodape" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
-      <button type="button" className="tome-pequeno" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
-        <Icone nome="mais" />Novo capítulo</button>
+      <button type="button" className="tome-pequeno" aria-label="Novo capítulo" title="Novo capítulo" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
+        <Icone nome="mais" />Novo</button>
       <span className="tome-ferramentas-vao" />
       <button type="button" className="tome-icone-so" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
       <button type="button" className="tome-icone-so" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
@@ -381,7 +397,7 @@ export function App() {
         <main className="app-editor">
           {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
             barraDoLivro={{ titulo: <><b>{livro.nome}</b><span aria-hidden="true">›</span><span>{cap.nome}</span></> }}
-            acoes={acoesDoLivro} capitulos={painelCapitulos} capitulo={{ atual: atual + 1, total: capitulos.length }}
+            acoes={acoesDoLivro} ortografia={ortografia} capitulos={painelCapitulos} capitulo={{ atual: atual + 1, total: capitulos.length }}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} guardarImagem={guardarNoLivro}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}

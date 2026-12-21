@@ -7,7 +7,7 @@ import { abrirPar, salvarPar, type Par } from "../nucleo/par"
 import { VERSAO } from "../versao"
 import { Faixa, Inspetor, type MedidasHerdadas, type SecaoInspetor } from "./Ferramentas"
 import { Divisa, Trilho, useLarguras, usePainelAberto } from "./Paineis"
-import { segurar } from "./Menus"
+import { segurar, Suspenso } from "./Menus"
 import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinkApontado, type LinksAutomaticos } from "./links-automaticos"
 import { estadoFormatacao, mesmaFormatacao, type EstadoFormatacao } from "./formatacao"
@@ -88,6 +88,11 @@ export type TomeAppProps = {
    * desfazer, refazer e as `acoes` vão para a ponta direita da linha das abas.
    */
   barraDoLivro?: { titulo: ReactNode }
+  /**
+   * O corretor ortográfico do anfitrião (no app do PC, o do Chromium). Com ele, o botão direito no texto deixa o evento
+   * seguir até o anfitrião, que responde em `aoClicar` com a palavra errada e as sugestões; elas entram no topo do menu.
+   */
+  ortografia?: { aoClicar(fn: (pedido: { palavra: string; sugestoes: readonly string[] }) => void): () => void; adicionar(palavra: string): void }
   /** Botões do anfitrião (Exportar, Configurações), na barra do livro ou na linha das abas. */
   acoes?: ReactNode
   /** O painel de capítulos (248 px, à esquerda): o anfitrião dá o conteúdo; o Tome dá o painel, o trilho e a largura. */
@@ -143,7 +148,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, ortografia, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -173,7 +178,21 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [procurando, setProcurando] = useState(false)
   const [pedirPagina, setPedirPagina] = useState(0)
   const [anuncio, setAnuncio] = useState("")
+  // Ao passar para a tela estreita, os painéis viram camadas sobre a página: fecham, para o texto ficar à vista.
+  useEffect(() => {
+    const el = raiz.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    let estreito = el.clientWidth <= 720
+    const ver = new ResizeObserver(() => {
+      const agora = el.clientWidth <= 720
+      if (agora && !estreito) { setPainelCapitulos(false); setInspetor(false) }
+      estreito = agora
+    })
+    ver.observe(el)
+    return () => ver.disconnect()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [erro, setErro] = useState<{ palavra: string; sugestoes: readonly string[] } | null>(null)
   const [secaoPedida, setSecaoPedida] = useState<{ secao: SecaoInspetor; vez: number } | null>(null)
   const abrirSecao = (secao: SecaoInspetor) => { setInspetor(true); setSecaoPedida(p => ({ secao, vez: (p?.vez ?? 0) + 1 })) }
   const [pagina, setPagina] = useState({ atual: 1, total: 1 })
@@ -618,7 +637,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         {estadoSalvo}
         <div className="tome-barra-grupo" role="group" aria-label="Histórico">{desfazerRefazer}</div>
         <span className="tome-ferramentas-vao" />
-        {acoesDoAnfitriao && <div className="tome-barra-grupo">{acoesDoAnfitriao}</div>}
+        {/* Na tela estreita, as ações do anfitrião vão para um menu (regra 5: nada quebra nem passa da janela). */}
+        {acoesDoAnfitriao && <div className="tome-barra-grupo tome-acoes-largas">{acoesDoAnfitriao}</div>}
+        {acoesDoAnfitriao && <div className="tome-acoes-estreitas">
+          <Suspenso rotulo="Ações" nome="Ações do livro" forma="pequeno" papel="dialog" classe="tome-acoes-menu">
+            {() => <div className="tome-acoes-lista">{acoesDoAnfitriao}</div>}
+          </Suspenso>
+        </div>}
       </header>}
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
@@ -626,7 +651,12 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         extrasAbas={!barraDoLivro && <>{estadoSalvo}{desfazerRefazer}{acoesDoAnfitriao}</>}
         destinos={() => editor.current ? listarDestinos(editor.current.view.state) : []} avisar={setMensagem} abrirSecao={abrirSecao} acoes={acoes}
         procurar={() => setProcurando(true)} />
-      {menu && <MenuDeContexto x={menu.x} y={menu.y} fechar={() => setMenu(null)} itens={itensDoContexto({
+      {menu && <MenuDeContexto key={erro ? "com-erro" : "sem-erro"} x={menu.x} y={menu.y} fechar={() => { setMenu(null); setErro(null) }} itens={itensDoContexto({
+        ortografia: erro && ortografia ? {
+          ...erro,
+          trocar: nova => { editor.current?.trocarPalavra(erro.palavra, nova) },
+          adicionar: () => { ortografia.adicionar(erro.palavra); editor.current?.view.focus() },
+        } : null,
         formato, estilos, executar, inserirQuebraLinha: inserirQuebra, temSelecao: !!editor.current && !editor.current.view.state.selection.empty, colar: t => void colar(t),
         recortar: () => { editor.current?.view.focus(); document.execCommand("cut") },
         copiar: () => { editor.current?.view.focus(); document.execCommand("copy") },
@@ -682,9 +712,15 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
             <div className="tome-palco" ref={palco} onContextMenu={e => {
               // No texto, o menu do Tome; em campos (a legenda de uma imagem, por exemplo), o do sistema.
               if (!editor.current || !area.current?.contains(e.target as globalThis.Node) || (e.target as Element).closest?.("input, textarea")) return
-              e.preventDefault()
+              // Com o corretor do anfitrião, o evento segue até ele, que manda a palavra errada e as sugestões.
+              if (!ortografia) e.preventDefault()
               editor.current.cursorNoPonto(e.clientX, e.clientY)
+              setErro(null)
               setMenu({ x: e.clientX, y: e.clientY })
+              if (ortografia) {
+                const parar = ortografia.aoClicar(p => { parar(); if (p.palavra) setErro(p) })
+                setTimeout(parar, 1500)
+              }
             }}>
               <div className="tome-papelaria" ref={papelaria} aria-hidden="true" />
               <div ref={area} />
@@ -726,8 +762,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
       <footer className="tome-status" aria-label="Barra de status">
         <IrParaPagina pedido={pedirPagina} atual={(paginas?.antes ?? 0) + pagina.atual} total={totalPaginas}
           ir={n => { const local = n - (paginas?.antes ?? 0); return local >= 1 && local <= pagina.total && !!editor.current?.irParaPagina(local) }} />
-        {capitulo && <span>Capítulo {capitulo.atual} de {capitulo.total}</span>}
-        <span>{palavras.toLocaleString("pt-BR")} {palavras === 1 ? "palavra" : "palavras"}</span>
+        {capitulo && <span className="tome-status-capitulo">Capítulo {capitulo.atual} de {capitulo.total}</span>}
+        <span className="tome-status-palavras">{palavras.toLocaleString("pt-BR")} {palavras === 1 ? "palavra" : "palavras"}</span>
         <span className="tome-status-discreto">Português (Brasil)</span>
         <span className="tome-status-extra">{status}</span>
         <span className="tome-status-discreto tome-versao" title={NOME[anfitriao]}>Tome {VERSAO}</span>

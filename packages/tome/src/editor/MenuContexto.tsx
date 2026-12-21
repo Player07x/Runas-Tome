@@ -21,13 +21,22 @@ export type ContextoMenu = {
   copiar: () => void
   colar: (soTexto: boolean) => void
   inserirQuebraLinha: () => void
+  /** A palavra errada sob o ponteiro, com as sugestões do corretor do anfitrião. */
+  ortografia?: { palavra: string; sugestoes: readonly string[]; trocar: (nova: string) => void; adicionar: () => void } | null
 }
 
 /** O menu do botão direito: só o que vale onde está o cursor (na tabela, os comandos da tabela). */
 export function itensDoContexto(c: ContextoMenu): ItemContexto[] {
   const f = c.formato, ex = (comando: Command) => () => { c.executar(comando, true) }
   const semSelecao = !c.temSelecao
+  const o = c.ortografia
   const itens: ItemContexto[] = [
+    ...o ? [
+      ...o.sugestoes.map(s => ({ rotulo: s, fazer: () => o.trocar(s) })),
+      ...o.sugestoes.length ? [] : [{ rotulo: "Sem sugestões", desativado: true }],
+      { rotulo: `Adicionar “${o.palavra}” ao dicionário`, fazer: o.adicionar },
+      "-" as const,
+    ] : [],
     { rotulo: "Recortar", atalho: "Ctrl+X", fazer: c.recortar, desativado: semSelecao },
     { rotulo: "Copiar", atalho: "Ctrl+C", fazer: c.copiar, desativado: semSelecao },
     { rotulo: "Colar", atalho: "Ctrl+V", fazer: () => c.colar(false) },

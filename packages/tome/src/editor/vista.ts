@@ -937,6 +937,28 @@ export class EditorPaginado {
     this.view.focus()
   }
 
+  /**
+   * Troca a palavra em volta do cursor (a do corretor ortográfico) por outra; só se a palavra ali for mesmo `antiga`.
+   */
+  trocarPalavra(antiga: string, nova: string): boolean {
+    const { $from, empty, from, to } = this.view.state.selection
+    if (!$from.parent.isTextblock) return false
+    let inicio: number, fim: number
+    if (!empty && this.view.state.doc.textBetween(from, to) === antiga) { inicio = from; fim = to }
+    else {
+      const texto = $from.parent.textBetween(0, $from.parent.content.size, undefined, "\ufffc")
+      const letra = /[\p{L}\p{M}\p{N}'’-]/u
+      let a = $from.parentOffset, b = a
+      while (a > 0 && letra.test(texto[a - 1])) a--
+      while (b < texto.length && letra.test(texto[b])) b++
+      if (texto.slice(a, b) !== antiga) return false
+      inicio = $from.start() + a; fim = $from.start() + b
+    }
+    this.view.dispatch(this.view.state.tr.insertText(nova, inicio, fim).scrollIntoView())
+    this.view.focus()
+    return true
+  }
+
   /** Onde abrir o menu de contexto pelo teclado (Shift+F10): logo abaixo do cursor, na tela. */
   pontoDoCursor(): { x: number; y: number } | null {
     try {
