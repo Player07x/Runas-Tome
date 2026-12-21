@@ -25,6 +25,9 @@ export const roteiro = (escrever: boolean) => `(async () => {
   r.editor = !!superficie
   if (!superficie) return r
   r.titulo = document.title
+  // Numa tela pequena (o Windows do CI tem 1024×768), os painéis começam recolhidos: o smoke abre pelos trilhos.
+  for (const rotulo of ["Abrir painel de capítulos", "Abrir inspetor"]) document.querySelector('.tome-trilho button[aria-label="' + rotulo + '"]')?.click()
+  await esperar(() => document.querySelector("[data-capitulo]") && document.querySelector(".tome-inspetor:not([hidden])"), 3000)
   r.capitulos = [...document.querySelectorAll("[data-capitulo]")].map(b => b.querySelector(".tome-lista-nome").textContent.trim())
   r.logo = !!document.querySelector(".tome-barra-livro .tome-marca")
   r.inspetor = !!document.querySelector(".tome-inspetor:not([hidden])")
