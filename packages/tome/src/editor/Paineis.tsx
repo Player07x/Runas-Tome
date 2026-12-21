@@ -27,6 +27,20 @@ export function useLarguras() {
 }
 
 /**
+ * Painel aberto ou fechado, lembrado nesta janela: trocar de capítulo remonta o editor, e o painel que a pessoa
+ * fechou continua fechado. `padrao` vale na primeira vez (depende da largura da janela).
+ */
+export function usePainelAberto(nome: "capitulos" | "inspetor", padrao: () => boolean) {
+  const chave = "runas-tome:aberto:" + nome
+  const [aberto, setAberto] = useState(() => {
+    try { const v = globalThis.sessionStorage?.getItem(chave); if (v === "1" || v === "0") return v === "1" } catch { /* sem armazenamento */ }
+    return padrao()
+  })
+  useEffect(() => { try { globalThis.sessionStorage?.setItem(chave, aberto ? "1" : "0") } catch { /* fica só agora */ } }, [chave, aberto])
+  return [aberto, setAberto] as const
+}
+
+/**
  * A borda arrastável de um painel: arrastar ou as setas (Shift: 40 px) mudam a largura; Home e End vão aos limites.
  * `lado`: de que lado das páginas o painel fica (o arrasto para dentro da tela aumenta a largura).
  */

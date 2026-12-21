@@ -184,8 +184,9 @@ function Anfitriao() {
   // O painel de capítulos de mentira, como o app sozinho e o Codex põem (texto escrito para a prova).
   const capitulos = <>
     <div className="tome-painel-cabecalho"><h2>Capítulos</h2></div>
-    <ol className="prova-capitulos">{["Créditos e sumário", "Prova de edição paginada", "Segundo capítulo"].map((nome, i) =>
-      <li key={nome}><button type="button" aria-current={i === 1}><span>{i + 1}</span>{nome}</button></li>)}</ol>
+    <ol className="tome-lista-capitulos">{["Créditos e sumário", "Prova de edição paginada", "Segundo capítulo"].map((nome, i) =>
+      <li key={nome}><button type="button" aria-current={i === 1}><span className="tome-lista-numero">{i + 1}</span>
+        <span className="tome-lista-nome">{nome}</span><span className="tome-lista-pagina">{[1, 3, 6][i]}</span></button></li>)}</ol>
   </>
   return <TomeApp anfitriao={codex ? "codex" : "sozinho"} documento={documento} idDeOutro={() => false}
     capitulos={busca.has("sem-capitulos") ? undefined : capitulos} capitulo={{ atual: 2, total: 3 }}

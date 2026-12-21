@@ -116,7 +116,7 @@ export function Faixa({ formato, estilos, executar, inserirQuebra, abrirBusca, i
     </> },
   ] : nome === "Referências" ? dividir("ref", FerramentasReferencias({ formato, executar, destinos }), [["Notas", 1], ["Sumário", 2], ["Referências", 3]])
     : nome === "Tabela" && formato?.tabela ? dividir("tabela", FerramentasTabela({ formato, executar }),
-      [["Linhas e colunas", 1], ["Excluir", 2], ["Células", 3], ["Alinhamento", 4], ["Aparência", 5]])
+      [["Linhas e colunas", 1], ["Excluir", 3], ["Células", 4], ["Alinhamento", 5], ["Aparência", 2]])
     : objeto ? dividir("objeto", objeto.tipo === "imagem" ? FerramentasImagem({ s: objeto, executar, acoes }) : FerramentasQuadro({ s: objeto, executar, acoes }),
       [["Lugar", 1], ["Girar e recortar", 3], ["Aparência", 2], ["Legenda", 4]])
     : []

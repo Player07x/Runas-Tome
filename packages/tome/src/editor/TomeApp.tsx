@@ -6,7 +6,7 @@ import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar, type Par } from "../nucleo/par"
 import { VERSAO } from "../versao"
 import { Faixa, Inspetor, type MedidasHerdadas, type SecaoInspetor } from "./Ferramentas"
-import { Divisa, Trilho, useLarguras } from "./Paineis"
+import { Divisa, Trilho, useLarguras, usePainelAberto } from "./Paineis"
 import { segurar } from "./Menus"
 import { listarDestinos } from "./referencias"
 import { chaveDoNome, definirNomes, pluginLinksAutomaticos, type LinkApontado, type LinksAutomaticos } from "./links-automaticos"
@@ -165,8 +165,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const [troca, setTroca] = useState("")
   const [substituidas, setSubstituidas] = useState<number | null>(null)
   // O inspetor começa aberto onde cabe ao lado das páginas, como na maquete do PC.
-  const [inspetor, setInspetor] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1180)
-  const [painelCapitulos, setPainelCapitulos] = useState(() => typeof window !== "undefined" && window.innerWidth >= 900)
+  const [inspetor, setInspetor] = usePainelAberto("inspetor", () => typeof window !== "undefined" && window.innerWidth >= 1180)
+  const [painelCapitulos, setPainelCapitulos] = usePainelAberto("capitulos", () => typeof window !== "undefined" && window.innerWidth >= 900)
   const [abaDireita, setAbaDireita] = useState("inspetor")
   const larguras = useLarguras()
   const [herdado, setHerdado] = useState<MedidasHerdadas | null>(null)

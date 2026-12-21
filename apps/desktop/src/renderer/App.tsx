@@ -332,54 +332,56 @@ export function App() {
   }
 
   const cap = capitulos[atual]
+  // O painel de capítulos do Tome: a lista, os títulos do capítulo aberto e, embaixo, os botões da estrutura.
+  const painelCapitulos = <>
+    <div className="tome-painel-cabecalho">
+      <h2>Capítulos</h2>
+      <div className="tome-painel-botoes">
+        <button type="button" className="tome-pequeno" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique em qualquer página para editar ali"
+          onClick={alternarInteiro}>Documento inteiro</button>
+      </div>
+    </div>
+    <ol className="tome-lista-capitulos">
+      {capitulos.map((c, i) => <li key={c.id}>
+        <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
+          <span className="tome-lista-numero">{i + 1}</span><span className="tome-lista-nome">{c.nome}</span>
+          {inicios[i] !== undefined && <span className="tome-lista-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
+        </button>
+        {i === atual && titulosDoCapitulo(c).length > 1 && <ul className="tome-lista-titulos" aria-label={`Títulos de ${c.nome}`}>
+          {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 12}px` }}>
+            <button type="button" onClick={() => irParaCapitulo(i, t.texto)}><span className="tome-lista-nome">{t.texto}</span></button>
+          </li>)}
+        </ul>}
+      </li>)}
+    </ol>
+    <div className="tome-painel-rodape" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
+      <button type="button" className="tome-pequeno" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
+        <Icone nome="mais" />Novo capítulo</button>
+      <span className="tome-ferramentas-vao" />
+      <button type="button" className="tome-icone-so" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Descer capítulo" title="Descer capítulo" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}><Icone nome="descer" /></button>
+      <button type="button" className="tome-icone-so" aria-label="Excluir capítulo" title="Excluir capítulo" disabled={capitulos.length === 1} onClick={() => {
+        if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
+          mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
+        }
+      }}><Icone nome="excluir" /></button>
+    </div>
+  </>
+  const acoesDoLivro = <>
+    <button type="button" className="tome-pequeno" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
+    <button type="button" className="tome-pequeno" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
+    <button type="button" className="tome-pequeno" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
+    <button type="button" className="tome-pequeno" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
+  </>
   return (
     <div className="app-livro">
-      <header className="app-topo">
-        <Logo className="app-logo" pequena />
-        <h1>{livro.nome}<span className="app-suave"> · {cap.nome}</span></h1>
-        <div className="app-acoes app-acoes-topo">
-          <button type="button" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
-          <button type="button" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
-          <button type="button" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
-          <button type="button" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
-        </div>
-        <span className={sujo ? "app-salvo app-nao-salvo" : "app-salvo"}>{sujo ? "Não salvo" : "Salvo"}</span>
-      </header>
       {aviso && <p className="app-aviso" role="alert">{aviso} <button type="button" className="app-discreto" onClick={() => setAviso("")}>Fechar aviso</button></p>}
       <div className="app-corpo">
-        <nav className="app-estrutura" aria-label="Capítulos do livro">
-          <div className="app-estrutura-topo">
-            <h2>Capítulos</h2>
-            <button type="button" className="app-discreto" aria-pressed={inteiro} title="Todos os capítulos numa rolagem só; clique em qualquer página para editar ali"
-              onClick={alternarInteiro}>Documento inteiro</button>
-          </div>
-          <ol>
-            {capitulos.map((c, i) => <li key={c.id}>
-              <button type="button" data-capitulo={c.id} aria-current={i === atual} onClick={() => irParaCapitulo(i)}>
-                <span>{c.nome}</span>{inicios[i] !== undefined && <span className="app-pagina" aria-label={`página ${inicios[i]}`}>{inicios[i]}</span>}
-              </button>
-              {i === atual && titulosDoCapitulo(c).length > 1 && <ul aria-label={`Títulos de ${c.nome}`}>
-                {titulosDoCapitulo(c).slice(1).map((t, k) => <li key={k} style={{ paddingInlineStart: `${(t.nivel - 1) * 10}px` }}>
-                  <button type="button" className="app-titulo" onClick={() => irParaCapitulo(i, t.texto)}>{t.texto}</button>
-                </li>)}
-              </ul>}
-            </li>)}
-          </ol>
-          <div className="app-ferramentas" role="group" aria-label={`Capítulo aberto: ${cap.nome}`}>
-            <button type="button" className="app-novo-capitulo" onClick={() => mudarEstrutura(tom => ({ capitulos: [...tom.capitulos, novoCapitulo(tom)], atual: tom.capitulos.length }))}>
-              <Icone nome="mais" />Novo capítulo</button>
-            <button type="button" className="app-so-icone" aria-label="Renomear capítulo" title="Renomear capítulo" onClick={() => setRenomear({ nome: cap.nome, erro: "" })}><Icone nome="lapis" /></button>
-            <button type="button" className="app-so-icone" aria-label="Subir capítulo" title="Subir capítulo" disabled={atual === 0} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual - 1), atual: atual - 1 }))}><Icone nome="subir" /></button>
-            <button type="button" className="app-so-icone" aria-label="Descer capítulo" title="Descer capítulo" disabled={atual === capitulos.length - 1} onClick={() => mudarEstrutura(tom => ({ capitulos: mover(tom.capitulos, atual, atual + 1), atual: atual + 1 }))}><Icone nome="descer" /></button>
-            <button type="button" className="app-so-icone" aria-label="Excluir capítulo" title="Excluir capítulo" disabled={capitulos.length === 1} onClick={() => {
-              if (window.confirm(`Excluir o capítulo “${cap.nome}”? O texto dele sai do livro quando você salvar.`)) {
-                mudarEstrutura(tom => ({ capitulos: tom.capitulos.filter((_, i) => i !== atual), atual: Math.max(0, atual - 1) }))
-              }
-            }}><Icone nome="excluir" /></button>
-          </div>
-        </nav>
         <main className="app-editor">
           {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
+            barraDoLivro={{ titulo: <><b>{livro.nome}</b><span aria-hidden="true">›</span><span>{cap.nome}</span></> }}
+            acoes={acoesDoLivro} capitulos={painelCapitulos} capitulo={{ atual: atual + 1, total: capitulos.length }}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} guardarImagem={guardarNoLivro}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}
             aoContarPaginas={total => setPaginasAbertas({ id: cap.id, total })}

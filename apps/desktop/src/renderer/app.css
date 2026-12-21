@@ -67,30 +67,13 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-recentes li > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-recentes li > button:first-child span + span { font-size: 13px; }
 
-.app-livro { height: 100%; display: grid; grid-template-rows: auto auto 1fr; }
-.app-topo { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 14px; background: var(--deep); border-bottom: 1px solid var(--line); }
-.app-logo { width: 26px; height: 26px; flex: none; color: var(--acc); }
-.app-topo h1 { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-.app-topo h1 .app-suave { font-weight: 400; }
-.app-acoes-topo { margin-inline-start: 8px; gap: 4px; }
-.app-acoes-topo button { min-height: 30px; padding: 2px 10px; font-size: 13px; border-color: transparent; background: transparent; }
-.app-acoes-topo button:hover:not(:disabled) { background: var(--panel-2); }
-.app-salvo { margin-inline-start: auto; font-size: 12.5px; color: light-dark(#2f6b45, #8fd0a8); }
-.app-salvo::before { content: "● "; }
-.app-nao-salvo { color: var(--muted); }
-.app-livro > .app-aviso { padding: 0 14px; }
-.app-corpo { min-height: 0; display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); }
-.app-estrutura { min-height: 0; overflow: auto; padding: 12px 10px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
-.app-estrutura h2 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding-inline: 6px; }
-.app-estrutura ol, .app-estrutura ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.app-estrutura li > button { width: 100%; text-align: start; border-color: transparent; background: transparent; overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 8px; }
-.app-estrutura button[aria-current="true"] { background: var(--acc-fundo); color: light-dark(#5c4200, #ffd166); font-weight: 600; }
-.app-pagina { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.app-livro { height: 100%; display: flex; flex-direction: column; }
+.app-livro > .app-aviso { margin: 0; padding: 6px 16px; }
+.app-corpo { flex: 1 1 0; min-height: 0; display: grid; }
 .app-aviso-versao { display: inline-flex; align-items: center; gap: 7px; min-height: 26px; padding: 0 10px; border: 1px solid var(--acc); border-radius: 13px; background: var(--acc-fundo); color: light-dark(#5c4200, #ffd166); font-size: 12.5px; }
 .app-ponto { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); }
-.app-estrutura .app-titulo { font-size: 13px; color: var(--muted); min-height: 28px; padding-block: 2px; }
-.app-editor { min-height: 0; overflow: auto; }
-.app-editor > .runas-tome { min-height: 100%; }
+.app-editor { min-height: 0; overflow: hidden; display: grid; }
+.app-editor > .runas-tome { min-height: 0; height: 100%; }
 
 .app-dialogo { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; width: min(420px, 92vw); }
 .app-dialogo::backdrop { background: rgb(0 0 0 / .45); }
@@ -99,21 +82,4 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-dialogo label { display: grid; gap: 4px; }
 .app-dialogo input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); }
 
-@media (max-width: 720px) {
-  .app-corpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .app-estrutura { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
-}
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
-
-/* Ações do capítulo aberto: "Novo capítulo" com nome; as outras só com ícone (o nome vai na dica e no leitor de tela). */
-.app-ferramentas { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-.app-ferramentas button { min-height: 34px; border-color: transparent; background: transparent; }
-.app-ferramentas button:hover:not(:disabled) { background: var(--panel-2); }
-.app-novo-capitulo { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; padding-inline: 8px 10px; font-size: 13px; }
-.app-so-icone { display: inline-grid; place-items: center; inline-size: 34px; min-width: 34px; padding: 0; }
-.app-ferramentas .tome-icone { inline-size: 17px; block-size: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.app-ferramentas { flex-wrap: wrap; }
-.app-novo-capitulo { flex: 1 1 100%; white-space: nowrap; margin-inline-end: 0; }
-.app-estrutura-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.app-estrutura-topo button { min-height: 28px; padding: 2px 8px; font-size: 12.5px; }
-.app-estrutura-topo button[aria-pressed="true"] { color: var(--acc); border-color: var(--acc); background: var(--acc-fundo); }

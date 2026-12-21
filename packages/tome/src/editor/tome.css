@@ -240,6 +240,17 @@
   font-size: 13px;
 }
 .runas-tome .tome-painel-cabecalho h2 { margin: 0; font: 600 13px/1 var(--tome-fonte); }
+/* A lista de capítulos que o anfitrião põe no painel: número, nome (com reticências) e a página onde começa. */
+.runas-tome .tome-lista-capitulos { flex: 1 1 0; min-block-size: 0; overflow: auto; margin: 0; padding: 8px; list-style: none; display: grid; align-content: start; gap: 2px; }
+.runas-tome :is(.tome-lista-capitulos, .tome-lista-titulos) li { min-inline-size: 0; }
+.runas-tome .tome-lista-titulos { margin: 2px 0 4px; padding: 0; list-style: none; display: grid; gap: 2px; }
+.runas-tome .tome-lista-capitulos button { inline-size: 100%; justify-content: flex-start; gap: 8px; padding-inline: 8px; text-align: start; font-weight: 400; border-color: transparent; background: transparent; }
+.runas-tome .tome-lista-capitulos button[aria-current="true"] { color: var(--tome-foco); background: var(--tome-ativo); font-weight: 600; }
+.runas-tome .tome-lista-numero { flex: none; min-inline-size: 16px; color: var(--tome-suave); font-variant-numeric: tabular-nums; }
+.runas-tome .tome-lista-nome { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.runas-tome .tome-lista-pagina { flex: none; color: var(--tome-suave); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.runas-tome .tome-lista-titulos button { padding-inline-start: 32px; color: var(--tome-suave); }
+.runas-tome .tome-painel-rodape { flex: none; box-sizing: border-box; block-size: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-block-start: 1px solid color-mix(in srgb, var(--tome-linha) 60%, transparent); }
 .runas-tome .tome-painel-subtitulo { color: var(--tome-suave); }
 .runas-tome .tome-painel-botoes { margin-inline-start: auto; display: flex; gap: 4px; }
 .runas-tome .tome-painel-abas { padding-inline: 8px; gap: 0; align-items: stretch; }
