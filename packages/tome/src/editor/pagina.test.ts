@@ -29,7 +29,8 @@ describe("configurar página", () => {
     expect(lerPagina({ tamanho: "personalizado", largura: 10, altura: 200 })).toBeUndefined()
     expect(lerPagina({ margens: { cima: 10, baixo: 10, interna: 10 } })).toBeUndefined()
     expect(lerPagina({ cabecalho: { esquerda: "linha\num" } })).toEqual({ cabecalho: { esquerda: "linha um" } })
-    expect(lerPagina({ inicio: 1, numeracao: "x" })).toBeUndefined()
+    expect(lerPagina({ inicio: 1, numeracao: "x" })).toEqual({ inicio: 1 })
+    expect(lerPagina({ inicio: 0, numeracao: "x" })).toBeUndefined()
     expect(lerPagina("A4")).toBeUndefined()
   })
 

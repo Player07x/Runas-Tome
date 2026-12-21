@@ -6,7 +6,7 @@ import { listaDoCursor } from "./listas"
 import { estadoNota, type EstadoNota } from "./notas"
 import { estadoReferencia, type EstadoReferencia } from "./referencias"
 import { estadoTabela, type EstadoTabela } from "./tabelas"
-import { estadoColunas, type EstadoColunas } from "./colunas"
+import { estadoColunas, estadoSecao, mesmaSecao, type EstadoColunas, type EstadoSecao } from "./colunas"
 import { mesmasColunas, type PaginaTema } from "../nucleo/estilos"
 import { paginaDoTema } from "./pagina"
 import { estadoQuebra, type TipoQuebra } from "./quebras"
@@ -102,6 +102,8 @@ export type EstadoFormatacao = {
   colunas: EstadoColunas
   /** A página do tema do documento (Configurar página); sem ela, a do manual. */
   pagina: PaginaTema | undefined
+  /** A seção de página do cursor (quebras de seção e página própria). */
+  secao: EstadoSecao
   /** A quebra antes do parágrafo do cursor; `undefined` quando ali não cabe quebra. */
   quebra: TipoQuebra | null | undefined
   /** Presente com o cursor numa ficha de RPG (ou com os campos dela selecionados). */
@@ -151,6 +153,7 @@ export function estadoFormatacao(estado: EditorState): EstadoFormatacao {
     referencia: estadoReferencia(estado),
     colunas: estadoColunas(estado),
     pagina: paginaDoTema(estado.doc.attrs.tomeEstilos),
+    secao: estadoSecao(estado),
     quebra: estadoQuebra(estado),
     ficha: estadoFicha(estado),
     objeto: objetoSelecionado(estado),
@@ -173,5 +176,5 @@ export function mesmaFormatacao(a: EstadoFormatacao | null, b: EstadoFormatacao)
     a.referencia.podeInserir === b.referencia.podeInserir && a.quebra === b.quebra &&
     mesmasColunas(a.colunas.colunas, b.colunas.colunas) && a.colunas.temSelecao === b.colunas.temSelecao &&
     a.colunas.podeMarcar === b.colunas.podeMarcar && mesmaFicha(a.ficha, b.ficha) &&
-    mesmoObjeto(a.objeto, b.objeto) && a.pagina === b.pagina
+    mesmoObjeto(a.objeto, b.objeto) && a.pagina === b.pagina && mesmaSecao(a.secao, b.secao)
 }

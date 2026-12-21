@@ -540,7 +540,8 @@ class Janela {
     }
     this.gruposPendentes.clear()
     this.geoAnterior = g
-    const largura = g.folhas[0]?.pagina.modelo.largura ?? 0
+    // Com seções de folhas diferentes (uma em paisagem), o palco tem a largura da folha mais larga.
+    const largura = g.folhas.reduce((maior, f) => Math.max(maior, f.pagina.modelo.largura), 0)
     if (this.larguraDoPalco !== largura) {
       this.palco.style.width = `${largura}px`
       this.larguraDoPalco = largura
@@ -687,11 +688,11 @@ export class EditorPaginado {
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
       this.modelo = this.modeloPara(doc)
-      const livro = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
+      const livro = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1, this.paginaDeSecao) }
       let composto = anterior ? this.paginador.recompor(livro, anterior.composto) : this.paginador.compor(livro)
       // O sumário mostra a página de cada título: se alguma mudou, compõe de novo com os números novos.
       for (let i = 0; i < 3 && this.conversor.atualizarPaginas(composto); i++) {
-        const refeito = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1) }
+        const refeito = { secoes: this.conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: this.modelo }, doc.attrs.tomeEstilos, this.modelo.colunas === 1, this.paginaDeSecao) }
         composto = this.paginador.recompor(refeito, composto)
       }
       const geo = geometria(composto, anterior?.geometria)
@@ -899,6 +900,9 @@ export class EditorPaginado {
     }
     this.janela?.redesenhar()
   }
+
+  /** O modelo de uma seção com página própria, estreitado como o do documento. */
+  private paginaDeSecao = (pagina: PaginaTema) => modeloEditavel(Math.floor(this.espaco / this.escala), pagina)
 
   /** O modelo da página para o espaço e o zoom de agora, com a página do tema de `doc`. */
   private modeloPara(doc: Node): ModeloPagina {

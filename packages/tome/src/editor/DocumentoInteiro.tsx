@@ -82,7 +82,8 @@ function CapituloPintado({ capitulo, indice, inicio, aoClicar, resolverImagem }:
     return c
   }, [capitulo, resolverImagem, chave])
   const altura = composicao.paginas.reduce((h, p) => h + p.modelo.altura + VAO, 0)
-  const largura = composicao.paginas[0]?.modelo.largura ?? 794
+  // Com seções de folhas diferentes, a área tem a largura da mais larga (as outras ficam no centro).
+  const largura = composicao.paginas.reduce((maior, p) => Math.max(maior, p.modelo.largura), 0) || 794
 
   // Só os capítulos perto da tela ficam pintados: um livro longo não enche a memória. A conta é feita aqui, pela caixa
   // do capítulo, e refeita quando algo rola ou o observador avisa (ele sozinho não avisa com a janela escondida).

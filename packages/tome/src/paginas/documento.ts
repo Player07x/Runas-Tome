@@ -1,5 +1,5 @@
 import type { Node } from "prosemirror-model"
-import { catalogoEstilos, folhaDaPagina, lerColunas, lerEstilos, type Colunas, type EstilosDocumento, type FaixasTema, type FonteTema, type PaginaTema } from "../nucleo/estilos"
+import { catalogoEstilos, folhaDaPagina, lerEstilos, lerSecao, type Colunas, type EstilosDocumento, type FaixasTema, type FonteTema, type MarcaSecao, type PaginaTema } from "../nucleo/estilos"
 import { esquema } from "../nucleo/esquema"
 import { bordasDaCelula, cor, estiloDaTabela, grade, largurasDaTabela, verticalDaCelula } from "../nucleo/tabelas"
 import { lerMarkdown } from "../nucleo/markdown/ler"
@@ -210,36 +210,44 @@ export class ConversorDocumento {
   }
 
   /**
-   * Como `secaoDeGrupos`, mas dividido nas seções de colunas: as colunas do tema do documento valem do começo, e cada
-   * bloco do topo com `secao` abre uma seção contínua com as colunas dele. `umaColuna`: o editor estreito ignora as
-   * colunas (mas não as seções).
+   * Como `secaoDeGrupos`, mas dividido nas seções: as colunas e a página do tema do documento valem do começo, e cada
+   * bloco do topo com `secao` abre ali uma seção (contínua, ou numa página nova com a página dela). `umaColuna`: o
+   * editor estreito ignora as colunas (mas não as seções). `modeloPara`: o modelo de uma página de seção (o editor
+   * estreita a folha como faz com a do documento).
    */
   secoesDeGrupos(grupos: readonly Node[], opcoes: Partial<Omit<Secao, "blocos">> = {},
-    preferencias: unknown = grupos[0]?.attrs.tomeEstilos, umaColuna = false): Secao[] {
+    preferencias: unknown = grupos[0]?.attrs.tomeEstilos, umaColuna = false,
+    modeloPara: (pagina: PaginaTema) => ModeloPagina = p => modeloDaPagina(p)): Secao[] {
     const base = this.secaoDeGrupos(grupos, opcoes, preferencias)
-    const modelo = (c: Colunas | undefined) => this.modeloComColunas(base.modelo, umaColuna ? { n: 1 } : c)
-    const marcas = new Map<object, Colunas>()
+    const modelo = (m: ModeloPagina, c: Colunas | undefined) => this.modeloComColunas(m, umaColuna ? { n: 1 } : c)
+    const marcas = new Map<object, MarcaSecao>()
     for (const grupo of grupos) grupo.forEach(no => {
-      const c = lerColunas(no.attrs.secao)
-      if (c) marcas.set(no, c)
+      const m = lerSecao(no.attrs.secao)
+      if (m) marcas.set(no, m)
     })
-    if (!marcas.size) return [{ ...base, modelo: modelo(this.tema.colunas) }]
-    const partes: { colunas: Colunas | undefined; blocos: Bloco[] }[] = [{ colunas: this.tema.colunas, blocos: [] }]
+    if (!marcas.size) return [{ ...base, modelo: modelo(base.modelo, this.tema.colunas) }]
+    type Parte = { colunas: Colunas | undefined; comeca: Secao["comeca"]; pagina?: PaginaTema; blocos: Bloco[] }
+    const partes: Parte[] = [{ colunas: this.tema.colunas, comeca: base.comeca, blocos: [] }]
     for (const bloco of base.blocos) {
-      const c = marcas.get(bloco.chave)
-      if (c) {
+      const m = marcas.get(bloco.chave)
+      if (m) {
         marcas.delete(bloco.chave)
-        if (partes.at(-1)!.blocos.length) partes.push({ colunas: c, blocos: [] })
-        else partes.at(-1)!.colunas = c
+        const atual = partes.at(-1)!
+        // No começo do capítulo a seção já abre numa página nova: só valem as colunas e a página.
+        if (!atual.blocos.length) Object.assign(atual, { colunas: m.colunas ?? atual.colunas, pagina: m.pagina ?? atual.pagina })
+        else partes.push({ colunas: m.colunas ?? atual.colunas, comeca: m.comeca ?? "continua", pagina: m.comeca ? m.pagina : atual.pagina, blocos: [] })
       }
       partes.at(-1)!.blocos.push(bloco)
     }
     // Como no Word: as colunas só se equilibram quando uma quebra de seção contínua termina a seção. No fim do
     // capítulo, a primeira coluna enche antes e a segunda recebe o que sobra.
-    const equilibrar = (i: number) => i < partes.length - 1
-    return partes.map((p, i) => i === 0 ? { ...base, equilibrar: equilibrar(i), modelo: modelo(p.colunas), blocos: p.blocos } : {
-      ...base, chave: this.chavesSecoes[i - 1] ??= {}, comeca: "continua", semCabecalhoNaPrimeira: false, equilibrar: equilibrar(i),
-      numeracao: base.numeracao ? { formato: base.numeracao.formato } : null, modelo: modelo(p.colunas), blocos: p.blocos,
+    const equilibrar = (i: number) => i < partes.length - 1 && partes[i + 1].comeca === "continua"
+    const folha = (p: Parte) => p.pagina ? modeloPara(p.pagina) : base.modelo
+    return partes.map((p, i) => i === 0 ? { ...base, equilibrar: equilibrar(i), modelo: modelo(folha(p), p.colunas), blocos: p.blocos } : {
+      ...base, chave: this.chavesSecoes[i - 1] ??= {}, comeca: p.comeca, semCabecalhoNaPrimeira: false, equilibrar: equilibrar(i),
+      numeracao: p.pagina && p.comeca !== "continua" && (p.pagina.numeracao || p.pagina.inicio) ? numeracaoDaPagina(p.pagina)
+        : base.numeracao ? { formato: base.numeracao.formato } : null,
+      modelo: modelo(folha(p), p.colunas), blocos: p.blocos,
     })
   }
 

@@ -124,9 +124,35 @@ export function lerPagina(v: unknown): PaginaTema | undefined {
   if (cabecalho) p.cabecalho = cabecalho
   if (rodape) p.rodape = rodape
   if (a.numeracao === "romano" || a.numeracao === "romano-maiusculo" || a.numeracao === "arabico") p.numeracao = a.numeracao
-  if (typeof a.inicio === "number" && Number.isInteger(a.inicio) && a.inicio >= 1 && a.inicio <= 9999 && a.inicio !== 1) p.inicio = a.inicio
+  if (typeof a.inicio === "number" && Number.isInteger(a.inicio) && a.inicio >= 1 && a.inicio <= 9999) p.inicio = a.inicio
   if (a.primeiraSemCabecalho === false) p.primeiraSemCabecalho = false
   return Object.keys(p).length ? p : undefined
+}
+
+/**
+ * O marcador de seção de um bloco do topo (atributo `secao`, só no auxiliar). Arquivos de antes da 0.11 têm só as
+ * colunas (`{ n, vao, fio }`, seção contínua). Desde a 0.11 a seção pode começar numa página nova (`comeca`) e ter a
+ * própria página (`pagina`, o papel, as margens e as faixas dela); sem `n`, as colunas continuam as da seção de antes.
+ */
+export type MarcaSecao = { colunas?: Colunas; comeca?: "pagina" | "direita"; pagina?: PaginaTema }
+
+export function lerSecao(v: unknown): MarcaSecao | undefined {
+  const a = objeto(v), m: MarcaSecao = {}
+  const colunas = lerColunas(v)
+  if (colunas) m.colunas = colunas
+  if (a.comeca === "pagina" || a.comeca === "direita") {
+    m.comeca = a.comeca
+    // Uma folha diferente só cabe numa página nova.
+    const pagina = lerPagina(a.pagina)
+    if (pagina) m.pagina = pagina
+  }
+  return m.colunas || m.comeca ? m : undefined
+}
+
+/** O valor do atributo `secao` para o marcador `m` (`null` quando não sobra nada). */
+export function escreverSecao(m: MarcaSecao | undefined): Record<string, unknown> | null {
+  if (!m || !m.colunas && !m.comeca) return null
+  return { ...m.colunas, ...m.comeca ? { comeca: m.comeca } : {}, ...m.comeca && m.pagina ? { pagina: m.pagina } : {} }
 }
 
 /** A largura e a altura da folha (mm), com a orientação. */
