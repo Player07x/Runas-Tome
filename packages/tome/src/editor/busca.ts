@@ -47,3 +47,20 @@ export function substituirOcorrencias(estado: EditorState, lugares: readonly Oco
   }
   return tr
 }
+
+/**
+ * Onde está, no texto de um parágrafo, a palavra do corretor (`palavra`) que toca o cursor (`cursor`, contado no
+ * mesmo texto). O corretor do Chromium marca só um pedaço quando a palavra tem hífen ou apóstrofo ("vindu" em
+ * "bem-vindu"), por isso a palavra não é expandida até os separadores: vale a ocorrência que toca o cursor e não
+ * está colada a outra letra. Sem ela, null.
+ */
+export function palavraEmVolta(texto: string, cursor: number, palavra: string): { de: number; ate: number } | null {
+  if (!palavra) return null
+  const letra = /[\p{L}\p{M}\p{N}]/u
+  for (let i = texto.indexOf(palavra, Math.max(0, cursor - palavra.length)); i >= 0 && i <= cursor; i = texto.indexOf(palavra, i + 1)) {
+    const antes = i > 0 ? texto[i - 1]! : "", depois = texto[i + palavra.length] ?? ""
+    if (letra.test(antes) || letra.test(depois)) continue
+    return { de: i, ate: i + palavra.length }
+  }
+  return null
+}

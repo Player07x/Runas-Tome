@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { EditorState } from "prosemirror-state"
 import { history, undo } from "prosemirror-history"
 import { lerMarkdown } from "../nucleo/markdown/ler"
-import { localizar, substituirOcorrencias } from "./busca"
+import { localizar, palavraEmVolta, substituirOcorrencias } from "./busca"
 import { DocumentoDaVista } from "./documento"
 
 function abrir(md: string) {
@@ -48,5 +48,25 @@ describe("localizar e substituir", () => {
     const tr = substituirOcorrencias(estado, localizar(estado.doc, "rosa"), "")
     expect(tr.doc.firstChild?.childCount).toBe(2)
     expect(tr.doc.textContent).toBe(" e lírio. solta.")
+  })
+})
+
+describe("palavra do corretor em volta do cursor", () => {
+  it("acha a palavra inteira quando o corretor marca ela toda", () => {
+    expect(palavraEmVolta("um dragao azul", 5, "dragao")).toEqual({ de: 3, ate: 9 })
+  })
+  it("com hífen ou apóstrofo, troca só o pedaço que o corretor marcou", () => {
+    expect(palavraEmVolta("seja bem-vindu aqui", 11, "vindu")).toEqual({ de: 9, ate: 14 })
+    expect(palavraEmVolta("seja bem-vindu aqui", 14, "vindu")).toEqual({ de: 9, ate: 14 })
+    expect(palavraEmVolta("copo d’aguaa", 9, "aguaa")).toEqual({ de: 7, ate: 12 })
+  })
+  it("a palavra com hífen inteira também vale", () => {
+    expect(palavraEmVolta("seja bem-vindu aqui", 6, "bem-vindu")).toEqual({ de: 5, ate: 14 })
+  })
+  it("não troca um pedaço de outra palavra nem longe do cursor", () => {
+    expect(palavraEmVolta("vinduzinho", 2, "vindu")).toBeNull()
+    expect(palavraEmVolta("vindu e mais vindu", 10, "vindu")).toBeNull()
+    expect(palavraEmVolta("vindu e mais vindu", 15, "vindu")).toEqual({ de: 13, ate: 18 })
+    expect(palavraEmVolta("abc", 1, "")).toBeNull()
   })
 })
