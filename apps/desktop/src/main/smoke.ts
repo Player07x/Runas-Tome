@@ -228,6 +228,24 @@ export const roteiro = (escrever: boolean) => `(async () => {
     const estrela = await esperar(() => document.querySelector("[role=menu] [aria-label=Estrela]"))
     estrela?.click()
     ob.forma = !!(await esperar(() => document.querySelectorAll("[data-tome-objeto] img[src^='data:image/svg+xml']").length > 0))
+    // Arrastar a forma pelo texto (0.12.2): o bloco sai e volta no outro lugar, e a forma tem de ser pintada onde as
+    // alças ficam (antes, ela perdia a caixa e era pintada na largura toda do texto, longe das alças).
+    const svg = () => document.querySelector("[data-tome-objeto] img[src^='data:image/svg+xml']")
+    const caixa = el => { const q = el?.getBoundingClientRect(); return q ? [q.left, q.top, q.width, q.height].map(Math.round) : null }
+    const forma = svg()
+    if (forma) {
+      const a = forma.getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, antes = caixa(forma)
+      // Solta no meio da última palavra do capítulo (fora do texto, a forma fica onde estava).
+      const palavra = [...document.querySelectorAll(".tome-superficie .tome-peca")].filter(p => p.textContent.trim().length > 3 && !p.closest("[data-tome-objeto]")).at(-1)
+      const b = palavra?.getBoundingClientRect(), x1 = b ? b.left + b.width / 2 : x, y1 = b ? b.top + b.height / 2 : y + 144
+      const evento = (tipo, el, t) => el.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, clientX: x + (x1 - x) * t, clientY: y + (y1 - y) * t, button: 0, buttons: tipo === "mouseup" ? 0 : 1, detail: 1 }))
+      evento("mousedown", forma, 0)
+      for (let k = 1; k <= 8; k++) { evento("mousemove", document, k / 8); await new Promise(r => setTimeout(r, 20)) }
+      evento("mouseup", document, 1)
+      await new Promise(r => setTimeout(r, 600))
+      const depois = caixa(svg()), alcas = caixa(document.querySelector(".tome-alca-caixa"))
+      ob.arrastou = { antes, depois, alcas, moveu: JSON.stringify(depois) !== JSON.stringify(antes), junto: !!depois && !!alcas && depois.every((v, i) => Math.abs(v - alcas[i]) <= 2) }
+    }
   }
   nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
   r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
@@ -259,10 +277,11 @@ export function passou(r: ResultadoSmoke): boolean {
   if (!r.escrever) return base
   const arquivo = r.arquivo as { editado: boolean; intacto: boolean; estiloTabela: boolean; imagem: boolean; forma: boolean } | undefined
   const tabela = r.tabela as { celulas?: number; fundoCabecalho?: unknown } | undefined
-  const objetos = r.objetos as { imagem?: boolean; abaImagem?: boolean; forma?: boolean } | undefined
+  const objetos = r.objetos as { imagem?: boolean; abaImagem?: boolean; forma?: boolean; arrastou?: { moveu?: boolean; junto?: boolean } } | undefined
   return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true &&
     (tabela?.celulas ?? 0) >= 4 && typeof tabela?.fundoCabecalho === "string" && arquivo.estiloTabela === true &&
-    objetos?.imagem === true && objetos.abaImagem === true && objetos.forma === true && arquivo.imagem === true && arquivo.forma === true
+    objetos?.imagem === true && objetos.abaImagem === true && objetos.forma === true && arquivo.imagem === true && arquivo.forma === true &&
+    objetos.arrastou?.moveu === true && objetos.arrastou.junto === true
 }
 
 /** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */
