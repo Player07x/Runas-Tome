@@ -14,7 +14,7 @@ import type { PaginaTema } from "../nucleo/estilos"
 import { paginaDoTema } from "./pagina"
 import { Paginador, type Composicao } from "../paginas/paginar"
 import { linhasDaPagina, type ColunaPosta, type LinhaPosta, type LinhaTabelaPosta, type Pagina } from "../paginas/resultado"
-import { localizar, substituirOcorrencias, type OpcoesBusca } from "./busca"
+import { localizar, palavraEmVolta, substituirOcorrencias, type OpcoesBusca } from "./busca"
 import { dividirGrupos, juntarNaDivisa } from "./comandos"
 import { alternarMarca, MARCAS } from "./formatacao"
 import { diminuirRecuoLista, enterLista, recuarLista } from "./listas"
@@ -939,6 +939,7 @@ export class EditorPaginado {
 
   /**
    * Troca a palavra em volta do cursor (a do corretor ortográfico) por outra; só se a palavra ali for mesmo `antiga`.
+   * Em "bem-vindu", o corretor marca só "vindu", e é só ela que muda.
    */
   trocarPalavra(antiga: string, nova: string): boolean {
     const { $from, empty, from, to } = this.view.state.selection
@@ -947,12 +948,9 @@ export class EditorPaginado {
     if (!empty && this.view.state.doc.textBetween(from, to) === antiga) { inicio = from; fim = to }
     else {
       const texto = $from.parent.textBetween(0, $from.parent.content.size, undefined, "\ufffc")
-      const letra = /[\p{L}\p{M}\p{N}'’-]/u
-      let a = $from.parentOffset, b = a
-      while (a > 0 && letra.test(texto[a - 1])) a--
-      while (b < texto.length && letra.test(texto[b])) b++
-      if (texto.slice(a, b) !== antiga) return false
-      inicio = $from.start() + a; fim = $from.start() + b
+      const lugar = palavraEmVolta(texto, $from.parentOffset, antiga)
+      if (!lugar) return false
+      inicio = $from.start() + lugar.de; fim = $from.start() + lugar.ate
     }
     this.view.dispatch(this.view.state.tr.insertText(nova, inicio, fim).scrollIntoView())
     this.view.focus()
