@@ -175,7 +175,8 @@ export const mesmaSecao = (a: EstadoSecao, b: EstadoSecao) => a.comeca === b.com
 
 /**
  * Quebra de seção, como no Word: no meio do parágrafo, divide ali e a parte de baixo abre a seção nova; no começo, a
- * seção começa no próprio parágrafo. `null` tira a quebra de seção do bloco do cursor (as colunas dele ficam).
+ * seção começa no próprio parágrafo; no fim, começa no parágrafo seguinte (um parágrafo vazio não fica no .md e
+ * levaria a seção embora ao salvar). `null` tira a quebra de seção do bloco do cursor (as colunas dele ficam).
  */
 export function quebraDeSecao(tipo: QuebraSecao | null): Command {
   return (estado, dispatch) => {
@@ -193,12 +194,18 @@ export function quebraDeSecao(tipo: QuebraSecao | null): Command {
     }
     if ($c.parentOffset > 0) {
       if (!dispatch) return true
-      const attrs: Record<string, unknown> = { ...$c.parent.attrs, id: null, ancora: null, secao: null, quebraAntes: null }
-      if (Object.hasOwn(attrs, "capitular")) attrs.capitular = false
-      tr.split($c.pos, 1, [{ type: $c.parent.type, attrs }])
-      tr.setSelection(TextSelection.create(tr.doc, $c.pos + 2))
-      topo = blocosDoTopo(tr.doc)
-      i = indiceEm(topo, tr.selection.from)
+      const seguinte = topo[i + 1]
+      if ($c.parentOffset === $c.parent.content.size && seguinte && marcavel(seguinte.no)) {
+        tr.setSelection(TextSelection.create(tr.doc, seguinte.pos + 1))
+        i += 1
+      } else {
+        const attrs: Record<string, unknown> = { ...$c.parent.attrs, id: null, ancora: null, secao: null, quebraAntes: null }
+        if (Object.hasOwn(attrs, "capitular")) attrs.capitular = false
+        tr.split($c.pos, 1, [{ type: $c.parent.type, attrs }])
+        tr.setSelection(TextSelection.create(tr.doc, $c.pos + 2))
+        topo = blocosDoTopo(tr.doc)
+        i = indiceEm(topo, tr.selection.from)
+      }
     } else if (i === 0) return false
     if (!dispatch) return true
     const m = lerSecao(topo[i].no.attrs.secao)

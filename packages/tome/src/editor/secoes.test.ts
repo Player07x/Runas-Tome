@@ -113,6 +113,32 @@ describe("seções com página própria", () => {
     expect(depois.slice(0, primeiraDaSecao).every(n => /^[ivx]+$/.test(n))).toBe(true)
   })
 
+  it("no fim do parágrafo, a seção começa no parágrafo seguinte e continua lá depois de salvar e reabrir", () => {
+    let { documento, estado, original } = abrir()
+    const blocos = (e: EditorState) => { let n = 0; e.doc.descendants(no => { if (no.isTextblock) n++ }); return n }
+    const antes = blocos(estado)
+    estado = cursor(estado, noParagrafo(estado, 10, "Parágrafo 10 do teste das seções.".length))
+    estado = aplicar(estado, quebraDeSecao("pagina"))
+    // Sem parágrafo vazio: ele não fica no .md e levaria a seção embora ao salvar.
+    expect(blocos(estado)).toBe(antes)
+    expect(estado.selection.$from.parent.textContent).toBe("Parágrafo 11 do teste das seções.")
+    estado = aplicar(estado, definirPaginaDaSecao({ paisagem: true }))
+    expect(estadoSecao(estado)).toMatchObject({ comeca: "pagina", emSecao: true, propria: true })
+    const salvo = salvarPar(documento.projetar(estado.doc).doc, original.fonte, original.aux ?? undefined)
+    const reaberto = abrirPar(salvo.md, salvo.aux)
+    const marcas: { texto: string; secao: unknown }[] = []
+    reaberto.doc.descendants(no => { if (no.attrs.secao) marcas.push({ texto: no.textContent, secao: lerSecao(no.attrs.secao) }) })
+    expect(marcas).toEqual([{ texto: "Parágrafo 11 do teste das seções.", secao: { comeca: "pagina", pagina: { paisagem: true } } }])
+  })
+
+  it("no fim do último parágrafo, a seção ainda abre num parágrafo novo para escrever", () => {
+    let { estado } = abrir("Um.\n\nDois.\n")
+    estado = cursor(estado, noParagrafo(estado, 1, "Dois.".length))
+    estado = aplicar(estado, quebraDeSecao("pagina"))
+    expect(estado.selection.$from.parent.textContent).toBe("")
+    expect(estadoSecao(estado)).toMatchObject({ comeca: "pagina", emSecao: true })
+  })
+
   it("não abre seção no começo do capítulo", () => {
     const { estado } = abrir()
     const noComeco = cursor(estado, noParagrafo(estado, 0))
