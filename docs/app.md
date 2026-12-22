@@ -25,6 +25,12 @@ e Windows); o Android vem na segunda parte da fase 8.
 - **Logo** (`src/compartilhado/logo.ts`): a geometria da logo para a interface (`Logo.tsx`) e para o ícone
   (`build/icon.svg`, conferido por teste). Mudou a logo? Os comandos para gerar o SVG e o PNG de novo estão no começo de
   `scripts/gerar-icone.cjs`.
+- **Barra de título** (`src/main/barra.ts`, `src/main/tema-gtk.ts`, `src/renderer/BotoesDaJanela.tsx`): sem a barra do
+  sistema, os botões da janela ficam na barra do livro. No Linux a janela não tem moldura e os botões são do app, com
+  as imagens que o tema GTK põe em `.titlebar .titlebutton.close` etc. (lidas do `gtk.css` do tema, só dentro da pasta
+  dele) e na ordem do `button-layout` do GNOME; no Windows, os do sistema por cima do canto (Window Controls Overlay).
+  A escolha "Barra de título do sistema" fica em `janela.json` no perfil e vale ao reabrir. No smoke, o tema do
+  sistema não é lido (as capturas saem iguais em qualquer PC).
 - **Mesma versão do pacote**: `apps/desktop/package.json` e `packages/tome/package.json` andam juntos (um teste
   confere).
 

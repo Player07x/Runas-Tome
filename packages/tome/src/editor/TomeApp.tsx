@@ -87,7 +87,14 @@ export type TomeAppProps = {
    * à direita, as `acoes` do anfitrião (Exportar, Configurações). Sem ela (no Codex), a barra é a do anfitrião, e
    * desfazer, refazer e as `acoes` vão para a ponta direita da linha das abas.
    */
-  barraDoLivro?: { titulo: ReactNode }
+  barraDoLivro?: {
+    titulo: ReactNode
+    /**
+     * Os botões da janela (minimizar, maximizar, fechar), quando o app sozinho tira a barra do sistema: `inicio` vai
+     * antes da marca e `fim` depois das ações, como o sistema ordena. Com eles, o vão da barra arrasta a janela.
+     */
+    janela?: { inicio?: ReactNode; fim?: ReactNode }
+  }
   /**
    * O corretor ortográfico do anfitrião (no app do PC, o do Chromium). Com ele, o botão direito no texto deixa o evento
    * seguir até o anfitrião, que responde em `aoClicar` com a palavra errada e as sugestões; elas entram no topo do menu.
@@ -631,19 +638,28 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         encontrar(undefined, e.shiftKey ? -1 : 1)
       }
     }}>
-      {barraDoLivro && <header className="tome-barra-livro">
+      {barraDoLivro && <header className="tome-barra-livro" data-tome-arrastar={barraDoLivro.janela ? "" : undefined}>
+        {barraDoLivro.janela?.inicio}
         <span className="tome-marca" aria-hidden="true"><Icone nome="livro" /></span>
         <div className="tome-barra-titulo">{barraDoLivro.titulo}</div>
         {estadoSalvo}
-        <div className="tome-barra-grupo" role="group" aria-label="Histórico">{desfazerRefazer}</div>
+        <div className="tome-barra-grupo tome-barra-historico" role="group" aria-label="Histórico">{desfazerRefazer}</div>
         <span className="tome-ferramentas-vao" />
         {/* Na tela estreita, as ações do anfitrião vão para um menu (regra 5: nada quebra nem passa da janela). */}
         {acoesDoAnfitriao && <div className="tome-barra-grupo tome-acoes-largas">{acoesDoAnfitriao}</div>}
         {acoesDoAnfitriao && <div className="tome-acoes-estreitas">
           <Suspenso rotulo="Ações" nome="Ações do livro" forma="pequeno" papel="dialog" classe="tome-acoes-menu">
-            {() => <div className="tome-acoes-lista">{acoesDoAnfitriao}</div>}
+            {() => <div className="tome-acoes-lista">
+              {/* Com os botões da janela na barra, a tela de celular não tem lugar para o histórico: ele vem para cá. */}
+              {barraDoLivro.janela && <div className="tome-acoes-historico" role="group" aria-label="Histórico">
+                <button type="button" onMouseDown={segurar} onClick={() => editor.current?.historico("desfazer")}><Icone nome="desfazer" />Desfazer</button>
+                <button type="button" onMouseDown={segurar} onClick={() => editor.current?.historico("refazer")}><Icone nome="refazer" />Refazer</button>
+              </div>}
+              {acoesDoAnfitriao}
+            </div>}
           </Suspenso>
         </div>}
+        {barraDoLivro.janela?.fim}
       </header>}
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
@@ -748,7 +764,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
                     e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]")[i]?.focus()
                   }}>{p.nome}</button>)}
               </div>
-              : <div className="tome-painel-cabecalho"><h2>Inspetor</h2><span className="tome-painel-subtitulo">parágrafo e trecho</span></div>}
+              : <div className="tome-painel-cabecalho"><h2>Inspetor</h2><span className="tome-painel-subtitulo">{formato?.objeto ? (formato.objeto.tipo === "quadro" ? "caixa de texto" : "imagem ou forma") : "parágrafo e trecho"}</span></div>}
             <div id={inspetorId + "-conteudo"} className="tome-painel-conteudo" role={direita.length > 1 ? "tabpanel" : undefined}
               aria-labelledby={direita.length > 1 ? inspetorId + "-aba-" + abaDaDireita : undefined}>
               {abaDaDireita === "inspetor"

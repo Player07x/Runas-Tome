@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron"
-import { IPC, type PonteTome } from "../compartilhado/ipc"
+import { ARGUMENTO_DA_BARRA, IPC, type PonteTome } from "../compartilhado/ipc"
+import type { ModoDaBarra } from "../compartilhado/janela"
+
+const modo = process.argv.find(a => a.startsWith(ARGUMENTO_DA_BARRA))?.slice(ARGUMENTO_DA_BARRA.length)
 
 // A janela só vê estas funções: nada de caminhos livres, nada de Node.
 const ponte: PonteTome = {
@@ -20,6 +23,18 @@ const ponte: PonteTome = {
     ipcRenderer.on(IPC.menuPedido, (_: unknown, pedido: Parameters<typeof fn>[0]) => { if (!fn(pedido)) ipcRenderer.send(IPC.menuNativo) })
   },
   adicionarPalavra: palavra => ipcRenderer.send(IPC.adicionarPalavra, palavra),
+  janela: {
+    modo: modo === "propria" || modo === "sobreposta" ? modo : "sistema" satisfies ModoDaBarra,
+    estado: () => ipcRenderer.invoke(IPC.barra),
+    aoMudar: fn => {
+      const ouvir = (_: unknown, barra: Parameters<typeof fn>[0]) => fn(barra)
+      ipcRenderer.on(IPC.mudouBarra, ouvir)
+      return () => { ipcRenderer.removeListener(IPC.mudouBarra, ouvir) }
+    },
+    botao: botao => ipcRenderer.send(IPC.botaoDaJanela, botao),
+    escolher: barra => ipcRenderer.invoke(IPC.escolherBarra, barra),
+    reabrir: () => ipcRenderer.invoke(IPC.reabrir),
+  },
   atualizacao: {
     estado: () => ipcRenderer.invoke(IPC.atualizacao),
     procurar: () => ipcRenderer.invoke(IPC.procurarAtualizacao),

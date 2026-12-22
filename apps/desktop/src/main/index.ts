@@ -2,7 +2,9 @@ import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron"
-import { IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
+import { ARGUMENTO_DA_BARRA, IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
+import { BOTOES, type BotaoDaJanela } from "../compartilhado/janela"
+import { Barras } from "./barra"
 import { alvoDeste, Atualizador } from "./atualizacoes"
 import { comExtensao, gravarComSeguranca, lerLivro, livroDaLinhaDeComando, nomeDoLivro } from "./arquivos"
 import { attachContextMenu, configureSpellchecker, installDictionary, spellcheckPassed, spellcheckReport } from "./ortografia"
@@ -37,6 +39,13 @@ const atualizador = new Atualizador({
   livrosSujos: () => [...janelas.values()].some(j => j.sujo),
   sair: () => app.quit(),
   reiniciar: executavel => { app.relaunch({ execPath: executavel }); app.exit(0) },
+})
+
+// No smoke, o tema do sistema fica de fora: as capturas do CI e as de qualquer PC saem iguais.
+const barras = new Barras(app.getPath("userData"), {
+  plataforma: process.platform,
+  lerTema: !smoke,
+  avisar: (janela, barra) => janela.webContents.send(IPC.mudouBarra, barra),
 })
 
 function janelaDe(evento: IpcMainInvokeEvent | Electron.IpcMainEvent): Janela {
@@ -128,6 +137,29 @@ function registrarIpc() {
   handle(IPC.atualizacaoAutomatica, (_j, ligada) => atualizador.definirAutomatica(ligada === true))
   ipcMain.on(IPC.estado, (evento, sujo) => { janelaDe(evento).sujo = sujo === true })
   ipcMain.on(IPC.fecharLivro, evento => { const j = janelaDe(evento); j.caminho = null; j.sujo = false })
+  handle(IPC.barra, j => barras.estado(j.janela))
+  ipcMain.on(IPC.botaoDaJanela, (evento, botao) => {
+    const { janela } = janelaDe(evento)
+    if (!BOTOES.includes(botao as BotaoDaJanela)) return
+    if (botao === "minimizar") janela.minimize()
+    else if (botao === "fechar") janela.close()
+    else if (janela.isFullScreen()) janela.setFullScreen(false)
+    else if (janela.isMaximized()) janela.unmaximize()
+    else janela.maximize()
+  })
+  handle(IPC.escolherBarra, async (_j, barra) => {
+    if (barra !== "app" && barra !== "sistema") throw new Error("Parâmetro inválido: barra.")
+    await barras.escolher(barra)
+  })
+  handle(IPC.reabrir, () => {
+    if ([...janelas.values()].some(j => j.sujo)) return false
+    // No AppImage, o executável de agora some quando o app fecha: reabre pelo arquivo .AppImage. O livro da linha de
+    // comando fica de fora (a janela pode já estar em outro livro, ou no Início).
+    const args = process.argv.slice(1).filter(a => !/\.tom$/i.test(a))
+    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args } : { args })
+    app.exit(0)
+    return true
+  })
   ipcMain.on(IPC.fechar, evento => {
     const j = janelaDe(evento)
     j.podeFechar = true
@@ -139,8 +171,13 @@ function criarJanela(inicial: string | null): BrowserWindow {
   const janela = new BrowserWindow({
     width: 1360, height: 900, minWidth: 360, minHeight: 560,
     backgroundColor: "#11131a", title: "Runas-Tome", show: !smoke || visual,
-    webPreferences: { preload: join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+    ...barras.opcoes(),
+    webPreferences: {
+      preload: join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true,
+      additionalArguments: [ARGUMENTO_DA_BARRA + barras.modoAtual],
+    },
   })
+  barras.ligar(janela)
   const j: Janela = { janela, inicial, caminho: null, sujo: false, podeFechar: false }
   const id = janela.webContents.id
   janelas.set(id, j)
@@ -225,12 +262,13 @@ app.on("second-instance", (_e, argv, pasta) => {
   }
 })
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   // Sem menu: os atalhos (Ctrl+S, Ctrl+O…) são da janela, e recarregar a página perderia o que não foi salvo.
   Menu.setApplicationMenu(null)
   configureSpellchecker()
   rede.ligar(session.defaultSession)
   registrarIpc()
+  await barras.pronto
   if (smoke) { void rodarSmoke(); return }
   criarJanela(livroDaLinhaDeComando(process.argv))
   void atualizador.iniciar()

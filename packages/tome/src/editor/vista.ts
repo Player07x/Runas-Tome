@@ -125,12 +125,17 @@ function montarDecoracoes(doc: Node, indice: IndiceDoDocumento, geo: Leiaute["ge
   const remover = new Set<Decoration>(), adicionar: Decoration[] = []
   const refazer = new Set(geo.redesenhar)
   // Um passo que troca um trecho apaga as decorações dele, mesmo que devolva os mesmos blocos (ao mesclar células ou
-  // ao desfazer): esses blocos têm a mesma caixa e não estariam em `redesenhar`.
+  // ao desfazer): esses blocos têm a mesma caixa e não estariam em `redesenhar`. O mesmo vale para mover um bloco
+  // (arrastar a imagem pelo texto): ele sai num passo e volta noutro, o mesmo nó, sem as decorações e com o mesmo
+  // desenho. Numa inserção pura, contam só os blocos inteiros que entraram (não o parágrafo em que se digita).
   if (tr?.docChanged && origem) tr.mapping.maps.forEach((mapa, i) => mapa.forEach((velhoDe, velhoAte, novoDe, novoAte) => {
-    if (velhoAte === velhoDe || novoAte === novoDe) return
+    if (novoAte === novoDe) return
+    const insercao = velhoAte === velhoDe
     const resto = tr.mapping.slice(i + 1)
-    doc.nodesBetween(resto.map(novoDe, -1), resto.map(novoAte, 1), no => {
+    const de = resto.map(novoDe, -1), ate = resto.map(novoAte, 1)
+    doc.nodesBetween(de, ate, (no, pos) => {
       if (!no.isTextblock) return true
+      if (insercao && (pos < de || pos + no.nodeSize > ate)) return false
       const o = origem(no)
       if (o) refazer.add(o)
       return false

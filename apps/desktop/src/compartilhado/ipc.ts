@@ -1,4 +1,5 @@
 import type { EstadoAtualizacao } from "./atualizacoes"
+import type { BarraDaJanela, BotaoDaJanela, ModoDaBarra } from "./janela"
 
 /** Canais entre a janela e o processo principal. A janela nunca escolhe um caminho: quem escolhe é o diálogo. */
 export const IPC = {
@@ -30,7 +31,18 @@ export const IPC = {
   /** A janela não usou o pedido (o clique foi fora do texto do Tome): o processo principal mostra o menu do sistema. */
   menuNativo: "tome:menu-nativo",
   adicionarPalavra: "tome:adicionar-palavra",
+  /** A barra de título: o estado (modo, botões, imagens do tema, foco, maximizada) e o que os botões fazem. */
+  barra: "tome:barra",
+  /** Do processo principal para a janela: o foco, o maximizar ou o tema mudaram. */
+  mudouBarra: "tome:mudou-barra",
+  botaoDaJanela: "tome:botao-da-janela",
+  escolherBarra: "tome:escolher-barra",
+  /** Fecha e abre o app de novo (para a escolha da barra valer); não faz nada se algum livro tiver mudanças. */
+  reabrir: "tome:reabrir",
 } as const
+
+/** O modo da barra vai na linha de comando da janela, para o primeiro quadro já sair com o leiaute certo. */
+export const ARGUMENTO_DA_BARRA = "--tome-barra="
 
 /** O que o botão direito achou: a palavra errada sob o ponteiro (vazia se não houver) e as sugestões. */
 export type PedidoDeMenu = { palavra: string; sugestoes: string[] }
@@ -59,6 +71,17 @@ export type PonteTome = {
   /** O botão direito: `fn` diz se a janela cuidou do menu; senão, sai o menu do sistema. */
   aoPedirMenu(fn: (pedido: PedidoDeMenu) => boolean): void
   adicionarPalavra(palavra: string): void
+  janela: {
+    /** O modo desta janela, já no primeiro quadro. */
+    modo: ModoDaBarra
+    estado(): Promise<BarraDaJanela>
+    aoMudar(fn: (barra: BarraDaJanela) => void): () => void
+    /** Fechar passa pela pergunta de salvar, como o botão do sistema. */
+    botao(botao: BotaoDaJanela): void
+    escolher(barra: "app" | "sistema"): Promise<void>
+    /** Reabre o app; `false` se algum livro tem mudanças (nada acontece). */
+    reabrir(): Promise<boolean>
+  }
   atualizacao: {
     estado(): Promise<EstadoAtualizacao>
     procurar(): Promise<EstadoAtualizacao>
