@@ -8,7 +8,7 @@ import { FerramentasTabela, InserirTabela } from "./FerramentasTabela"
 import { FerramentasImagem, FerramentasQuadro, InserirObjetos, nomeDaGuia, SecaoObjeto, type AcoesDeObjeto } from "./FerramentasObjeto"
 import { FerramentasReferencias } from "./FerramentasReferencias"
 import { InserirFicha, SecaoFicha } from "./FerramentasFicha"
-import { MenuColunas, MenuPagina, MenuQuebras } from "./FerramentasPagina"
+import { MenuColunas, MenuPagina, MenuQuebras, PainelPagina } from "./FerramentasPagina"
 import { Icone, type NomeIcone } from "./icones"
 import { BotaoGrande, dividir, LinhaFerramentas, segurar, type GrupoFaixa } from "./Menus"
 import { inserirQuebraDe } from "./quebras"
@@ -285,7 +285,10 @@ export function Inspetor({ id, formato, executar, estilos, pedida, acoes, herdad
         </div>
       </SecaoDoInspetor>}
       <SecaoDoInspetor titulo="Página" resumo={resumoDaPagina(formato?.secao.pagina ?? formato?.pagina)} refSecao={el => { secoes.current.pagina = el }}>
-        <MenuPagina formato={formato} executar={executar} forma="pequeno" />
+        {/* Os campos ficam no próprio inspetor (um botão que abre outra janela ficava solto no meio da seção). A chave
+            refaz o formulário quando a página muda fora dele (desfazer, outra seção). */}
+        {formato && <PainelPagina key={JSON.stringify([formato.secao.emSecao, formato.secao.pagina ?? null, formato.pagina ?? null])}
+          pagina={formato.secao.pagina} documento={formato.pagina} secao={formato.secao} executar={executar} />}
       </SecaoDoInspetor>
       <SecaoDoInspetor titulo="Estilos do documento" resumo={String(paragrafos.length + caracteres.length)} refSecao={el => { secoes.current.estilos = el }}>
         <ListaDeEstilos config={estilos} formato={formato} executar={executar} />

@@ -643,13 +643,20 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         <span className="tome-marca" aria-hidden="true"><Icone nome="livro" /></span>
         <div className="tome-barra-titulo">{barraDoLivro.titulo}</div>
         {estadoSalvo}
-        <div className="tome-barra-grupo" role="group" aria-label="Histórico">{desfazerRefazer}</div>
+        <div className="tome-barra-grupo tome-barra-historico" role="group" aria-label="Histórico">{desfazerRefazer}</div>
         <span className="tome-ferramentas-vao" />
         {/* Na tela estreita, as ações do anfitrião vão para um menu (regra 5: nada quebra nem passa da janela). */}
         {acoesDoAnfitriao && <div className="tome-barra-grupo tome-acoes-largas">{acoesDoAnfitriao}</div>}
         {acoesDoAnfitriao && <div className="tome-acoes-estreitas">
           <Suspenso rotulo="Ações" nome="Ações do livro" forma="pequeno" papel="dialog" classe="tome-acoes-menu">
-            {() => <div className="tome-acoes-lista">{acoesDoAnfitriao}</div>}
+            {() => <div className="tome-acoes-lista">
+              {/* Com os botões da janela na barra, a tela de celular não tem lugar para o histórico: ele vem para cá. */}
+              {barraDoLivro.janela && <div className="tome-acoes-historico" role="group" aria-label="Histórico">
+                <button type="button" onMouseDown={segurar} onClick={() => editor.current?.historico("desfazer")}><Icone nome="desfazer" />Desfazer</button>
+                <button type="button" onMouseDown={segurar} onClick={() => editor.current?.historico("refazer")}><Icone nome="refazer" />Refazer</button>
+              </div>}
+              {acoesDoAnfitriao}
+            </div>}
           </Suspenso>
         </div>}
         {barraDoLivro.janela?.fim}
@@ -757,7 +764,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
                     e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=tab]")[i]?.focus()
                   }}>{p.nome}</button>)}
               </div>
-              : <div className="tome-painel-cabecalho"><h2>Inspetor</h2><span className="tome-painel-subtitulo">parágrafo e trecho</span></div>}
+              : <div className="tome-painel-cabecalho"><h2>Inspetor</h2><span className="tome-painel-subtitulo">{formato?.objeto ? (formato.objeto.tipo === "quadro" ? "caixa de texto" : "imagem ou forma") : "parágrafo e trecho"}</span></div>}
             <div id={inspetorId + "-conteudo"} className="tome-painel-conteudo" role={direita.length > 1 ? "tabpanel" : undefined}
               aria-labelledby={direita.length > 1 ? inspetorId + "-aba-" + abaDaDireita : undefined}>
               {abaDaDireita === "inspetor"

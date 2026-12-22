@@ -190,15 +190,16 @@
 }
 .runas-tome .tome-ferramentas-ponta { display: flex; align-items: center; gap: 4px; flex: none; }
 .runas-tome .tome-ferramentas-vao { flex: 1 1 0; min-inline-size: 0; }
-/* Dentro dos grupos, os antigos invólucros só agrupam: ficam na mesma linha, sem quebra. */
-.runas-tome .tome-grupo-faixa :is(.tome-icones, .tome-grupo-pequeno, .tome-ferramentas-lista, .tome-lista-compacta, .tome-estilos-compactos) {
+/* Dentro dos grupos, os antigos invólucros só agrupam: ficam na mesma linha, sem quebra. Nada disso vale dentro das
+   janelas que abrem dos botões (`.tome-suspenso`): elas moram no DOM do grupo, mas são formulários. */
+.runas-tome .tome-grupo-faixa :is(.tome-icones, .tome-grupo-pequeno, .tome-ferramentas-lista, .tome-lista-compacta, .tome-estilos-compactos):not(.tome-suspenso *) {
   display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; margin: 0; padding: 0; border: 0; min-inline-size: 0;
 }
-.runas-tome .tome-grupo-faixa fieldset { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-.runas-tome .tome-grupo-faixa .tome-separador { display: none; }
-.runas-tome .tome-grupo-faixa :is(button, select) { block-size: var(--tome-controle); }
-.runas-tome .tome-grupo-faixa .tome-campo-faixa { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tome-suave); white-space: nowrap; }
-.runas-tome .tome-grupo-faixa .tome-campo-faixa select { inline-size: 160px; color: var(--tome-texto); }
+.runas-tome .tome-grupo-faixa fieldset:not(.tome-suspenso *) { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.runas-tome .tome-grupo-faixa .tome-separador:not(.tome-suspenso *) { display: none; }
+.runas-tome .tome-grupo-faixa :is(button, select):not(.tome-suspenso *) { block-size: var(--tome-controle); }
+.runas-tome .tome-grupo-faixa .tome-campo-faixa:not(.tome-suspenso *) { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tome-suave); white-space: nowrap; }
+.runas-tome .tome-grupo-faixa .tome-campo-faixa:not(.tome-suspenso *) select { inline-size: 160px; color: var(--tome-texto); }
 .runas-tome button.tome-galeria { inline-size: 152px; justify-content: flex-start; border-color: var(--tome-linha-forte); }
 .runas-tome button.tome-galeria > .tome-rotulo { flex: 1; text-align: start; }
 .runas-tome .tome-pilcrow { font: 500 15px/1 "EB Garamond", Georgia, serif; color: var(--tome-foco); }
@@ -211,10 +212,11 @@
 .runas-tome .tome-mais-grupo + .tome-mais-grupo { padding-block-start: 8px; border-block-start: 1px solid var(--tome-linha); }
 .runas-tome .tome-mais-titulo, .runas-tome .tome-menu-titulo { padding: 4px 8px; font-size: 12px; font-weight: 600; color: var(--tome-suave); }
 .runas-tome .tome-grupo-faixa[data-no-mais] { flex-direction: column; align-items: stretch; gap: 2px; }
-.runas-tome [data-no-mais] :is(.tome-icones, .tome-grupo-pequeno, .tome-ferramentas-lista, .tome-lista-compacta, .tome-estilos-compactos, fieldset) { display: contents; }
-.runas-tome [data-no-mais] button { inline-size: 100%; justify-content: flex-start; }
-.runas-tome [data-no-mais] button.tome-icone-so[aria-label]::after { content: attr(aria-label); display: inline-block; font: 500 13px/1 var(--tome-fonte); }
-.runas-tome [data-no-mais] button.tome-icone-so { gap: 8px; padding-inline: 8px; }
+/* Só os controles do próprio menu "Mais": uma janela que abre de dentro dele (Página, Colunas) fica como é. */
+.runas-tome [data-no-mais] :is(.tome-icones, .tome-grupo-pequeno, .tome-ferramentas-lista, .tome-lista-compacta, .tome-estilos-compactos, fieldset):not([data-no-mais] .tome-suspenso *) { display: contents; }
+.runas-tome [data-no-mais] button:not([data-no-mais] .tome-suspenso *) { inline-size: 100%; justify-content: flex-start; }
+.runas-tome [data-no-mais] button.tome-icone-so[aria-label]:not([data-no-mais] .tome-suspenso *)::after { content: attr(aria-label); display: inline-block; font: 500 13px/1 var(--tome-fonte); }
+.runas-tome [data-no-mais] button.tome-icone-so:not([data-no-mais] .tome-suspenso *) { gap: 8px; padding-inline: 8px; }
 
 /* ---------- Corpo: capítulos (248), páginas e painel da direita (300) ---------- */
 .runas-tome .tome-corpo { flex: 1 1 0; min-block-size: 0; display: flex; }
@@ -279,8 +281,10 @@
   padding-block: 4px;
   background: var(--tome-papel);
 }
-.runas-tome .tome-trilho:first-child { border-inline-end: 1px solid var(--tome-linha); }
-.runas-tome .tome-trilho:last-child { border-inline-start: 1px solid var(--tome-linha); }
+/* O botão do trilho fica na mesma coluna do botão do painel na linha de ferramentas (12 px da borda da janela), um
+   embaixo do outro: centrado nos 44 px, ele ficava 6 px fora dela. */
+.runas-tome .tome-trilho:first-child { align-items: flex-start; padding-inline-start: 11px; border-inline-end: 1px solid var(--tome-linha); }
+.runas-tome .tome-trilho:last-child { align-items: flex-end; padding-inline-end: 11px; border-inline-start: 1px solid var(--tome-linha); }
 .runas-tome .tome-centro { position: relative; flex: 1 1 0; min-inline-size: 0; display: flex; flex-direction: column; }
 /* As folhas: a área que rola, com 24 px de cada lado no mínimo (regra 9). */
 .runas-tome .tome-viewport {
@@ -391,7 +395,10 @@
 .runas-tome button.tome-ir-pagina { padding: 0 4px; color: var(--tome-texto); font-weight: 400; text-decoration: underline dotted; text-underline-offset: 3px; }
 .runas-tome .tome-ir-pagina-campo { display: flex; align-items: center; gap: 8px; }
 .runas-tome .tome-ir-pagina-campo label { display: flex; align-items: center; gap: 6px; }
-.runas-tome .tome-ir-pagina-campo input { inline-size: 56px; min-block-size: 24px; block-size: 24px; font-size: 12px; }
+.runas-tome .tome-ir-pagina-campo input { inline-size: 56px; min-block-size: 20px; block-size: 20px; padding-inline: 6px; border-radius: 6px; font-size: 12px; }
+/* A barra de status tem 28 px: o anel de foco (2 px, afastado 2 px) de um controle de 24 px passaria dela e sairia
+   cortado. Ali o anel fica colado ao controle. */
+.runas-tome .tome-status :focus-visible { outline-offset: 0; }
 .runas-tome .tome-status-extra { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
 .runas-tome .tome-zoom { display: flex; align-items: center; gap: 4px; }
 .runas-tome .tome-zoom input[type="range"] { inline-size: 96px; accent-color: var(--tome-foco); margin: 0; }
@@ -407,6 +414,13 @@
 .runas-tome .tome-acoes-estreitas { display: none; flex: none; }
 .runas-tome .tome-acoes-lista { display: grid; gap: 2px; min-inline-size: 180px; }
 .runas-tome .tome-acoes-lista button { justify-content: flex-start; border-color: transparent; background: transparent; }
+.runas-tome .tome-acoes-historico { display: none; }
+/* Com os botões da janela (app sozinho, sem a barra do sistema), a barra do celular não cabe: a marca sai e o
+   histórico vai inteiro para o menu Ações. */
+@container tome (max-width: 480px) {
+  .runas-tome .tome-barra-livro[data-tome-arrastar] :is(.tome-marca, .tome-barra-historico) { display: none; }
+  .runas-tome .tome-acoes-historico { display: grid; gap: 2px; padding-block-end: 4px; margin-block-end: 4px; border-block-end: 1px solid var(--tome-linha); }
+}
 @container tome (max-width: 720px) {
   .runas-tome .tome-acoes-largas { display: none; }
   .runas-tome .tome-acoes-estreitas { display: flex; }
@@ -648,10 +662,15 @@
 .runas-tome .tome-painel-pagina legend { padding: 0 0 4px; font-weight: 600; }
 .runas-tome .tome-faixas-pagina { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .runas-tome .tome-faixas-pagina legend { grid-column: 1 / -1; }
+/* Os três campos dividem a largura: sem isso, a largura padrão do campo empurra o terceiro para fora da janela. */
+.runas-tome .tome-faixas-pagina label { min-inline-size: 0; }
+.runas-tome .tome-faixas-pagina input { inline-size: 100%; min-inline-size: 0; }
 .runas-tome .tome-painel-pagina .tome-formulario-duplo { display: grid; gap: 8px; width: 100%; }
 .runas-tome .tome-escolha input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--tome-foco); }
 .runas-tome .tome-escolha { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .runas-tome .tome-acoes-linha { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Num formulário, o botão secundário tem borda: sem ela, parece texto solto. */
+.runas-tome .tome-formulario .tome-acoes-linha button:not(.tome-principal) { border-color: var(--tome-linha-forte); }
 @media (max-width: 480px) { .runas-tome .tome-faixas-pagina { grid-template-columns: minmax(0, 1fr); } }
 .runas-tome .tome-painel-colunas { display: grid; gap: 12px; width: 280px; max-width: 100%; }
 .runas-tome .tome-ladrilhos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
@@ -725,7 +744,7 @@
 /* Estilos no inspetor, com a prévia de cada um. */
 .runas-tome .tome-estilos-lista { display: grid; gap: 6px; }
 .runas-tome .tome-estilos-lista ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
-.runas-tome .tome-estilos-lista li button { width: 100%; text-align: start; border-color: transparent; background: transparent; min-height: 32px; padding: 3px 8px; line-height: 1.2; }
+.runas-tome .tome-estilos-lista li button { width: 100%; justify-content: flex-start; text-align: start; border-color: transparent; background: transparent; min-height: 32px; padding: 3px 8px; line-height: 1.2; }
 .runas-tome .tome-estilos-lista li button[aria-pressed="true"] { border-color: var(--tome-foco); }
 .runas-tome .tome-segmentado { display: flex; }
 .runas-tome .tome-segmentado button { flex: 1; min-height: 30px; padding: 2px 8px; font-size: 13px; border-radius: 0; }
@@ -734,6 +753,12 @@
 .runas-tome .tome-segmentado [aria-checked="true"] { color: var(--tome-foco); border-color: var(--tome-foco); background: var(--tome-elevado); position: relative; }
 .runas-tome .tome-subsecao > summary { min-height: 30px; display: flex; align-items: center; font-size: 13px; color: var(--tome-suave); cursor: pointer; }
 .runas-tome .tome-inspetor .tome-formulario-duplo { grid-template-columns: minmax(0, 1fr); width: auto; }
+/* No inspetor (300 px), a página vai em uma coluna, e a lista de estilos rola com o inspetor, sem rolagem própria. */
+.runas-tome .tome-inspetor .tome-painel-pagina { width: auto; }
+.runas-tome .tome-inspetor .tome-painel-pagina label:not(.tome-caixa-marcar) { grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--tome-suave); }
+.runas-tome .tome-inspetor .tome-painel-pagina label:not(.tome-caixa-marcar) > :is(input, select) { color: var(--tome-texto); }
+.runas-tome .tome-inspetor .tome-faixas-pagina { grid-template-columns: minmax(0, 1fr); }
+.runas-tome .tome-inspetor .tome-estilos-lista ul { max-height: none; overflow: visible; }
 
 /* Documento inteiro (B5): os capítulos um embaixo do outro, no papel claro, sobre a mesa. */
 .runas-tome.tome-inteiro { display: grid; justify-items: center; gap: 8px; padding: 24px 8px 48px; background: var(--tome-mesa); min-height: 100%; box-sizing: border-box; }
