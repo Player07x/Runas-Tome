@@ -3,6 +3,8 @@ import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Ico
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
+import { BarraDeTitulo } from "./BarraDeTitulo"
+import { BotoesDaJanela, FaixaDaJanela, useBarra } from "./BotoesDaJanela"
 import { Logo } from "./Logo"
 import { chaveDoDestino, destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
@@ -47,6 +49,7 @@ export function App() {
   const [carregando, setCarregando] = useState(true)
   const [renomear, setRenomear] = useState<{ nome: string; erro: string } | null>(null)
   const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null)
+  const barra = useBarra()
   const [paginasAbertas, setPaginasAbertas] = useState<{ id: string; total: number } | null>(null)
   const contagens = useRef(new WeakMap<CapituloTom, number>()).current
   const [contados, setContados] = useState(0)
@@ -310,10 +313,12 @@ export function App() {
   useEffect(() => { if (!livro) liberarImagens() }, [!livro])
   useEffect(() => liberarImagens, [])
 
-  if (carregando) return <main className="app-inicio" aria-busy="true"><p>Abrindo…</p></main>
+  if (carregando) return <div className="app-tela"><FaixaDaJanela barra={barra} /><main className="app-inicio" aria-busy="true"><p>Abrindo…</p></main></div>
 
   if (!livro) {
     return (
+      <div className="app-tela">
+      <FaixaDaJanela barra={barra} />
       <main className="app-inicio">
         <section className="app-inicio-livros">
           <div className="app-marca">
@@ -341,9 +346,13 @@ export function App() {
             </ul> : <p className="app-suave">Nenhum livro ainda.</p>}
           </section>
         </section>
-        {atualizacao && <Atualizacoes estado={atualizacao} atualizar={() => void atualizar()} />}
+        <div className="app-quadros">
+          {atualizacao && <Atualizacoes estado={atualizacao} atualizar={() => void atualizar()} />}
+          {barra && <BarraDeTitulo barra={barra} />}
+        </div>
         <footer className="app-rodape app-suave">Runas-Tome {atualizacao?.versao}</footer>
       </main>
+      </div>
     )
   }
 
@@ -396,7 +405,10 @@ export function App() {
       <div className="app-corpo">
         <main className="app-editor">
           {<TomeApp key={cap.id} ref={controle} anfitriao="sozinho" documento={{ md: cap.md, aux: cap.aux }} aoSalvar={aoSalvar}
-            barraDoLivro={{ titulo: <><b>{livro.nome}</b><span aria-hidden="true">›</span><span>{cap.nome}</span></> }}
+            barraDoLivro={{
+              titulo: <><b>{livro.nome}</b><span aria-hidden="true">›</span><span>{cap.nome}</span></>,
+              janela: (barra?.modo ?? ponte.janela.modo) === "sistema" ? undefined : { inicio: <BotoesDaJanela barra={barra} lado="inicio" />, fim: <BotoesDaJanela barra={barra} lado="fim" /> },
+            }}
             acoes={acoesDoLivro} ortografia={ortografia} capitulos={painelCapitulos} capitulo={{ atual: atual + 1, total: capitulos.length }}
             alteradoFora={livro.alterado || !livro.noDisco} aoMudar={setEditorSujo} linksAutomaticos={links} resolverImagem={imagens?.resolver} guardarImagem={guardarNoLivro}
             paginas={inicios[atual] !== undefined && totalDoLivro !== undefined ? { antes: inicios[atual]! - 1, livro: totalDoLivro } : undefined}

@@ -125,6 +125,9 @@
   background: var(--tome-papel);
   border-block-end: 1px solid var(--tome-linha);
 }
+/* Sem a barra do sistema, o vão da barra do livro arrasta a janela (e o duplo clique maximiza); os controles não. */
+.runas-tome .tome-barra-livro[data-tome-arrastar] { -webkit-app-region: drag; app-region: drag; user-select: none; }
+.runas-tome .tome-barra-livro[data-tome-arrastar] :is(button, input, select, a, [tabindex], .tome-acoes-largas, .tome-acoes-estreitas, .tome-barra-grupo) { -webkit-app-region: no-drag; app-region: no-drag; }
 .runas-tome .tome-marca { inline-size: 28px; block-size: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--tome-sobre-foco); background: var(--tome-foco); }
 .runas-tome .tome-barra-titulo { display: flex; align-items: center; gap: 8px; min-inline-size: 0; font-size: 14px; white-space: nowrap; overflow: hidden; }
 .runas-tome .tome-barra-titulo > * { overflow: hidden; text-overflow: ellipsis; }

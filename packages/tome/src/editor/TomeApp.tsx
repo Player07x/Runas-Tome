@@ -87,7 +87,14 @@ export type TomeAppProps = {
    * à direita, as `acoes` do anfitrião (Exportar, Configurações). Sem ela (no Codex), a barra é a do anfitrião, e
    * desfazer, refazer e as `acoes` vão para a ponta direita da linha das abas.
    */
-  barraDoLivro?: { titulo: ReactNode }
+  barraDoLivro?: {
+    titulo: ReactNode
+    /**
+     * Os botões da janela (minimizar, maximizar, fechar), quando o app sozinho tira a barra do sistema: `inicio` vai
+     * antes da marca e `fim` depois das ações, como o sistema ordena. Com eles, o vão da barra arrasta a janela.
+     */
+    janela?: { inicio?: ReactNode; fim?: ReactNode }
+  }
   /**
    * O corretor ortográfico do anfitrião (no app do PC, o do Chromium). Com ele, o botão direito no texto deixa o evento
    * seguir até o anfitrião, que responde em `aoClicar` com a palavra errada e as sugestões; elas entram no topo do menu.
@@ -631,7 +638,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
         encontrar(undefined, e.shiftKey ? -1 : 1)
       }
     }}>
-      {barraDoLivro && <header className="tome-barra-livro">
+      {barraDoLivro && <header className="tome-barra-livro" data-tome-arrastar={barraDoLivro.janela ? "" : undefined}>
+        {barraDoLivro.janela?.inicio}
         <span className="tome-marca" aria-hidden="true"><Icone nome="livro" /></span>
         <div className="tome-barra-titulo">{barraDoLivro.titulo}</div>
         {estadoSalvo}
@@ -644,6 +652,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
             {() => <div className="tome-acoes-lista">{acoesDoAnfitriao}</div>}
           </Suspenso>
         </div>}
+        {barraDoLivro.janela?.fim}
       </header>}
       <Faixa formato={formato} estilos={estilos} executar={executar} inserirQuebra={inserirQuebra} abrirBusca={abrirBusca}
         inspetor={{ id: inspetorId, aberto: inspetor, alternar: () => setInspetor(v => !v) }}
