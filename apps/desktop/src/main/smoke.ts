@@ -249,6 +249,22 @@ export const roteiro = (escrever: boolean) => `(async () => {
   }
   nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
   r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
+  // Exportar (0.14 e 0.15): o Word e o PDF da gráfica pelos botões do livro (no smoke, sem o diálogo de salvar).
+  const botao = texto => [...document.querySelectorAll("button")].find(b => b.textContent.trim() === texto)
+  const aviso = texto => esperar(() => [...document.querySelectorAll(".app-aviso")].find(a => a.textContent.includes(texto))?.textContent, 30000)
+  botao("Exportar para o Word…")?.click()
+  r.word = !!(await aviso("Exportado para o Word"))
+  ;[...document.querySelectorAll(".app-aviso button")].forEach(b => b.click())
+  botao("Exportar PDF…")?.click()
+  const dialogo = await esperar(() => document.querySelector("dialog[open][aria-labelledby=pdf-titulo]"))
+  const grafica = [...(dialogo?.querySelectorAll("label") ?? [])].find(l => l.textContent.startsWith("Gráfica"))?.querySelector("input")
+  grafica?.click()
+  await new Promise(res => setTimeout(res, 100))
+  r.pdfOpcoes = !!dialogo?.querySelector("input[type=number]")
+  dialogo?.querySelector("button[type=submit]")?.click()
+  r.pdf = !!(await aviso("PDF salvo"))
+  // Depois do PDF, a superfície de impressão sai e a janela volta ao normal.
+  r.pdfLimpo = !document.querySelector(".app-impressao") && !document.body.classList.contains("tome-imprimindo")
   return r
 })()`
 
@@ -268,6 +284,24 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
   return { editado, intacto, estiloTabela, imagem, forma }
 }
 
+/**
+ * Os arquivos exportados pelo smoke: o .docx é um zip com o document.xml, e o PDF da gráfica tem as páginas do livro
+ * de teste maiores que o A4 (a sangria e as marcas ficam em volta).
+ */
+export async function conferirExportacoes(docx: string, pdf: string): Promise<{ docx: boolean; pdf: boolean; paginas: number; folha: number[] | null }> {
+  const ler = (caminho: string) => readFile(caminho).catch(() => null)
+  const d = await ler(docx), p = await ler(pdf)
+  const texto = p ? p.toString("latin1") : ""
+  const paginas = (texto.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length
+  const caixa = texto.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/)
+  return {
+    docx: !!d && d[0] === 0x50 && d[1] === 0x4b && d.includes("word/document.xml"),
+    pdf: texto.startsWith("%PDF-") && paginas > 0,
+    paginas,
+    folha: caixa ? [Number(caixa[1]), Number(caixa[2])] : null,
+  }
+}
+
 export function passou(r: ResultadoSmoke): boolean {
   const base = r.editor === true && Array.isArray(r.capitulos) && r.capitulos.length === 2 && typeof r.abriu === "string" && typeof r.cliqueAbriu === "string" &&
     r.logo === true && r.colunas === true && r.barraSelecao === true && typeof r.status === "string" && Array.isArray(r.paginas) && r.paginas[0] === "1" && r.zoom === "1.25" && r.zoomVoltou === true && r.blocosSoltos === 0 &&
@@ -281,7 +315,14 @@ export function passou(r: ResultadoSmoke): boolean {
   return base && r.sujo === true && r.salvo === true && arquivo?.editado === true && arquivo.intacto === true &&
     (tabela?.celulas ?? 0) >= 4 && typeof tabela?.fundoCabecalho === "string" && arquivo.estiloTabela === true &&
     objetos?.imagem === true && objetos.abaImagem === true && objetos.forma === true && arquivo.imagem === true && arquivo.forma === true &&
-    objetos.arrastou?.moveu === true && objetos.arrastou.junto === true
+    objetos.arrastou?.moveu === true && objetos.arrastou.junto === true && exportacoesPassaram(r)
+}
+
+/** Word e PDF exportados; a folha do PDF da gráfica é maior que o A4 (595 × 842 pt) pela sangria e pelas marcas. */
+function exportacoesPassaram(r: ResultadoSmoke): boolean {
+  const e = r.exportacoes as { docx?: boolean; pdf?: boolean; folha?: number[] | null } | undefined
+  return r.word === true && r.pdf === true && r.pdfOpcoes === true && r.pdfLimpo === true && e?.docx === true && e.pdf === true &&
+    !!e.folha && e.folha[0] > 600 && e.folha[1] > 850
 }
 
 /** O documento inteiro editável: pintado em volta, clique numa palavra pintada abre o capítulo ali, sem pular. */

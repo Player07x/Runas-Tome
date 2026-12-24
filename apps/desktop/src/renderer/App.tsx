@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, exportarDocx, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
+import { createPortal } from "react-dom"
+import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, exportarDocx, Icone, lerTom, LivroImpresso, TomeApp, type OpcoesImpressao, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
@@ -63,6 +64,10 @@ export function App() {
   const sujo = !!livro && (livro.alterado || editorSujo)
   // A pergunta "Salvar as mudanças?" antes de trocar de livro na mesma janela.
   const dialogoSalvar = useRef<HTMLDialogElement>(null)
+  // O PDF: o que a janela Exportar PDF escolheu e, enquanto imprime, o livro pintado fora da tela.
+  const dialogoPdf = useRef<HTMLDialogElement>(null)
+  const [pdf, setPdf] = useState<{ perfil: OpcoesImpressao["perfil"]; sangria: string; marcas: boolean }>({ perfil: "tela", sangria: "3", marcas: true })
+  const [imprimindo, setImprimindo] = useState<{ nome: string; tom: Tom; opcoes: OpcoesImpressao } | null>(null)
   const resposta = useRef<((r: "salvar" | "descartar" | "cancelar") => void) | null>(null)
   function perguntar(): Promise<"salvar" | "descartar" | "cancelar"> {
     return new Promise(resolver => {
@@ -407,12 +412,47 @@ export function App() {
     }
   }
 
+  function pedirPdf() {
+    if (!guardarCapitulo()) return
+    dialogoPdf.current?.showModal()
+  }
+
+  function exportarPdf(e: FormEvent) {
+    e.preventDefault()
+    const l = guardarCapitulo()
+    dialogoPdf.current?.close()
+    if (!l || imprimindo) return
+    const sangria = Number(pdf.sangria.replace(",", "."))
+    // Na impressão, só o livro pintado sai (app.css): o resto da janela fica de fora.
+    document.body.classList.add("tome-imprimindo")
+    setImprimindo({ nome: l.nome, tom: l.tom, opcoes: { perfil: pdf.perfil, sangria: Number.isFinite(sangria) ? sangria : 3, marcas: pdf.marcas } })
+  }
+
+  function pararImpressao() {
+    document.body.classList.remove("tome-imprimindo")
+    setImprimindo(null)
+  }
+
+  async function imprimirPdf() {
+    const pedido = imprimindo
+    if (!pedido) return
+    try {
+      const caminho = await ponte.pdf(pedido.nome, pedido.opcoes.perfil)
+      if (caminho) setAviso(`PDF salvo: ${caminho}`)
+    } catch (e) {
+      setAviso(`Não foi possível exportar o PDF: ${mensagemDe(e)}`)
+    } finally {
+      pararImpressao()
+    }
+  }
+
   const acoesDoLivro = <>
     <button type="button" className="tome-pequeno" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
     <button type="button" className="tome-pequeno" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
     <button type="button" className="tome-pequeno" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
     <button type="button" className="tome-pequeno" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
     <button type="button" className="tome-pequeno" onClick={() => void exportarWord()} title="O livro inteiro num documento do Word (.docx)">Exportar para o Word…</button>
+    <button type="button" className="tome-pequeno" onClick={pedirPdf} disabled={Boolean(imprimindo)} title="O livro inteiro em PDF, para a tela ou para a gráfica">Exportar PDF…</button>
   </>
   return (
     <div className="app-livro">
@@ -450,6 +490,33 @@ export function App() {
           </div>
         </form>
       </dialog>
+      <dialog ref={dialogoPdf} className="app-dialogo" aria-labelledby="pdf-titulo">
+        <form onSubmit={exportarPdf}>
+          <h2 id="pdf-titulo">Exportar PDF</h2>
+          <fieldset className="app-opcoes">
+            <legend>Para onde vai o PDF</legend>
+            <label className="app-opcao"><input type="radio" name="pdf-perfil" checked={pdf.perfil === "tela"} onChange={() => setPdf({ ...pdf, perfil: "tela" })} />
+              <span><b>Tela</b><small className="app-suave">Para ler no computador ou mandar. Os títulos viram marcadores.</small></span></label>
+            <label className="app-opcao"><input type="radio" name="pdf-perfil" checked={pdf.perfil === "grafica"} onChange={() => setPdf({ ...pdf, perfil: "grafica" })} />
+              <span><b>Gráfica</b><small className="app-suave">Para imprimir: o papel passa do corte (sangria) e pode levar marcas de corte.</small></span></label>
+          </fieldset>
+          {pdf.perfil === "grafica" && <>
+            <label>Sangria (mm, de 0 a 10)<input type="number" min={0} max={10} step={0.5} inputMode="decimal" value={pdf.sangria} onChange={e => setPdf({ ...pdf, sangria: e.target.value })} /></label>
+            <label className="app-opcao"><input type="checkbox" checked={pdf.marcas} onChange={e => setPdf({ ...pdf, marcas: e.target.checked })} /><span>Marcas de corte nos cantos</span></label>
+            <p className="app-suave">As cores saem em RGB. Se a gráfica pedir CMYK ou PDF/X, ela converte o arquivo.</p>
+          </>}
+          <div className="app-acoes">
+            <button type="submit" className="app-principal" autoFocus>Exportar</button>
+            <button type="button" onClick={() => dialogoPdf.current?.close()}>Cancelar</button>
+          </div>
+        </form>
+      </dialog>
+      {imprimindo && createPortal(<div className="app-impressao">
+        <LivroImpresso titulo={imprimindo.nome} impressao={imprimindo.opcoes} resolverImagem={imagens?.resolver}
+          capitulos={imprimindo.tom.capitulos.map(c => ({ md: c.md, aux: c.aux }))}
+          aoFicarPronto={() => void imprimirPdf()} aoFalhar={e => { setAviso(`Não foi possível exportar o PDF: ${e.message}`); pararImpressao() }} />
+      </div>, document.body)}
+      {imprimindo && <p className="app-aviso" role="status">Preparando o PDF…</p>}
       <dialog ref={dialogo} className="app-dialogo" aria-labelledby="renomear-titulo" onClose={() => setRenomear(null)}>
         {renomear && <form onSubmit={confirmarNome}>
           <h2 id="renomear-titulo">Renomear capítulo</h2>

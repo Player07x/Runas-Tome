@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { EditorState, Selection, TextSelection } from "prosemirror-state"
-import { TomeApp } from "../../packages/tome/src/index"
+import { LivroImpresso, TomeApp } from "../../packages/tome/src/index"
 import { EditorView } from "prosemirror-view"
 import { EditorPaginado, modeloEditavel } from "../../packages/tome/src/editor/vista"
 import { estadoFormatacao } from "../../packages/tome/src/editor/formatacao"
@@ -231,6 +231,22 @@ function Anfitriao() {
     }} />
 }
 
+// `?impresso` (`&pdf=grafica&sangria=5&marcas=nao`): o livro inteiro pronto para imprimir, com texto escrito para a
+// prova. O script de PDF espera `window.provaImpressa` e imprime a página com o Chromium.
+const capitulosImpressos = [
+  { md: "# Abertura\n\n" + Array.from({ length: 40 }, (_, i) => `O farol da ilha acendeu pela ${i + 1}ª vez naquela semana, e ninguém soube dizer quem subia a escada.`).join("\n\n") },
+  { md: "# Segunda parte\n\n" + Array.from({ length: 30 }, (_, i) => `A maré trouxe ${i + 2} barcos sem remos, todos com a mesma vela cinzenta e um nome apagado no casco.`).join("\n\n") },
+]
+function Impresso() {
+  const busca = new URLSearchParams(location.search)
+  const grafica = busca.get("pdf") === "grafica"
+  return <LivroImpresso titulo="Livro de prova" capitulos={capitulosImpressos}
+    impressao={{ perfil: grafica ? "grafica" : "tela", sangria: busca.has("sangria") ? Number(busca.get("sangria")) : undefined, marcas: busca.get("marcas") !== "nao" }}
+    estiloDoLivro={{ tema: { papel: "#f6efdf", pagina: { tamanho: "A5", espelhada: true, rodape: { esquerda: "{pagina} de {paginas}", direita: "{livro}" } } } }}
+    aoFicarPronto={({ folhas }) => Object.assign(window, { provaImpressa: folhas })}
+    aoFalhar={e => Object.assign(window, { provaImpressa: e.message })} />
+}
+
 await carregar()
 if (new URLSearchParams(location.search).has("medicao")) await medir()
-else createRoot(app).render(<Anfitriao />)
+else createRoot(app).render(new URLSearchParams(location.search).has("impresso") ? <Impresso /> : <Anfitriao />)

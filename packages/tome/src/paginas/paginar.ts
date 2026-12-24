@@ -30,7 +30,7 @@ export type Composicao = {
   recompostas: number
   reaproveitadas: number
 }
-type Memoria = { plano: Plano; brutas: PaginaBruta[]; titulo: string; capitulos: string[] }
+type Memoria = { plano: Plano; brutas: PaginaBruta[]; titulo: string; total: string; antes: number; capitulos: string[] }
 
 const ENTRE_SECOES = mm(3)
 
@@ -98,7 +98,7 @@ export class Paginador {
 
   recompor(livro: Livro, anterior: Composicao): Composicao {
     const plano = preparar(livro), memoria = this.memorias.get(anterior)
-    if (!memoria || !mesmasSecoes(plano, memoria.plano)) return this.gerar(livro, plano)
+    if (!memoria || !mesmasSecoes(plano, memoria.plano) || memoria.antes !== antesDe(livro)) return this.gerar(livro, plano)
     const novos = plano.blocos, velhos = memoria.plano.blocos
     let de = 0, sufixo = 0
     while (de < novos.length && de < velhos.length && novos[de] === velhos[de]) de++
@@ -145,7 +145,7 @@ export class Paginador {
     while (entrada.secao < plano.faixas.length) {
       const resto = aproveitar?.(entrada, brutas.length)
       if (resto) { brutas.push(...resto); break }
-      const pagina = this.pagina(plano, entrada, brutas.length + 1)
+      const pagina = this.pagina(plano, entrada, antesDe(livro) + brutas.length + 1)
       brutas.push(pagina)
       recompostas++
       entrada = pagina.proxima
@@ -270,14 +270,16 @@ export class Paginador {
   }
 
   private concluir(livro: Livro, plano: Plano, brutas: PaginaBruta[], recompostas: number, anterior?: Composicao): Composicao {
-    let ultimaSecao = -1, numero = 0, capitulo = ""
+    const antes = antesDe(livro)
+    let ultimaSecao = -1, numero = antes, capitulo = ""
     const memoria = anterior && this.memorias.get(anterior)
     const titulo = livro.titulo ?? ""
-    const mesmoLivro = memoria?.titulo === titulo && memoria.brutas.length === brutas.length
+    const total = String(livro.paginasDoLivro ?? antes + brutas.length)
+    const mesmoLivro = memoria?.titulo === titulo && memoria.total === total && memoria.brutas.length === brutas.length
     const capitulos: string[] = []
     const paginas = brutas.map((p, indice): Pagina => {
       const { secao } = plano.faixas[p.entrada.secao], modelo = secao.modelo
-      const fisico = indice + 1
+      const fisico = antes + indice + 1
       const lado = fisico % 2 ? "impar" : "par"
       if (p.vazia) {
         numero++
@@ -301,7 +303,7 @@ export class Paginador {
       // Uma página reaproveitada também mantém as faixas se os valores dos seus campos são os mesmos.
       if (mesmoCorpo && mesmoLivro && memoria.brutas[indice] === p && memoria.capitulos[indice] === capituloNaPagina) return pronta
       const valores: Record<string, string> = {
-        livro: titulo, capitulo: capituloNaPagina, pagina: rotulo, paginas: String(brutas.length),
+        livro: titulo, capitulo: capituloNaPagina, pagina: rotulo, paginas: total,
       }
       const cabecalho = p.primeira && secao.semCabecalhoNaPrimeira ? [] :
         montarFaixa(modelo.cabecalho?.[lado], modelo.fonteCabecalho, modelo, fisico, modelo.margens.cima / 2, valores)
@@ -309,10 +311,13 @@ export class Paginador {
       return { numero: fisico, rotulo, modelo, vazia: false, bandas: p.bandas, cabecalho, rodape }
     })
     const resultado = { paginas, recompostas, reaproveitadas: brutas.length - recompostas }
-    this.memorias.set(resultado, { plano, brutas, titulo, capitulos })
+    this.memorias.set(resultado, { plano, brutas, titulo, total, antes, capitulos })
     return resultado
   }
 }
+
+/** As folhas antes deste documento no livro: um inteiro de 0 em diante. */
+const antesDe = (livro: Livro) => Number.isSafeInteger(livro.paginasAntes) && livro.paginasAntes! > 0 ? livro.paginasAntes! : 0
 
 const moverEntrada = (e: Entrada, delta: number): Entrada => ({ ...e, cursor: { ...e.cursor, i: e.cursor.i + delta } })
 function mesmasSecoes(a: Plano, b: Plano): boolean {
