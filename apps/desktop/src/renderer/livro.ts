@@ -1,5 +1,5 @@
 /** O livro aberto na janela: os capítulos do `.tom`, os títulos de cada um e as imagens. Sem React e sem Electron. */
-import { abrirPar, caminhoSeguro, dimensoesDaImagem, novoIdDoAuxiliar, vincularAuxiliar, type CapituloTom, type RecursoImagem, type Tom, type TomeAppProps } from "@runas/tome"
+import { abrirPar, caminhoSeguro, dimensoesDaImagem, novoIdDoAuxiliar, vincularAuxiliar, type CapituloTom, type ImagemParaExportar, type RecursoImagem, type Tom, type TomeAppProps } from "@runas/tome"
 
 export type Titulo = { texto: string; nivel: number }
 
@@ -127,6 +127,28 @@ export function resolverImagens(imagens: ReadonlyMap<string, Uint8Array>, cache:
     return recurso
   }
   return { resolver, liberar: () => { for (const r of cache.values()) URL.revokeObjectURL(r.url); cache.clear() } }
+}
+
+/** O caminho em `imagens/` de um `src` do texto: com ou sem `imagens/`, ou só o nome (o mesmo do editor). */
+function acharImagem(imagens: ReadonlyMap<string, Uint8Array>, src: string): string | undefined {
+  let limpo: string
+  try { limpo = decodeURI(src) } catch { limpo = src }
+  limpo = limpo.replace(/^\.?\//, "").replace(/^imagens\//, "")
+  if (imagens.has(limpo)) return limpo
+  const nome = limpo.split("/").pop()!.toLowerCase()
+  return [...imagens.keys()].find(c => c.split("/").pop()!.toLowerCase() === nome)
+}
+
+/** As imagens do livro para o DOCX: os bytes e o tamanho. O Word só aceita PNG, JPEG e GIF; as outras ficam de fora. */
+export function imagensParaExportar(imagens: ReadonlyMap<string, Uint8Array>): (src: string) => ImagemParaExportar | null {
+  return src => {
+    const caminho = acharImagem(imagens, src)
+    if (!caminho) return null
+    const extensao = caminho.split(".").pop()!.toLowerCase()
+    const tipo = extensao === "png" ? "png" : extensao === "jpg" || extensao === "jpeg" ? "jpeg" : extensao === "gif" ? "gif" : null
+    const dados = imagens.get(caminho)!, tamanho = dimensoesDaImagem(dados)
+    return tipo && tamanho ? { dados, tipo, ...tamanho } : null
+  }
 }
 
 /**

@@ -130,6 +130,19 @@ function registrarIpc() {
     if (!smoke) await lembrar(caminho)
     return { caminho, nome: nomeDoLivro(caminho) }
   })
+  handle(IPC.exportar, async (j, bytes, nome, formato): Promise<string | null> => {
+    if (!(bytes instanceof Uint8Array)) throw new Error("Parâmetro inválido: conteúdo.")
+    if (formato !== "docx") throw new Error("Formato de exportação desconhecido.")
+    const sugerido = texto(nome, "nome").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "Livro"
+    const escolha = await dialog.showSaveDialog(j.janela, {
+      defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), sugerido + ".docx"),
+      filters: [{ name: "Documento do Word", extensions: ["docx"] }],
+    })
+    if (escolha.canceled || !escolha.filePath) return null
+    const caminho = /\.docx$/i.test(escolha.filePath) ? escolha.filePath : escolha.filePath + ".docx"
+    await gravarComSeguranca(caminho, bytes)
+    return caminho
+  })
   handle(IPC.novaJanela, () => { criarJanela(null) })
   handle(IPC.atualizacao, () => atualizador.atual())
   handle(IPC.procurarAtualizacao, () => atualizador.procurar())

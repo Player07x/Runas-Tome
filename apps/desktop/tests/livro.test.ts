@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { escreverTom, idDoAuxiliar, lerTom, type CapituloTom } from "@runas/tome"
-import { destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "../src/renderer/livro"
+import { destinosDoLivro, guardarImagem, imagensParaExportar, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo } from "../src/renderer/livro"
 
 const cap = (id: string, nome: string, md: string): CapituloTom => ({ id, nome, md, aux: null })
 
@@ -97,5 +97,23 @@ describe("livro do app", () => {
     expect(r.imagens.size).toBe(2)
     expect(guardarImagem(r.imagens, "outro nome.png", "image/png", new Uint8Array([1, 2])).caminho).toBe("Mapa o reino velho.jpg")
     expect(guardarImagem(new Map(), ".png", "image/png", um).caminho).toBe("imagem.png")
+  })
+})
+
+describe("imagens para o DOCX", () => {
+  // Um PNG de 2 × 1 px (só o cabeçalho que dá o tamanho).
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0])
+  const imagens = new Map([["mapas/forja.png", png], ["icone.webp", new Uint8Array([1, 2, 3])]])
+
+  it("acha a imagem pelo caminho ou só pelo nome, com o tamanho lido do arquivo", () => {
+    const achar = imagensParaExportar(imagens)
+    expect(achar("imagens/mapas/forja.png")).toEqual({ dados: png, tipo: "png", largura: 2, altura: 1 })
+    expect(achar("Forja.png")?.largura).toBe(2)
+  })
+
+  it("deixa de fora o que o Word não abre e o que não existe", () => {
+    const achar = imagensParaExportar(imagens)
+    expect(achar("icone.webp")).toBeNull()
+    expect(achar("sumida.png")).toBeNull()
   })
 })

@@ -11,6 +11,7 @@ export { contarPaginas, contarPalavras } from "./editor/contar"
 export { CabecalhoDoCapitulo, CapitulosPintados, DocumentoInteiro, type CapituloInteiro, type CliqueNaPagina } from "./editor/DocumentoInteiro"
 // O estilo do livro (0.13): o tema e o texto que os capítulos usam enquanto não escolhem os seus.
 export type { Colunas, EstiloDoLivro, FonteTema, PaginaTema, TemaDocumento, TextoDoLivro } from "./nucleo/estilos"
+export { exportarDocx, type CapituloParaExportar, type ImagemParaExportar, type OpcoesDocx } from "./exportar/docx"
 export { VERSAO } from "./versao"
 export { Icone, type NomeIcone } from "./editor/icones"
 
