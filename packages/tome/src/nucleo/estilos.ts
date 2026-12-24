@@ -208,3 +208,50 @@ export function catalogoEstilos(config: EstilosDocumento, tipo: TipoEstilo): Est
   for (const e of config[tipo]) resultado.set(e.id, e)
   return [...resultado.values()]
 }
+
+/**
+ * O texto do livro, que vale em todos os capítulos (o Estilo do livro do Codex): o tamanho do corpo em pt, a entrelinha,
+ * o alinhamento, o recuo da primeira linha (em em), o espaço entre parágrafos (em linhas), a hifenização e a largura
+ * das tabelas.
+ */
+export type TextoDoLivro = {
+  corpoPt?: number; entrelinha?: number; alinhamento?: "esquerda" | "justificado"; recuoEm?: number
+  espacamentoLinhas?: number; hifenizar?: boolean; tabelaLarguraToda?: boolean
+}
+/**
+ * O estilo do livro: o tema que os capítulos usam enquanto não escolhem o seu (fontes, cores, colunas e página) e o
+ * texto do livro. O capítulo guarda só o que muda por cima.
+ */
+export type EstiloDoLivro = { tema?: TemaDocumento; texto?: TextoDoLivro }
+
+const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** O tema do capítulo por cima do tema do livro: o que o capítulo não escolheu vem do livro. */
+export function comTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | undefined): unknown {
+  const base = lerEstilos({ tema: livro }).tema
+  if (!Object.keys(base).length) return tomeEstilos
+  const config = lerEstilos(tomeEstilos)
+  // Um nível abaixo: o capítulo que só muda o cabeçalho continua com o tamanho e as margens do livro.
+  const tema: Record<string, unknown> = { ...base }
+  for (const [k, v] of Object.entries(config.tema)) tema[k] = simples(v) && simples(tema[k]) ? { ...tema[k], ...v } : v
+  return lerEstilos({ ...config, tema })
+}
+
+const simples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
+
+/** O contrário, para gravar: sai do tema o que é igual ao do livro, e o capítulo continua seguindo o livro. */
+export function semTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | undefined): unknown {
+  const base = lerEstilos({ tema: livro }).tema
+  if (!Object.keys(base).length || !tomeEstilos) return tomeEstilos
+  const config = lerEstilos(tomeEstilos)
+  const tema: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(config.tema)) {
+    const doLivro: unknown = base[k as keyof TemaDocumento]
+    if (igual(v, doLivro)) continue
+    if (!simples(v) || !simples(doLivro)) { tema[k] = v; continue }
+    const resto = Object.fromEntries(Object.entries(v).filter(([sk, sv]) => !igual(sv, doLivro[sk])))
+    if (Object.keys(resto).length) tema[k] = resto
+  }
+  const proprio = { ...config, tema }
+  return config.paragrafo.length || config.caractere.length || Object.keys(tema).length ? lerEstilos(proprio) : null
+}

@@ -79,7 +79,23 @@ export type EstiloDocumento = {
   capitularAutomatica?: boolean
   tabelaLarguraToda?: boolean
   dimensoesImagem?: (src: string) => { largura: number; altura: number } | undefined
+  /**
+   * O Markdown que uma inclusão (`![[Nota]]`, `![[Nota#Seção]]`, `![[Nota#^bloco]]`) mostra, já sem o frontmatter;
+   * null ou undefined: a nota não existe. Sem a função (o Tome sozinho), a inclusão mostra só o nome do alvo.
+   */
+  inclusao?: (alvo: string) => string | null | undefined
 }
+
+/** O alvo da inclusão, se o parágrafo é só uma inclusão (`![[Nota]]` sozinho na linha): ela vira os blocos da nota. */
+export function inclusaoSozinha(no: Node): string | null {
+  if (no.type.name !== "paragrafo" || no.childCount !== 1) return null
+  const filho = no.firstChild!
+  return filho.type.name === "inclusao" ? String(filho.attrs.alvo ?? "") : null
+}
+
+/** Quantas inclusões dentro de inclusões o Tome segue (uma nota que inclui a si mesma pararia aqui). */
+const PROFUNDIDADE_INCLUSAO = 3
+const INCLUSAO_AUSENTE = "#8a5a4a"
 
 type Contexto = {
   esquerda: number
@@ -171,7 +187,12 @@ export class ConversorDocumento {
   private estadoGerado = {}
   private sumarios = new WeakMap<Node, { estado: object; contexto: Contexto; blocos: Bloco[]; ficticios: Map<string, Node> }>()
   private outros = new WeakMap<Node, OutroCache[]>()
-  private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem">>
+  /** Os blocos de cada inclusão, pelo Markdown que ela mostrava: o mesmo texto reaproveita os blocos já medidos. */
+  private inclusoes = new WeakMap<Node, { md: string | null; com: boolean; contexto: Contexto; blocos: Bloco[] }>()
+  /** Cada chave dos blocos de uma inclusão, e o parágrafo do documento que a inclui. */
+  private donos = new WeakMap<object, Node>()
+  private profundidade = 0
+  private estilo: Required<Omit<EstiloDocumento, "dimensoesImagem" | "inclusao">>
   private origemEstilos: unknown = null
   private tema: EstilosDocumento["tema"] = {}
   private estilosParagrafo = new Map(catalogoEstilos(lerEstilos(null), "paragrafo").map(e => [e.id, e]))
@@ -283,6 +304,7 @@ export class ConversorDocumento {
     this.definicoes = new WeakMap()
     this.sumarios = new WeakMap()
     this.outros = new WeakMap()
+    this.inclusoes = new WeakMap()
     this.modelos = new WeakMap()
   }
 
@@ -424,7 +446,7 @@ export class ConversorDocumento {
 
   /** Se há ali um sumário ou uma referência: o que muda quando os títulos ou as páginas mudam. */
   private contemGerado(no: Node): boolean {
-    if (no.type === nos.sumario || no.type === nos.referencia) return true
+    if (no.type === nos.sumario || no.type === nos.referencia || no.type === nos.inclusao) return true
     if (no.isLeaf) return false
     let pronto = this.geradoNaArvore.get(no)
     if (pronto === undefined) {
@@ -491,6 +513,54 @@ export class ConversorDocumento {
     this.sumarios.set(no, { estado: this.estadoGerado, contexto: c, blocos, ficticios: usados })
     return blocos
   }
+
+  /**
+   * A nota (ou o trecho dela) incluída: o Markdown que o anfitrião dá vira blocos comuns, com tabelas, caixas e listas,
+   * mas como texto gerado, sem cursor. As imagens da nota incluída ficam de fora (elas moram no editor, não no papel).
+   * Sem a nota, uma linha diz o que falta. Os blocos se refazem quando o Markdown muda (`atualizarInclusoes`).
+   */
+  private inclusao(no: Node, alvo: string, c: Contexto): Bloco[] {
+    const com = !!this.opcoes.inclusao
+    const md = this.opcoes.inclusao?.(alvo) ?? null
+    const guardado = this.inclusoes.get(no)
+    if (guardado && guardado.md === md && guardado.com === com && mesmoContexto(guardado.contexto, c)) return guardado.blocos
+    const dentro: Contexto = { ...c, inicial: false }
+    let blocos: Bloco[] = []
+    if (md !== null) {
+      this.profundidade++
+      try {
+        lerMarkdown(md).doc.forEach(filho => this.acrescentar(filho, dentro, new Map(), blocos))
+      } finally { this.profundidade-- }
+      blocos = blocos.filter(b => b.tipo === "texto" || b.tipo === "tabela")
+    }
+    // Sem a nota (ou com uma nota só de imagens), uma linha no lugar: o parágrafo da inclusão precisa de um lugar na página.
+    if (!blocos.length) {
+      const nome = alvo.replace(/^#/, "") || "nota"
+      const texto = !com ? `Incluído do cofre: ${nome}` : md === null ? `Nota incluída não encontrada: ${nome}` : `Incluído: ${nome}`
+      blocos.push(this.texto(nos.paragrafo.create(null, esquema.text(texto, [
+        esquema.marks.italico.create(), esquema.marks.estilo_texto.create({ cor: INCLUSAO_AUSENTE })])), { ...dentro, alinhamento: "esquerda" }, new Map()))
+    }
+    for (const b of blocos) this.marcarIncluido(b, no)
+    this.inclusoes.set(no, { md, com, contexto: c, blocos })
+    return blocos
+  }
+
+  private marcarIncluido(b: Bloco, dono: Node) {
+    b.incluidoDe = dono
+    this.donos.set(b.chave, dono)
+    // Um título da nota incluída não vira o capítulo corrente do cabeçalho nem entra no sumário.
+    if (b.tipo === "texto") Object.assign(b, { gerado: true, titulo: null })
+    else if (b.tipo === "tabela") for (const linha of b.linhas) for (const celula of linha.celulas) for (const t of celula.blocos) {
+      t.gerado = true
+      this.donos.set(t.chave, dono)
+    }
+  }
+
+  /** O parágrafo do documento que inclui o bloco desta chave, quando ele vem de uma inclusão. */
+  donoDaInclusao(chave: object): Node | undefined { return this.donos.get(chave) }
+
+  /** As notas incluídas mudaram no anfitrião: a próxima composição pergunta o Markdown de novo. */
+  atualizarInclusoes(): void { this.estadoGerado = {} }
 
   /**
    * Os campos da ficha no papel, como no livro impresso do Codex: os rótulos óbvios somem ("3 PM · Feitiço"), a criatura
@@ -601,6 +671,8 @@ export class ConversorDocumento {
 
   private acrescentar(no: Node, c: Contexto, notas: Notas, destino: Bloco[]): void {
     if (no.type === nos.nota) return
+    const alvo = inclusaoSozinha(no)
+    if (alvo !== null && this.profundidade < PROFUNDIDADE_INCLUSAO) { for (const b of this.inclusao(no, alvo, c)) destino.push(b); return }
     if (no.type === nos.sumario) { for (const b of this.sumario(no, c)) destino.push(b); return }
     if (no.type === nos.lista || no.type === nos.lista_numerada) {
       const simbolo = cadeia(atributo(no, "marcadorVisual"))
