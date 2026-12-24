@@ -87,6 +87,21 @@ code { font: 0.92em ui-monospace, monospace; background: var(--panel-2); padding
 .app-dialogo h2 { font-size: 17px; }
 .app-dialogo label { display: grid; gap: 4px; }
 .app-dialogo input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); }
+/* Exportar PDF: o perfil (tela ou gráfica) e as opções da gráfica. */
+.app-dialogo .app-opcoes { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.app-dialogo .app-opcoes legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.app-dialogo label.app-opcao { display: flex; align-items: flex-start; gap: 8px; }
+.app-dialogo .app-opcao input { padding: 0; margin: 3px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--acc); }
+.app-dialogo .app-opcao > span { display: grid; gap: 2px; }
+
+/* O PDF: o livro pintado fica fora da tela (LivroImpresso) e, na impressão, só ele sai, cada folha no seu @page. */
+.app-impressao { position: fixed; left: -200vw; top: 0; pointer-events: none; }
+@media print {
+  html:has(body.tome-imprimindo), body.tome-imprimindo { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body.tome-imprimindo { margin: 0 !important; }
+  body.tome-imprimindo > :not(.app-impressao) { display: none !important; }
+  body.tome-imprimindo > .app-impressao { position: static; left: auto; }
+}
 
 /* ---------- Barra de título sem a do sistema (src/renderer/BotoesDaJanela.tsx) ---------- */
 /* A faixa do alto do Início: a mesma altura e o mesmo fundo da barra do livro; o vão arrasta a janela. */

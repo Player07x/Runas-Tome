@@ -13,6 +13,7 @@ export const IPC = {
   gravar: "tome:gravar",
   /** Grava um arquivo exportado (o `.docx`) onde o diálogo de salvar escolher. */
   exportar: "tome:exportar",
+  pdf: "tome:pdf",
   novaJanela: "tome:nova-janela",
   /** A janela voltou à tela Início: não tem mais livro aberto. */
   fecharLivro: "tome:fechar-livro",
@@ -65,6 +66,11 @@ export type PonteTome = {
   gravar(bytes: Uint8Array, como: boolean, nomeSugerido: string): Promise<Gravado | null>
   /** O caminho gravado, ou null se a pessoa cancelou. */
   exportar(bytes: Uint8Array, nomeSugerido: string, formato: "docx"): Promise<string | null>
+  /**
+   * Imprime a janela como PDF (as folhas do `LivroImpresso` já pintadas, o resto escondido na impressão) e grava onde a
+   * pessoa escolher. `perfil` "tela" leva os títulos como marcadores e o PDF com tags. O caminho, ou null se cancelou.
+   */
+  pdf(nomeSugerido: string, perfil: "tela" | "grafica"): Promise<string | null>
   novaJanela(): Promise<void>
   fecharLivro(): void
   /** O gerenciador de arquivos pediu outro livro: a janela troca de livro (perguntando antes se há algo a salvar). */

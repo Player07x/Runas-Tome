@@ -12,6 +12,10 @@ export { CabecalhoDoCapitulo, CapitulosPintados, DocumentoInteiro, type Capitulo
 // O estilo do livro (0.13): o tema e o texto que os capítulos usam enquanto não escolhem os seus.
 export type { Colunas, EstiloDoLivro, FonteTema, PaginaTema, TemaDocumento, TextoDoLivro } from "./nucleo/estilos"
 export { exportarDocx, type CapituloParaExportar, type ImagemParaExportar, type OpcoesDocx } from "./exportar/docx"
+// O PDF (0.15): o livro inteiro com a numeração seguindo, para a tela ou para a gráfica (sangria e marcas de corte).
+export { LivroImpresso, type LivroImpressoProps } from "./editor/LivroImpresso"
+export { comporLivro, type CapituloDoLivro } from "./editor/contar"
+export { cssDasPaginas, nomeDaPagina, vestimenta, vestirFolhas, CSS_IMPRESSAO, type FolhaImpressa, type OpcoesImpressao, type PerfilPdf, type Vestimenta } from "./exportar/impressao"
 export { VERSAO } from "./versao"
 export { Icone, type NomeIcone } from "./editor/icones"
 

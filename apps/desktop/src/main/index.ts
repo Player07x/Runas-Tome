@@ -10,13 +10,16 @@ import { comExtensao, gravarComSeguranca, lerLivro, livroDaLinhaDeComando, nomeD
 import { attachContextMenu, configureSpellchecker, installDictionary, spellcheckPassed, spellcheckReport } from "./ortografia"
 import { Recentes } from "./recentes"
 import { BloqueioDeRede } from "./rede"
-import { conferirArquivo, livroDeTeste, passou, roteiro } from "./smoke"
+import { conferirArquivo, conferirExportacoes, livroDeTeste, passou, roteiro } from "./smoke"
 import { rodarVisual } from "./visual"
 
 // Instalado ou em desenvolvimento, o perfil fica na mesma pasta: %APPDATA%\runas-tome ou ~/.config/runas-tome.
 if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", join(app.getPath("appData"), "runas-tome"))
 
 const smoke = process.argv.includes("--smoke")
+// No smoke, as exportações vão para cá, sem o diálogo de salvar.
+const SMOKE_DOCX = join(tmpdir(), `runas-tome-smoke-${process.pid}.docx`)
+const SMOKE_PDF = join(tmpdir(), `runas-tome-smoke-${process.pid}.pdf`)
 // O teste visual precisa da janela à mostra: escondida, ela não pinta, e a captura não chega.
 const visual = smoke && process.argv.includes("--visual")
 if (!smoke && !app.requestSingleInstanceLock()) app.exit(0)
@@ -134,12 +137,34 @@ function registrarIpc() {
     if (!(bytes instanceof Uint8Array)) throw new Error("Parâmetro inválido: conteúdo.")
     if (formato !== "docx") throw new Error("Formato de exportação desconhecido.")
     const sugerido = texto(nome, "nome").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "Livro"
+    // No smoke não há quem responda ao diálogo: o arquivo vai para a pasta temporária, e o smoke o confere.
+    if (smoke) { await gravarComSeguranca(SMOKE_DOCX, bytes); return SMOKE_DOCX }
     const escolha = await dialog.showSaveDialog(j.janela, {
       defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), sugerido + ".docx"),
       filters: [{ name: "Documento do Word", extensions: ["docx"] }],
     })
     if (escolha.canceled || !escolha.filePath) return null
     const caminho = /\.docx$/i.test(escolha.filePath) ? escolha.filePath : escolha.filePath + ".docx"
+    await gravarComSeguranca(caminho, bytes)
+    return caminho
+  })
+  handle(IPC.pdf, async (j, nome, perfil): Promise<string | null> => {
+    if (perfil !== "tela" && perfil !== "grafica") throw new Error("Parâmetro inválido: perfil.")
+    const sugerido = texto(nome, "nome").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "Livro"
+    let caminho = SMOKE_PDF
+    if (!smoke) {
+      const escolha = await dialog.showSaveDialog(j.janela, {
+        defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), sugerido + ".pdf"),
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      })
+      if (escolha.canceled || !escolha.filePath) return null
+      caminho = /\.pdf$/i.test(escolha.filePath) ? escolha.filePath : escolha.filePath + ".pdf"
+    }
+    // O tamanho de cada página vem do @page das folhas (preferCSSPageSize), sem margem nem cabeçalho do Chromium.
+    const bytes = await j.janela.webContents.printToPDF({
+      printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      generateTaggedPDF: perfil === "tela", generateDocumentOutline: perfil === "tela",
+    })
     await gravarComSeguranca(caminho, bytes)
     return caminho
   })
@@ -248,7 +273,10 @@ async function rodarSmoke() {
       return
     }
     const r = await janela.webContents.executeJavaScript(roteiro(escrever)) as Record<string, unknown>
-    if (escrever) r.arquivo = await conferirArquivo(caminho)
+    if (escrever) {
+      r.arquivo = await conferirArquivo(caminho)
+      r.exportacoes = await conferirExportacoes(SMOKE_DOCX, SMOKE_PDF)
+    }
     // `--shot=<arquivo.png>`: guarda como a janela ficou, para conferir o visual.
     const shot = process.argv.find(a => a.startsWith("--shot="))?.slice(7)
     if (shot) await writeFile(shot, (await janela.webContents.capturePage()).toPNG())

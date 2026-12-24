@@ -181,4 +181,9 @@ export type Secao = {
   blocos: readonly Bloco[]
 }
 
-export type Livro = { titulo?: string | null; secoes: readonly Secao[] }
+/**
+ * `paginasAntes`: quantas folhas vêm antes deste documento no livro (o PDF do livro inteiro compõe um capítulo por vez).
+ * A numeração, o lado (par ou ímpar) e a margem espelhada continuam de onde o capítulo anterior parou.
+ * `paginasDoLivro`: o total que o campo `{paginas}` mostra; sem ele, o total deste documento.
+ */
+export type Livro = { titulo?: string | null; secoes: readonly Secao[]; paginasAntes?: number; paginasDoLivro?: number }

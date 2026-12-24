@@ -224,6 +224,38 @@ describe("Paginação", () => {
   })
 })
 
+describe("Livro em capítulos", () => {
+  const m: Partial<ModeloPagina> = {
+    largura: 20, altura: 35, espelhada: true, margens: { cima: 5, baixo: 0, interna: 3, externa: 2 },
+    rodape: { impar: { direita: "{pagina} de {paginas}" }, par: { esquerda: "{pagina} de {paginas}" } },
+  }
+
+  it("continua a numeração, o lado e a margem espelhada depois das folhas dos capítulos anteriores", () => {
+    const p = new Paginador(fixo, null)
+    const r = p.compor({ secoes: [secao([texto(linha(4))], m)], paginasAntes: 3, paginasDoLivro: 9 })
+    expect(r.paginas.map(x => [x.numero, x.rotulo])).toEqual([[4, "4"], [5, "5"]])
+    // A página 4 é par: o rodapé fica à esquerda e a margem interna à direita.
+    expect(r.paginas[0].rodape[0]).toMatchObject({ texto: "4 de 9", x: 2 })
+    expect(r.paginas[1].rodape[0]).toMatchObject({ texto: "5 de 9", x: 18 })
+  })
+
+  it("um capítulo na página ímpar, depois de um número ímpar de folhas, ganha a folha em branco", () => {
+    const r = new Paginador(fixo, null).compor({ secoes: [secao([texto("a")], m, { comeca: "direita" })], paginasAntes: 1 })
+    expect(r.paginas.map(x => [x.numero, x.vazia])).toEqual([[2, true], [3, false]])
+    expect(r.paginas[1].rodape[0].texto).toBe("3 de 3")
+  })
+
+  it("recompor só com o total do livro novo reaproveita as folhas e troca o rodapé", () => {
+    const p = new Paginador(fixo, null), s = secao([texto(linha(4))], m)
+    const antes = p.compor({ secoes: [s], paginasAntes: 2 })
+    const depois = p.recompor({ secoes: [s], paginasAntes: 2, paginasDoLivro: 12 }, antes)
+    expect(depois.recompostas).toBe(0)
+    expect(depois.paginas.map(x => x.rodape[0].texto)).toEqual(["3 de 12", "4 de 12"])
+    // Com outras folhas antes, o lado muda: compõe de novo.
+    expect(p.recompor({ secoes: [s], paginasAntes: 3 }, antes).recompostas).toBe(2)
+  })
+})
+
 describe("Cursor", () => {
   it("leva o toque no branco à direita da última linha ao seu fim e retorna as coordenadas", () => {
     const b = texto("A última\nlinha")
