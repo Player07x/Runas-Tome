@@ -34,6 +34,13 @@ describe("Estilo do livro", () => {
     expect(lerMarkdown(salvo.md).doc.childCount).toBe(2)
   })
 
+  it("a página do capítulo se junta à do livro, e grava só o que muda", () => {
+    const livroComMargens: TemaDocumento = { pagina: { tamanho: "A5", margens: { cima: 13, baixo: 13, interna: 13, externa: 13 } } }
+    const junto = lerEstilos(comTemaDoLivro({ tema: { pagina: { espelhada: true } } }, livroComMargens))
+    expect(junto.tema.pagina).toEqual({ tamanho: "A5", margens: { cima: 13, baixo: 13, interna: 13, externa: 13 }, espelhada: true })
+    expect(lerEstilos(semTemaDoLivro(junto, livroComMargens)).tema).toEqual({ pagina: { espelhada: true } })
+  })
+
   it("sem estilo do livro, nada muda", () => {
     const proprio = { tema: { corpo: "Georgia" } }
     expect(comTemaDoLivro(proprio, undefined)).toBe(proprio)

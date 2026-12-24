@@ -231,15 +231,27 @@ export function comTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | unde
   const base = lerEstilos({ tema: livro }).tema
   if (!Object.keys(base).length) return tomeEstilos
   const config = lerEstilos(tomeEstilos)
-  return lerEstilos({ ...config, tema: { ...base, ...config.tema } })
+  // Um nível abaixo: o capítulo que só muda o cabeçalho continua com o tamanho e as margens do livro.
+  const tema: Record<string, unknown> = { ...base }
+  for (const [k, v] of Object.entries(config.tema)) tema[k] = simples(v) && simples(tema[k]) ? { ...tema[k], ...v } : v
+  return lerEstilos({ ...config, tema })
 }
+
+const simples = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 
 /** O contrário, para gravar: sai do tema o que é igual ao do livro, e o capítulo continua seguindo o livro. */
 export function semTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | undefined): unknown {
   const base = lerEstilos({ tema: livro }).tema
   if (!Object.keys(base).length || !tomeEstilos) return tomeEstilos
   const config = lerEstilos(tomeEstilos)
-  const tema = Object.fromEntries(Object.entries(config.tema).filter(([k, v]) => !igual(v, base[k as keyof TemaDocumento])))
+  const tema: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(config.tema)) {
+    const doLivro = base[k as keyof TemaDocumento]
+    if (igual(v, doLivro)) continue
+    if (!simples(v) || !simples(doLivro)) { tema[k] = v; continue }
+    const resto = Object.fromEntries(Object.entries(v).filter(([sk, sv]) => !igual(sv, doLivro[sk])))
+    if (Object.keys(resto).length) tema[k] = resto
+  }
   const proprio = { ...config, tema }
   return config.paragrafo.length || config.caractere.length || Object.keys(tema).length ? lerEstilos(proprio) : null
 }
