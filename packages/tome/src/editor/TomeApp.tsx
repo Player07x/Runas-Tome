@@ -1,6 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react"
 import { TextSelection, type Command, type EditorState } from "prosemirror-state"
-import { catalogoEstilos, lerEstilos } from "../nucleo/estilos"
+import { catalogoEstilos, comTemaDoLivro, lerEstilos, semTemaDoLivro, type EstiloDoLivro } from "../nucleo/estilos"
 import { gravarCapitulo } from "../nucleo/cofre"
 import type { Node } from "prosemirror-model"
 import { abrirPar, salvarPar, type Par } from "../nucleo/par"
@@ -68,6 +68,11 @@ export type TomeAppProps = {
    * a função (uma nota do cofre mudou) compõe de novo com o texto novo. Sem ela, a inclusão mostra só o nome do alvo.
    */
   resolverInclusao?: (alvo: string) => string | null | undefined
+  /**
+   * O estilo do livro (no Codex, o Estilo do livro): o tema que o capítulo usa enquanto não escolhe o seu e o texto do
+   * livro. Ao salvar, o capítulo guarda só o que muda por cima. Vale a partir da próxima vez que o documento abre.
+   */
+  estiloDoLivro?: EstiloDoLivro
   /**
    * Guarda uma imagem que o usuário inseriu (escolhida no computador, colada ou arrastada) e devolve o caminho que vai
    * no texto (`![[caminho]]`), que o `resolverImagem` passa a conhecer; null se não guardou. Sem ele, o editor não
@@ -161,7 +166,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, resolverInclusao, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, ortografia, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, resolverInclusao, estiloDoLivro, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, ortografia, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -172,6 +177,10 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   recursos.current = resolverImagem
   const inclusoes = useRef(resolverInclusao)
   inclusoes.current = resolverInclusao
+  const livro = useRef(estiloDoLivro)
+  livro.current = estiloDoLivro
+  // O estilo do livro que valia quando o documento abriu: é dele que o salvamento tira o que o capítulo não mudou.
+  const livroAberto = useRef<EstiloDoLivro | undefined>(undefined)
   const guardar = useRef(guardarImagem)
   guardar.current = guardarImagem
   // As imagens inseridas agora: o editor as mostra já, antes de o anfitrião as conhecer pelo `resolverImagem`.
@@ -349,7 +358,11 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     if (!palco.current || !papelaria.current || !area.current) return
     fonte.current = abrirPar(aberto.current.md, aberto.current.aux)
     const largura = larguraUtil(palco.current.parentElement) ?? 794
-    const vista = new EditorPaginado(palco.current, area.current, papelaria.current, fonte.current.doc, largura, {
+    livroAberto.current = livro.current
+    const doc0 = fonte.current.doc, tema = livroAberto.current?.tema
+    const inicial = tema ? doc0.type.create({ ...doc0.attrs, tomeEstilos: comTemaDoLivro(doc0.attrs.tomeEstilos, tema) }, doc0.content) : doc0
+    const vista = new EditorPaginado(palco.current, area.current, papelaria.current, inicial, largura, {
+      ...livroAberto.current?.texto ? { textoDoLivro: livroAberto.current.texto } : {},
       resolverImagem: src => guardadas.current.get(src) ?? recursos.current?.(src),
       ...inclusoes.current ? { resolverInclusao: (alvo: string) => inclusoes.current?.(alvo) } : {},
       receberImagens: arquivos => {
@@ -558,7 +571,9 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     view.focus()
   }
 
-  function serializar(doc: Node, original: Par): DocumentoSalvo {
+  function serializar(completo: Node, original: Par): DocumentoSalvo {
+    const tema = livroAberto.current?.tema
+    const doc = tema ? completo.type.create({ ...completo.attrs, tomeEstilos: semTemaDoLivro(completo.attrs.tomeEstilos, tema) }, completo.content) : completo
     if (anfitriao !== "codex") {
       const { md, aux } = salvarPar(doc, original.fonte, original.aux)
       return { md, aux }

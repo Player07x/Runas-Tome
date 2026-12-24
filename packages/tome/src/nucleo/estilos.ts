@@ -208,3 +208,38 @@ export function catalogoEstilos(config: EstilosDocumento, tipo: TipoEstilo): Est
   for (const e of config[tipo]) resultado.set(e.id, e)
   return [...resultado.values()]
 }
+
+/**
+ * O texto do livro, que vale em todos os capítulos (o Estilo do livro do Codex): o tamanho do corpo em pt, a entrelinha,
+ * o alinhamento, o recuo da primeira linha (em em), o espaço entre parágrafos (em linhas), a hifenização e a largura
+ * das tabelas.
+ */
+export type TextoDoLivro = {
+  corpoPt?: number; entrelinha?: number; alinhamento?: "esquerda" | "justificado"; recuoEm?: number
+  espacamentoLinhas?: number; hifenizar?: boolean; tabelaLarguraToda?: boolean
+}
+/**
+ * O estilo do livro: o tema que os capítulos usam enquanto não escolhem o seu (fontes, cores, colunas e página) e o
+ * texto do livro. O capítulo guarda só o que muda por cima.
+ */
+export type EstiloDoLivro = { tema?: TemaDocumento; texto?: TextoDoLivro }
+
+const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** O tema do capítulo por cima do tema do livro: o que o capítulo não escolheu vem do livro. */
+export function comTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | undefined): unknown {
+  const base = lerEstilos({ tema: livro }).tema
+  if (!Object.keys(base).length) return tomeEstilos
+  const config = lerEstilos(tomeEstilos)
+  return lerEstilos({ ...config, tema: { ...base, ...config.tema } })
+}
+
+/** O contrário, para gravar: sai do tema o que é igual ao do livro, e o capítulo continua seguindo o livro. */
+export function semTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | undefined): unknown {
+  const base = lerEstilos({ tema: livro }).tema
+  if (!Object.keys(base).length || !tomeEstilos) return tomeEstilos
+  const config = lerEstilos(tomeEstilos)
+  const tema = Object.fromEntries(Object.entries(config.tema).filter(([k, v]) => !igual(v, base[k as keyof TemaDocumento])))
+  const proprio = { ...config, tema }
+  return config.paragrafo.length || config.caractere.length || Object.keys(tema).length ? lerEstilos(proprio) : null
+}

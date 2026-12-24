@@ -219,6 +219,7 @@ function Anfitriao() {
     paineis={codex ? [{ id: "wiki", nome: "Wiki", conteudo: <p style={{ padding: 16 }}>Painel do anfitrião.</p> }] : undefined}
     resolverImagem={src => imagens.get(src)}
     resolverInclusao={resolverInclusao}
+    estiloDoLivro={busca.has("livro") ? { tema: { corpo: "Geist", papel: "#f6efdf", colunas: { n: 2 } }, texto: { corpoPt: 12, alinhamento: "esquerda" } } : undefined}
     guardarImagem={async ({ nome, tipo, bytes }) => {
       imagens.set(nome, { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: tipo })) })
       return nome

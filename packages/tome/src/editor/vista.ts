@@ -8,6 +8,7 @@ import { ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
 import { ConversorDocumento, inclusaoSozinha, modeloDaPagina } from "../paginas/documento"
+import type { TextoDoLivro } from "../nucleo/estilos"
 import { medidorCanvas, tamanhoDaFonte, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import type { PaginaTema } from "../nucleo/estilos"
@@ -29,6 +30,8 @@ import { apagarImagem, empurrar, pluginLegendas } from "./objetos"
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
   resolverImagem?: (src: string) => RecursoImagem | undefined
+  /** O texto do livro (corpo, entrelinha, alinhamento, recuo…), que vale onde o parágrafo não escolheu o seu. */
+  textoDoLivro?: TextoDoLivro
   /** O Markdown de uma nota incluída (`![[Nota]]` sozinho na linha); null ou undefined se ela não existe. */
   resolverInclusao?: (alvo: string) => string | null | undefined
   abrirBusca?: (substituir?: boolean) => void
@@ -703,7 +706,7 @@ export class EditorPaginado {
     this.modelo = modeloEditavel(largura, paginaDoTema(doc.attrs.tomeEstilos))
     this.medidor = medidorCanvas()
     this.paginador = new Paginador(this.medidor)
-    this.conversor = new ConversorDocumento(this.medidor, { dimensoesImagem: src => {
+    this.conversor = new ConversorDocumento(this.medidor, { ...opcoes.textoDoLivro, dimensoesImagem: src => {
       const im = opcoes.resolverImagem?.(src)
       return im?.largura && im.altura ? { largura: im.largura, altura: im.altura } : undefined
     }, ...opcoes.resolverInclusao ? { inclusao: (alvo: string) => opcoes.resolverInclusao!(alvo) } : {} })
