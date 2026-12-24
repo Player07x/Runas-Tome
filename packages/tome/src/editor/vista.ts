@@ -26,6 +26,7 @@ import { camadaDoGrupo, decorar, desenharFolha, geometria, type Caixa } from "./
 import { ImagemVista, vistasDeImagem } from "./imagem-vista"
 import { Alcas } from "./alcas"
 import { apagarImagem, empurrar, pluginLegendas } from "./objetos"
+import { pluginLinksDigitados } from "./links-digitados"
 
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
@@ -824,7 +825,7 @@ export class EditorPaginado {
     const state = EditorState.create({
       doc: this.documento.abrir(doc),
       plugins: [
-        ...opcoes.extras ?? [], history(), plugin, pluginLegendas(),
+        ...opcoes.extras ?? [], history(), plugin, pluginLegendas(), pluginLinksDigitados(),
         new Plugin({ appendTransaction: (trs, _, estado) => this.compondo ? null : dividirGrupos(trs, estado) }),
         keymap({
           "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo,
