@@ -246,7 +246,7 @@ export function semTemaDoLivro(tomeEstilos: unknown, livro: TemaDocumento | unde
   const config = lerEstilos(tomeEstilos)
   const tema: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(config.tema)) {
-    const doLivro = base[k as keyof TemaDocumento]
+    const doLivro: unknown = base[k as keyof TemaDocumento]
     if (igual(v, doLivro)) continue
     if (!simples(v) || !simples(doLivro)) { tema[k] = v; continue }
     const resto = Object.fromEntries(Object.entries(v).filter(([sk, sv]) => !igual(sv, doLivro[sk])))
