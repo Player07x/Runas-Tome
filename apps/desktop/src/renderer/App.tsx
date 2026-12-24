@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
+import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, exportarDocx, Icone, lerTom, TomeApp, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
 import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
 import { BarraDeTitulo } from "./BarraDeTitulo"
 import { BotoesDaJanela, FaixaDaJanela, useBarra } from "./BotoesDaJanela"
 import { Logo } from "./Logo"
-import { chaveDoDestino, destinosDoLivro, guardarImagem, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
+import { chaveDoDestino, destinosDoLivro, guardarImagem, imagensParaExportar, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
 const ponte = window.tome
@@ -393,11 +393,26 @@ export function App() {
       }}><Icone nome="excluir" /></button>
     </div>
   </>
+  /** O livro inteiro em `.docx`, com o texto do capítulo aberto como está no editor (sem salvar o `.tom`). */
+  async function exportarWord() {
+    const l = guardarCapitulo()
+    if (!l) return
+    try {
+      const bytes = exportarDocx(l.tom.capitulos.map(c => ({ md: c.md, aux: c.aux, titulo: c.nome.split("/").pop() })),
+        { titulo: l.nome, imagem: imagensParaExportar(l.tom.imagens) })
+      const caminho = await ponte.exportar(bytes, l.nome, "docx")
+      if (caminho) setAviso(`Exportado para o Word: ${caminho}`)
+    } catch (e) {
+      setAviso(`Não foi possível exportar: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
   const acoesDoLivro = <>
     <button type="button" className="tome-pequeno" onClick={() => void inicio()} title="Voltar à tela Início (recentes e atualizações)">Início</button>
     <button type="button" className="tome-pequeno" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
     <button type="button" className="tome-pequeno" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
     <button type="button" className="tome-pequeno" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
+    <button type="button" className="tome-pequeno" onClick={() => void exportarWord()} title="O livro inteiro num documento do Word (.docx)">Exportar para o Word…</button>
   </>
   return (
     <div className="app-livro">

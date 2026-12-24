@@ -11,6 +11,8 @@ export const IPC = {
   recentes: "tome:recentes",
   esquecerRecente: "tome:esquecer-recente",
   gravar: "tome:gravar",
+  /** Grava um arquivo exportado (o `.docx`) onde o diálogo de salvar escolher. */
+  exportar: "tome:exportar",
   novaJanela: "tome:nova-janela",
   /** A janela voltou à tela Início: não tem mais livro aberto. */
   fecharLivro: "tome:fechar-livro",
@@ -61,6 +63,8 @@ export type PonteTome = {
   esquecerRecente(caminho: string): Promise<void>
   /** Grava no arquivo da janela; sem arquivo, ou com `como`, pergunta onde. Null se o usuário desistir. */
   gravar(bytes: Uint8Array, como: boolean, nomeSugerido: string): Promise<Gravado | null>
+  /** O caminho gravado, ou null se a pessoa cancelou. */
+  exportar(bytes: Uint8Array, nomeSugerido: string, formato: "docx"): Promise<string | null>
   novaJanela(): Promise<void>
   fecharLivro(): void
   /** O gerenciador de arquivos pediu outro livro: a janela troca de livro (perguntando antes se há algo a salvar). */
