@@ -79,11 +79,24 @@ function montarFolha(pagina: Pagina, topo: number, x: number): Folha {
   }
   let base = pagina.modelo.altura
   // O texto gerado (o sumário, a nota escrita na chamada) não tem parágrafo no documento do editor: o papel o pinta.
+  // A inclusão (`![[Nota]]` sozinho na linha) ocupa o lugar do texto da nota: o parágrafo dela fica por cima, para o
+  // clique e a seleção.
+  const ocupar = (dono: object, r: Retangulo) => {
+    const p = obter(dono), o = p.objeto
+    p.objeto = o ? { x: Math.min(o.x, r.x), y: Math.min(o.y, r.y), largura: Math.max(o.x + o.largura, r.x + r.largura) - Math.min(o.x, r.x),
+      altura: Math.max(o.y + o.altura, r.y + r.altura) - Math.min(o.y, r.y) } : { ...r }
+    p.ocupa = true
+    base = Math.max(base, r.y + r.altura)
+  }
   for (const linha of linhasDaPagina(pagina)) {
     if (!linha.repetida && !linha.bloco.gerado) {
       obter(linha.bloco.chave).linhas.push(linha)
       base = Math.max(base, linha.y + alturaPosta(linha))
     }
+  }
+  for (const banda of pagina.bandas) for (const coluna of banda.colunas) {
+    for (const l of coluna.linhas) if (l.bloco.incluidoDe) ocupar(l.bloco.incluidoDe, { x: l.linha.x, y: l.y, largura: Math.max(1, coluna.x + coluna.largura - l.linha.x), altura: alturaPosta(l) })
+    for (const t of coluna.tabela) if (t.bloco.incluidoDe) ocupar(t.bloco.incluidoDe, { x: t.x, y: t.y, largura: t.largura, altura: t.altura })
   }
   for (const banda of pagina.bandas) for (const coluna of banda.colunas) {
     for (const imagem of coluna.imagens) {
@@ -123,6 +136,7 @@ function montarFolha(pagina: Pagina, topo: number, x: number): Folha {
       if (t.repetida || celula.celula.blocos[0]?.gerado) for (const l of celula.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     }
     for (const m of c.marcadores) detalhes.push(m.texto, m.fonte, m.x, m.y, m.altura)
+    for (const l of c.linhas) if (l.bloco.gerado) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     for (const n of c.notas) if (n.nota.naLinha) for (const l of n.linhas) detalhes.push(l.y, l.altura, l.linha.x, l.linha.pecas)
     if (c.fioNotas) detalhes.push(c.fioNotas)
   }
@@ -357,6 +371,14 @@ export function desenharFolha(doc: Document, folha: Folha): HTMLElement {
         peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
         el.append(peca)
       }
+    }
+    // O texto de uma nota incluída: gerado, pintado no papel como o sumário.
+    for (const l of coluna.linhas) if (l.bloco.gerado) for (const p of l.linha.pecas) {
+      const peca = doc.createElement("span")
+      peca.className = p.hifen ? "tome-peca tome-hifen" : "tome-peca"
+      peca.style.cssText = estiloDaPeca(l, p, l.y)
+      peca.textContent = l.bloco.trechos[p.trecho].rotulo ?? p.texto
+      el.append(peca)
     }
     for (const n of coluna.notas) if (n.nota.naLinha) for (const l of n.linhas) for (const p of l.linha.pecas) {
       const peca = doc.createElement("span")

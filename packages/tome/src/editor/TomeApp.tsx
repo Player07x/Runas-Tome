@@ -63,6 +63,12 @@ export type TomeAppProps = {
   /** Imagens locais em URLs Blob ou data, com suas dimensões quando conhecidas. */
   resolverImagem?: (src: string) => RecursoImagem | undefined
   /**
+   * O Markdown que uma inclusão mostra (`![[Nota]]`, `![[Nota#Seção]]` ou `![[Nota#^bloco]]` sozinho na linha), já sem
+   * o frontmatter; null ou undefined se a nota não existe. O texto entra nas páginas como no livro, sem cursor. Trocar
+   * a função (uma nota do cofre mudou) compõe de novo com o texto novo. Sem ela, a inclusão mostra só o nome do alvo.
+   */
+  resolverInclusao?: (alvo: string) => string | null | undefined
+  /**
    * Guarda uma imagem que o usuário inseriu (escolhida no computador, colada ou arrastada) e devolve o caminho que vai
    * no texto (`![[caminho]]`), que o `resolverImagem` passa a conhecer; null se não guardou. Sem ele, o editor não
    * insere imagens de arquivo (as formas, sim: elas vão embutidas no texto).
@@ -155,7 +161,7 @@ function zoomGuardado(): number {
   } catch { return 1 }
 }
 
-export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, ortografia, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
+export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar, linksAutomaticos, linksDoCofre, aoApontarLink, ref, idDeOutro, resolverImagem, resolverInclusao, guardarImagem, paginas, aoContarPaginas, status, contexto, barraDoLivro, ortografia, acoes: acoesDoAnfitriao, capitulos, paineis, capitulo }: TomeAppProps) {
   const palco = useRef<HTMLDivElement>(null)
   const papelaria = useRef<HTMLDivElement>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -164,6 +170,8 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
   const fonte = useRef<ReturnType<typeof abrirPar> | null>(null)
   const recursos = useRef(resolverImagem)
   recursos.current = resolverImagem
+  const inclusoes = useRef(resolverInclusao)
+  inclusoes.current = resolverInclusao
   const guardar = useRef(guardarImagem)
   guardar.current = guardarImagem
   // As imagens inseridas agora: o editor as mostra já, antes de o anfitrião as conhecer pelo `resolverImagem`.
@@ -343,6 +351,7 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     const largura = larguraUtil(palco.current.parentElement) ?? 794
     const vista = new EditorPaginado(palco.current, area.current, papelaria.current, fonte.current.doc, largura, {
       resolverImagem: src => guardadas.current.get(src) ?? recursos.current?.(src),
+      ...inclusoes.current ? { resolverInclusao: (alvo: string) => inclusoes.current?.(alvo) } : {},
       receberImagens: arquivos => {
         if (!guardar.current) return false
         void inserirArquivos(arquivos)
@@ -376,6 +385,13 @@ export function TomeApp({ anfitriao, documento, aoSalvar, alteradoFora, aoMudar,
     contarAgora()
     return () => { clearTimeout(contagem.current); vista.fechar(); editor.current = null }
   }, [versao])
+
+  // Uma nota incluída mudou no anfitrião (a função é outra): as páginas mostram o texto novo.
+  const primeiraInclusao = useRef(true)
+  useEffect(() => {
+    if (primeiraInclusao.current) { primeiraInclusao.current = false; return }
+    editor.current?.atualizarInclusoes()
+  }, [resolverInclusao])
 
   useEffect(() => {
     editor.current?.definirEscala(escala)

@@ -10,7 +10,7 @@ import { LIMITES_PAPEL } from "../nucleo/estilos"
 export type CapituloInteiro = { id: string; nome: string; md: string; aux?: string | null }
 const VAO = 16
 /** Composições por capítulo e pela largura da página (a do editor ao lado, ou a do livro). */
-const composicoes = new WeakMap<object, Map<string, Composicao>>()
+const composicoes = new WeakMap<object, Map<string, { inclusao: Comum["resolverInclusao"]; composicao: Composicao }>>()
 
 /**
  * Onde caiu um clique numa página pintada: a página do capítulo (contada de 1), o ponto nela em px da folha (sem zoom;
@@ -23,18 +23,23 @@ type Comum = {
   /** A página do livro em que cada capítulo começa (para o "página 14" de cada um), pelo índice no livro. */
   inicios?: readonly (number | undefined)[]
   resolverImagem?: (src: string) => RecursoImagem | undefined
+  /**
+   * O Markdown de uma nota incluída (`![[Nota]]` sozinho na linha), como no editor. Trocar a função (porque uma nota
+   * mudou) compõe de novo os capítulos.
+   */
+  resolverInclusao?: (alvo: string) => string | null | undefined
 }
 
 /**
  * O documento inteiro numa rolagem só (B5), só leitura: as páginas de todos os capítulos, compostas pelo mesmo motor
  * do editor e pintadas só perto da tela. Clicar numa página abre aquele capítulo nela.
  */
-export function DocumentoInteiro({ capitulos, inicios, aoAbrir, resolverImagem }: Comum & {
+export function DocumentoInteiro({ capitulos, inicios, aoAbrir, resolverImagem, resolverInclusao }: Comum & {
   capitulos: readonly CapituloInteiro[]
   aoAbrir: (indice: number, pagina: number) => void
 }) {
   return <section className="runas-tome tome-inteiro" aria-label="Documento inteiro">
-    <CapitulosPintados capitulos={capitulos} inicios={inicios} resolverImagem={resolverImagem} aoClicar={(i, c) => aoAbrir(i, c.pagina)} />
+    <CapitulosPintados capitulos={capitulos} inicios={inicios} resolverImagem={resolverImagem} resolverInclusao={resolverInclusao} aoClicar={(i, c) => aoAbrir(i, c.pagina)} />
   </section>
 }
 
@@ -42,13 +47,13 @@ export function DocumentoInteiro({ capitulos, inicios, aoAbrir, resolverImagem }
  * Capítulos pintados (só leitura) de um trecho do livro, a partir do capítulo `primeiro`. No documento inteiro
  * editável, eles vêm antes e depois do capítulo que está no editor, na mesma rolagem.
  */
-export function CapitulosPintados({ capitulos, primeiro = 0, inicios, aoClicar, resolverImagem }: Comum & {
+export function CapitulosPintados({ capitulos, primeiro = 0, inicios, aoClicar, resolverImagem, resolverInclusao }: Comum & {
   capitulos: readonly CapituloInteiro[]
   /** O índice no livro do primeiro capítulo da lista. */
   primeiro?: number
   aoClicar: (indice: number, clique: CliqueNaPagina) => void
 }) {
-  return <>{capitulos.map((c, i) => <CapituloPintado key={c.id} capitulo={c} indice={primeiro + i} inicio={inicios?.[primeiro + i]} aoClicar={aoClicar} resolverImagem={resolverImagem} />)}</>
+  return <>{capitulos.map((c, i) => <CapituloPintado key={c.id} capitulo={c} indice={primeiro + i} inicio={inicios?.[primeiro + i]} aoClicar={aoClicar} resolverImagem={resolverImagem} resolverInclusao={resolverInclusao} />)}</>
 }
 
 /** O cabeçalho de um capítulo no documento inteiro: o nome, a página do livro em que começa e se está no editor. */
@@ -59,9 +64,9 @@ export function CabecalhoDoCapitulo({ nome, inicio, editando, aoEditar }: { nome
   </header>
 }
 
-function CapituloPintado({ capitulo, indice, inicio, aoClicar, resolverImagem }: {
+function CapituloPintado({ capitulo, indice, inicio, aoClicar, resolverImagem, resolverInclusao }: Comum & {
   capitulo: CapituloInteiro; indice: number; inicio?: number
-  aoClicar: (indice: number, clique: CliqueNaPagina) => void; resolverImagem?: (src: string) => RecursoImagem | undefined
+  aoClicar: (indice: number, clique: CliqueNaPagina) => void
 }) {
   const area = useRef<HTMLDivElement>(null)
   const [perto, setPerto] = useState(false)
@@ -72,15 +77,15 @@ function CapituloPintado({ capitulo, indice, inicio, aoClicar, resolverImagem }:
     let porLargura = composicoes.get(capitulo)
     if (!porLargura) composicoes.set(capitulo, porLargura = new Map())
     let c = porLargura.get(chave)
-    if (!c) {
-      c = comporCapitulo(capitulo.md, capitulo.aux, src => {
+    if (!c || c.inclusao !== resolverInclusao) {
+      c = { inclusao: resolverInclusao, composicao: comporCapitulo(capitulo.md, capitulo.aux, src => {
         const r = resolverImagem?.(src)
         return r?.largura && r.altura ? { largura: r.largura, altura: r.altura } : undefined
-      }, espaco)
+      }, espaco, resolverInclusao) }
       porLargura.set(chave, c)
     }
-    return c
-  }, [capitulo, resolverImagem, chave])
+    return c.composicao
+  }, [capitulo, resolverImagem, resolverInclusao, chave])
   const altura = composicao.paginas.reduce((h, p) => h + p.modelo.altura + VAO, 0)
   // Com seções de folhas diferentes, a área tem a largura da mais larga (as outras ficam no centro).
   const largura = composicao.paginas.reduce((maior, p) => Math.max(maior, p.modelo.largura), 0) || 794

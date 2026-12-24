@@ -7,7 +7,7 @@ import { keymap } from "prosemirror-keymap"
 import { ReplaceStep } from "prosemirror-transform"
 import { DecorationSet, EditorView, type Decoration, type NodeView, type ViewMutationRecord } from "prosemirror-view"
 import { coordenadasDe, posicaoNoPonto } from "../paginas/cursor"
-import { ConversorDocumento, modeloDaPagina } from "../paginas/documento"
+import { ConversorDocumento, inclusaoSozinha, modeloDaPagina } from "../paginas/documento"
 import { medidorCanvas, tamanhoDaFonte, type Medidor } from "../paginas/medir"
 import type { ModeloPagina } from "../paginas/modelo"
 import type { PaginaTema } from "../nucleo/estilos"
@@ -29,6 +29,8 @@ import { apagarImagem, empurrar, pluginLegendas } from "./objetos"
 export type RecursoImagem = { url: string; largura?: number; altura?: number }
 type Opcoes = {
   resolverImagem?: (src: string) => RecursoImagem | undefined
+  /** O Markdown de uma nota incluída (`![[Nota]]` sozinho na linha); null ou undefined se ela não existe. */
+  resolverInclusao?: (alvo: string) => string | null | undefined
   abrirBusca?: (substituir?: boolean) => void
   aoMudarSelecao?: (estado: EditorState) => void
   aoEditar?: () => void
@@ -176,7 +178,7 @@ function atravessarDivisa(dir: -1 | 1, estender: boolean): Command {
 class BlocoVista implements NodeView {
   dom: HTMLElement
   contentDOM: HTMLElement
-  constructor(no: Node, documento: Document) {
+  constructor(private no: Node, documento: Document) {
     let tag = "p"
     if (no.type === esquemaDoEditor.nodes.titulo) tag = `h${Math.min(6, Math.max(1, Number(no.attrs.nivel) || 1))}`
     else if (no.type === esquemaDoEditor.nodes.bloco_codigo) tag = "pre"
@@ -190,6 +192,21 @@ class BlocoVista implements NodeView {
     this.contentDOM.className = "tome-texto"
     if (tag === "header") this.dom.dataset.tomeTituloCaixa = ""
     if (tag === "pre") this.dom.dataset.tomeLinguagem = String(no.attrs.linguagem ?? "")
+    this.marcarInclusao()
+  }
+  /** O parágrafo que é só uma inclusão fica por cima do texto da nota, que o papel pinta: o dele não aparece. */
+  private marcarInclusao() {
+    const alvo = inclusaoSozinha(this.no)
+    if (alvo === null) { delete this.dom.dataset.tomeInclusao; this.dom.removeAttribute("aria-label"); return }
+    this.dom.dataset.tomeInclusao = ""
+    this.dom.setAttribute("aria-label", `Inclusão de ${alvo.replace(/^#/, "") || "nota"}`)
+  }
+  update(no: Node): boolean {
+    // Sem mudar o tipo nem os atributos, o ProseMirror reaproveita o bloco (como fazia sem este método).
+    if (!no.sameMarkup(this.no)) return false
+    this.no = no
+    this.marcarInclusao()
+    return true
   }
   ignoreMutation(m: ViewMutationRecord) {
     return m.type === "attributes" && m.target === this.dom
@@ -689,7 +706,7 @@ export class EditorPaginado {
     this.conversor = new ConversorDocumento(this.medidor, { dimensoesImagem: src => {
       const im = opcoes.resolverImagem?.(src)
       return im?.largura && im.altura ? { largura: im.largura, altura: im.altura } : undefined
-    } })
+    }, ...opcoes.resolverInclusao ? { inclusao: (alvo: string) => opcoes.resolverInclusao!(alvo) } : {} })
     const montar = (doc: Node, anterior?: Leiaute, tr?: Transaction): Leiaute => {
       const indice = this.documento.projetar(doc)
       this.modelo = this.modeloPara(doc)
@@ -924,6 +941,12 @@ export class EditorPaginado {
   }
 
   /** Desfaz ou refaz, como Ctrl+Z e Ctrl+Y, e devolve o foco ao texto. */
+  /** As notas incluídas mudaram no anfitrião: compõe de novo com o texto delas. */
+  atualizarInclusoes() {
+    this.conversor.atualizarInclusoes()
+    this.view.dispatch(this.view.state.tr.setMeta(chave, REPAGINAR).setMeta("addToHistory", false))
+  }
+
   historico(direcao: "desfazer" | "refazer"): boolean {
     const feito = (direcao === "desfazer" ? undo : redo)(this.view.state, this.view.dispatch)
     this.view.focus()
@@ -1072,6 +1095,12 @@ export class EditorPaginado {
     }
     const alvo = posicaoNoPonto(l.composto, folha.pagina.numero, x, naFolha, this.medidor)
     if (!alvo) return null
+    // O texto de uma nota incluída não tem cursor: o clique seleciona o parágrafo da inclusão, como o sumário.
+    const dono = this.conversor.donoDaInclusao(alvo.chave)
+    if (dono) {
+      const s = l.indice.localizar(dono)
+      return s ? { pos: s.offset, texto: false, sumario: true } : null
+    }
     const p = l.indice.localizar(alvo.chave as Node)
     if (!p) return null
     if (!p.no.inlineContent) return { pos: p.offset, texto: false }

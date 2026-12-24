@@ -35,6 +35,11 @@ type Comum = {
   largo?: boolean
   moldura?: Moldura | null
   quebraAntes?: "pagina" | "coluna" | "direita" | null
+  /**
+   * O parágrafo do documento que inclui este bloco (`![[Nota]]` sozinho na linha): o texto vem da nota incluída, é
+   * gerado (sem cursor), e o clique nele seleciona o parágrafo da inclusão.
+   */
+  incluidoDe?: object
 }
 
 /** `rotulo`: o número que se pinta. `naLinha`: nota escrita na chamada (`^[...]`), sem bloco próprio no documento. */

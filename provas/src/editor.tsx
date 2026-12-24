@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { EditorState, Selection, TextSelection } from "prosemirror-state"
 import { TomeApp } from "../../packages/tome/src/index"
@@ -174,11 +174,35 @@ async function medir() {
 
 // Como o Codex fará: o par salvo volta ao estado do anfitrião e desce de novo nas props. Com `?codex`, o editor
 // grava como capítulo do cofre; com `?demora`, o salvamento leva 1,5 s, para digitar enquanto ele roda.
+// A amostra das inclusões (`?amostra=inclusoes`): notas do cofre de mentira, com texto escrito para a prova.
+const amostraInclusoes = `# Capítulo com inclusões
+
+Este parágrafo vem antes da nota incluída e serve para medir onde ela começa na página.
+
+![[Tabela da forja]]
+
+Uma inclusão no meio da frase, como ![[Tabela da forja]], continua um rótulo na linha.
+
+![[Nota que não existe]]
+
+O parágrafo do fim fica depois das duas inclusões.
+`
+const notasDaProva: Record<string, string> = {
+  "Tabela da forja": "## Espera na forja\n\nCada encomenda leva uma semana, e o mestre rola na tabela.\n\n| d6 | O que acontece |\n| -- | -------------- |\n| 1 | Um fole se rompe |\n| 2 | Visita inesperada |\n| 3 | Nada de estranho |",
+}
+
 function Anfitriao() {
   const busca = new URLSearchParams(location.search)
   const [documento, setDocumento] = useState<{ md: string; aux?: string | null }>({
-    md: busca.get("amostra") === "referencias" ? amostraReferencias : busca.get("amostra") === "imagens" ? amostraImagens : amostra,
+    md: busca.get("amostra") === "referencias" ? amostraReferencias : busca.get("amostra") === "imagens" ? amostraImagens
+      : busca.get("amostra") === "inclusoes" ? amostraInclusoes : amostra,
   })
+  // As notas incluídas; `provaInclusao(nome, texto)` muda uma, como o cofre quando a nota é salva noutra tela.
+  const [notas, setNotas] = useState(notasDaProva)
+  const resolverInclusao = useCallback((alvo: string) => notas[alvo.split("#")[0]] ?? null, [notas])
+  useEffect(() => {
+    Object.assign(window, { provaInclusao: (nome: string, texto: string) => setNotas(n => ({ ...n, [nome]: texto })) })
+  }, [])
   const [imagens] = useState(() => new Map<string, { url: string }>())
   const codex = busca.has("codex")
   // O painel de capítulos de mentira, como o app sozinho e o Codex põem (texto escrito para a prova).
@@ -194,6 +218,7 @@ function Anfitriao() {
     acoes={<button type="button" className="tome-pequeno">Exportar</button>}
     paineis={codex ? [{ id: "wiki", nome: "Wiki", conteudo: <p style={{ padding: 16 }}>Painel do anfitrião.</p> }] : undefined}
     resolverImagem={src => imagens.get(src)}
+    resolverInclusao={resolverInclusao}
     guardarImagem={async ({ nome, tipo, bytes }) => {
       imagens.set(nome, { url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: tipo })) })
       return nome

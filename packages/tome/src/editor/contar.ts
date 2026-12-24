@@ -18,12 +18,13 @@ export function contarPaginas(md: string, aux?: string | null): number {
 }
 
 /** As páginas de um capítulo como o editor as compõe, sem abrir o editor (a vista do documento inteiro as pinta). */
-export function comporCapitulo(md: string, aux?: string | null, dimensoesImagem?: (src: string) => { largura: number; altura: number } | undefined, espaco = Number.MAX_SAFE_INTEGER): Composicao {
+export function comporCapitulo(md: string, aux?: string | null, dimensoesImagem?: (src: string) => { largura: number; altura: number } | undefined, espaco = Number.MAX_SAFE_INTEGER,
+  inclusao?: (alvo: string) => string | null | undefined): Composicao {
   medidor ??= medidorCanvas()
   const documento = new DocumentoDaVista()
   const doc = documento.abrir(abrirPar(md, aux).doc)
   const indice = documento.projetar(doc)
-  const conversor = new ConversorDocumento(medidor, { dimensoesImagem })
+  const conversor = new ConversorDocumento(medidor, { dimensoesImagem, ...inclusao ? { inclusao } : {} })
   const secoes = conversor.secoesDeGrupos(indice.grupos.map(g => g.conteudo), { modelo: modeloEditavel(espaco, paginaDoTema(doc.attrs.tomeEstilos)) }, doc.attrs.tomeEstilos,
     false, p => modeloEditavel(espaco, p))
   return new Paginador(medidor).compor({ secoes })

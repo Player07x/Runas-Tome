@@ -588,6 +588,9 @@
 .runas-tome .tome-alca-giro::after { content: ""; position: absolute; left: 3px; top: 8px; width: 1px; height: 14px; background: Highlight; }
 .runas-tome .tome-alca-mover { left: 50%; top: -22px; width: 26px; height: 12px; margin-left: -13px; border-radius: 4px; cursor: move; }
 .runas-tome [data-tome-atomo="comentario"] { display: none; }
+/* A inclusão sozinha na linha: o papel pinta o texto da nota; o parágrafo fica por cima, só para o clique e a seleção. */
+.runas-tome .tome-bloco[data-tome-inclusao] > .tome-texto { color: transparent; caret-color: transparent; }
+.runas-tome .tome-superficie .tome-bloco[data-tome-inclusao][data-tome-posto] { pointer-events: auto; cursor: default; }
 .runas-tome [data-tome-marca] { font: inherit; }
 .runas-tome .tome-superficie mark {
   color: inherit;
