@@ -249,12 +249,20 @@ export const roteiro = (escrever: boolean) => `(async () => {
   }
   nova.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }))
   r.salvo = !!(await esperar(() => [...document.querySelectorAll(".tome-mensagem")].some(m => m.textContent.includes("Documento salvo")) && !document.title.includes("•")))
-  // Exportar (0.14 e 0.15): o Word e o PDF da gráfica pelos botões do livro (no smoke, sem o diálogo de salvar).
+  // Exportar (0.14 a 0.16): cada formato de “Exportar…” e o PDF da gráfica (no smoke, sem o diálogo de salvar).
   const botao = texto => [...document.querySelectorAll("button")].find(b => b.textContent.trim() === texto)
   const aviso = texto => esperar(() => [...document.querySelectorAll(".app-aviso")].find(a => a.textContent.includes(texto))?.textContent, 30000)
-  botao("Exportar para o Word…")?.click()
-  r.word = !!(await aviso("Exportado para o Word"))
-  ;[...document.querySelectorAll(".app-aviso button")].forEach(b => b.click())
+  r.formatos = {}
+  for (const [rotulo, nome] of [["Word", "Word (.docx)"], ["EPUB", "EPUB"], ["Página da web", "Página da web (.html)"], ["Markdown", "Markdown (.md)"], ["Texto", "Texto (.txt)"]]) {
+    botao("Exportar…")?.click()
+    const janela = await esperar(() => document.querySelector("dialog[open][aria-labelledby=exportar-titulo]"))
+    ;[...(janela?.querySelectorAll("label") ?? [])].find(l => l.textContent.startsWith(rotulo))?.querySelector("input")?.click()
+    await new Promise(res => setTimeout(res, 50))
+    janela?.querySelector("button[type=submit]")?.click()
+    r.formatos[rotulo] = !!(await aviso("Livro exportado (" + nome + ")"))
+    ;[...document.querySelectorAll(".app-aviso button")].forEach(b => b.click())
+  }
+  r.word = r.formatos.Word
   botao("Exportar PDF…")?.click()
   const dialogo = await esperar(() => document.querySelector("dialog[open][aria-labelledby=pdf-titulo]"))
   const grafica = [...(dialogo?.querySelectorAll("label") ?? [])].find(l => l.textContent.startsWith("Gráfica"))?.querySelector("input")
@@ -285,17 +293,24 @@ export async function conferirArquivo(caminho: string): Promise<{ editado: boole
 }
 
 /**
- * Os arquivos exportados pelo smoke: o .docx é um zip com o document.xml, e o PDF da gráfica tem as páginas do livro
- * de teste maiores que o A4 (a sangria e as marcas ficam em volta).
+ * Os arquivos exportados pelo smoke: o .docx é um zip com o document.xml; o .epub, um zip que começa pelo `mimetype`;
+ * o HTML, uma página com o texto do livro; o Markdown e o texto, o livro sem o frontmatter. O PDF da gráfica tem as
+ * páginas do livro de teste maiores que o A4 (a sangria e as marcas ficam em volta).
  */
-export async function conferirExportacoes(docx: string, pdf: string): Promise<{ docx: boolean; pdf: boolean; paginas: number; folha: number[] | null }> {
+export async function conferirExportacoes(arquivo: (extensao: string) => string, pdf: string): Promise<{ docx: boolean; epub: boolean; html: boolean; md: boolean; txt: boolean; pdf: boolean; paginas: number; folha: number[] | null }> {
   const ler = (caminho: string) => readFile(caminho).catch(() => null)
-  const d = await ler(docx), p = await ler(pdf)
+  const d = await ler(arquivo("docx")), p = await ler(pdf), e = await ler(arquivo("epub"))
+  const [html, md, txt] = (await Promise.all(["html", "md", "txt"].map(x => ler(arquivo(x))))).map(b => b?.toString("utf8") ?? "")
+  const titulo = CAPITULOS[0].md.match(/^# (.+)$/m)?.[1] ?? "\u0000"
   const texto = p ? p.toString("latin1") : ""
   const paginas = (texto.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length
   const caixa = texto.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/)
   return {
     docx: !!d && d[0] === 0x50 && d[1] === 0x4b && d.includes("word/document.xml"),
+    epub: !!e && e[0] === 0x50 && e[1] === 0x4b && e.subarray(30, 58).toString("latin1") === "mimetypeapplication/epub+zip",
+    html: html.startsWith("<!DOCTYPE html>") && html.includes(titulo),
+    md: md.startsWith("# " + titulo) && !/^tome:/m.test(md),
+    txt: txt.startsWith(titulo) && !txt.includes("# "),
     pdf: texto.startsWith("%PDF-") && paginas > 0,
     paginas,
     folha: caixa ? [Number(caixa[1]), Number(caixa[2])] : null,
@@ -318,10 +333,13 @@ export function passou(r: ResultadoSmoke): boolean {
     objetos.arrastou?.moveu === true && objetos.arrastou.junto === true && exportacoesPassaram(r)
 }
 
-/** Word e PDF exportados; a folha do PDF da gráfica é maior que o A4 (595 × 842 pt) pela sangria e pelas marcas. */
+/** Os cinco formatos e o PDF exportados; a folha do PDF da gráfica é maior que o A4 (595 × 842 pt) pela sangria e pelas marcas. */
 function exportacoesPassaram(r: ResultadoSmoke): boolean {
-  const e = r.exportacoes as { docx?: boolean; pdf?: boolean; folha?: number[] | null } | undefined
-  return r.word === true && r.pdf === true && r.pdfOpcoes === true && r.pdfLimpo === true && e?.docx === true && e.pdf === true &&
+  const e = r.exportacoes as { docx?: boolean; epub?: boolean; html?: boolean; md?: boolean; txt?: boolean; pdf?: boolean; folha?: number[] | null } | undefined
+  const formatos = r.formatos as Record<string, boolean> | undefined
+  return !!formatos && Object.keys(formatos).length === 5 && Object.values(formatos).every(Boolean) &&
+    e?.epub === true && e.html === true && e.md === true && e.txt === true &&
+    r.word === true && r.pdf === true && r.pdfOpcoes === true && r.pdfLimpo === true && e?.docx === true && e.pdf === true &&
     !!e.folha && e.folha[0] > 600 && e.folha[1] > 850
 }
 

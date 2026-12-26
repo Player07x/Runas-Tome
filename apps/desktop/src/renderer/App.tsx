@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
-import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, exportarDocx, Icone, lerTom, LivroImpresso, TomeApp, type OpcoesImpressao, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
+import { CabecalhoDoCapitulo, CapitulosPintados, contarPaginas, escreverTom, exportarDocx, exportarEpub, exportarHtml, exportarMarkdown, exportarTexto, Icone, lerTom, LivroImpresso, TomeApp, type OpcoesImpressao, type CapituloTom, type CliqueNaPagina, type ControleTome, type DocumentoSalvo, type ImagemParaGuardar, type Tom } from "@runas/tome"
 import type { EstadoAtualizacao } from "../compartilhado/atualizacoes"
-import type { Aberto, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
+import type { Aberto, FormatoExportado, PedidoDeMenu, PonteTome, Recente } from "../compartilhado/ipc"
 import { Atualizacoes, AvisoAtualizacao } from "./Atualizacoes"
 import { BarraDeTitulo } from "./BarraDeTitulo"
 import { BotoesDaJanela, FaixaDaJanela, useBarra } from "./BotoesDaJanela"
@@ -10,6 +10,15 @@ import { Logo } from "./Logo"
 import { chaveDoDestino, destinosDoLivro, guardarImagem, imagensParaExportar, livroNovo, mover, novoCapitulo, problemaNoNome, resolverImagens, titulosDoCapitulo, type CacheDeImagens } from "./livro"
 
 declare global { interface Window { tome: PonteTome } }
+
+/** “Exportar…”: o nome de cada formato na janela e o que ele leva (o PDF tem a janela própria). */
+const FORMATOS_DO_LIVRO: Record<FormatoExportado, { rotulo: string; descricao: string }> = {
+  docx: { rotulo: "Word (.docx)", descricao: "Para editar no Word ou no LibreOffice, com as páginas, os estilos e as notas." },
+  epub: { rotulo: "EPUB", descricao: "Para ler num leitor de livros digitais. O texto se ajusta à tela." },
+  html: { rotulo: "Página da web (.html)", descricao: "Um arquivo só, que abre em qualquer navegador, com as imagens dentro." },
+  md: { rotulo: "Markdown (.md)", descricao: "O texto com títulos, listas e tabelas, para outro editor de notas." },
+  txt: { rotulo: "Texto (.txt)", descricao: "Só as palavras, sem formatação." },
+}
 const ponte = window.tome
 
 // O botão direito: o processo principal manda a palavra errada e as sugestões; no texto, o Tome pediu e põe no menu
@@ -66,6 +75,8 @@ export function App() {
   const dialogoSalvar = useRef<HTMLDialogElement>(null)
   // O PDF: o que a janela Exportar PDF escolheu e, enquanto imprime, o livro pintado fora da tela.
   const dialogoPdf = useRef<HTMLDialogElement>(null)
+  const dialogoExportar = useRef<HTMLDialogElement>(null)
+  const [formato, setFormato] = useState<FormatoExportado>("docx")
   const [pdf, setPdf] = useState<{ perfil: OpcoesImpressao["perfil"]; sangria: string; marcas: boolean }>({ perfil: "tela", sangria: "3", marcas: true })
   const [imprimindo, setImprimindo] = useState<{ nome: string; tom: Tom; opcoes: OpcoesImpressao } | null>(null)
   const resposta = useRef<((r: "salvar" | "descartar" | "cancelar") => void) | null>(null)
@@ -398,17 +409,30 @@ export function App() {
       }}><Icone nome="excluir" /></button>
     </div>
   </>
-  /** O livro inteiro em `.docx`, com o texto do capítulo aberto como está no editor (sem salvar o `.tom`). */
-  async function exportarWord() {
+  function pedirExportacao() {
+    if (!guardarCapitulo()) return
+    dialogoExportar.current?.showModal()
+  }
+
+  /** O livro inteiro no formato escolhido, com o texto do capítulo aberto como está no editor (sem salvar o `.tom`). */
+  async function exportarLivro(e: FormEvent) {
+    e.preventDefault()
+    dialogoExportar.current?.close()
     const l = guardarCapitulo()
     if (!l) return
     try {
-      const bytes = exportarDocx(l.tom.capitulos.map(c => ({ md: c.md, aux: c.aux, titulo: c.nome.split("/").pop() })),
-        { titulo: l.nome, imagem: imagensParaExportar(l.tom.imagens) })
-      const caminho = await ponte.exportar(bytes, l.nome, "docx")
-      if (caminho) setAviso(`Exportado para o Word: ${caminho}`)
+      const capitulos = l.tom.capitulos.map(c => ({ md: c.md, aux: c.aux, titulo: c.nome.split("/").pop() }))
+      const opcoes = { titulo: l.nome, imagem: imagensParaExportar(l.tom.imagens) }
+      const texto = (s: string) => new TextEncoder().encode(s)
+      const bytes = formato === "docx" ? exportarDocx(capitulos, opcoes)
+        : formato === "epub" ? exportarEpub(capitulos, opcoes)
+        : formato === "html" ? texto(exportarHtml(capitulos, opcoes))
+        : formato === "md" ? texto(exportarMarkdown(capitulos))
+        : texto(exportarTexto(capitulos))
+      const caminho = await ponte.exportar(bytes, l.nome, formato)
+      if (caminho) setAviso(`Livro exportado (${FORMATOS_DO_LIVRO[formato].rotulo}): ${caminho}`)
     } catch (e) {
-      setAviso(`Não foi possível exportar: ${e instanceof Error ? e.message : String(e)}`)
+      setAviso(`Não foi possível exportar: ${mensagemDe(e)}`)
     }
   }
 
@@ -451,7 +475,7 @@ export function App() {
     <button type="button" className="tome-pequeno" onClick={() => void novo()} title="Novo livro (Ctrl+N)">Novo livro</button>
     <button type="button" className="tome-pequeno" onClick={() => void abrir()} title="Abrir livro (Ctrl+O)">Abrir…</button>
     <button type="button" className="tome-pequeno" onClick={() => void salvar(true)} title="Salvar como (Ctrl+Shift+S)">Salvar como…</button>
-    <button type="button" className="tome-pequeno" onClick={() => void exportarWord()} title="O livro inteiro num documento do Word (.docx)">Exportar para o Word…</button>
+    <button type="button" className="tome-pequeno" onClick={pedirExportacao} title="O livro inteiro em Word, EPUB, HTML, Markdown ou texto">Exportar…</button>
     <button type="button" className="tome-pequeno" onClick={pedirPdf} disabled={Boolean(imprimindo)} title="O livro inteiro em PDF, para a tela ou para a gráfica">Exportar PDF…</button>
   </>
   return (
@@ -487,6 +511,22 @@ export function App() {
             <button type="submit" className="app-principal" autoFocus>Salvar</button>
             <button type="button" onClick={() => responder("descartar")}>Não salvar</button>
             <button type="button" onClick={() => responder("cancelar")}>Cancelar</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog ref={dialogoExportar} className="app-dialogo" aria-labelledby="exportar-titulo">
+        <form onSubmit={e => void exportarLivro(e)}>
+          <h2 id="exportar-titulo">Exportar o livro</h2>
+          <fieldset className="app-opcoes">
+            <legend>Formato</legend>
+            {(Object.keys(FORMATOS_DO_LIVRO) as FormatoExportado[]).map(f => (
+              <label key={f} className="app-opcao"><input type="radio" name="exportar-formato" checked={formato === f} onChange={() => setFormato(f)} />
+                <span><b>{FORMATOS_DO_LIVRO[f].rotulo}</b><small className="app-suave">{FORMATOS_DO_LIVRO[f].descricao}</small></span></label>
+            ))}
+          </fieldset>
+          <div className="app-acoes">
+            <button type="submit" className="app-principal" autoFocus>Exportar</button>
+            <button type="button" onClick={() => dialogoExportar.current?.close()}>Cancelar</button>
           </div>
         </form>
       </dialog>
