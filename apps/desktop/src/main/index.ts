@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron"
-import { ARGUMENTO_DA_BARRA, IPC, type Aberto, type Gravado } from "../compartilhado/ipc"
+import { ARGUMENTO_DA_BARRA, FORMATOS, IPC, type Aberto, type FormatoExportado, type Gravado } from "../compartilhado/ipc"
 import { BOTOES, type BotaoDaJanela } from "../compartilhado/janela"
 import { Barras } from "./barra"
 import { alvoDeste, Atualizador } from "./atualizacoes"
@@ -18,7 +18,8 @@ if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", join(ap
 
 const smoke = process.argv.includes("--smoke")
 // No smoke, as exportações vão para cá, sem o diálogo de salvar.
-const SMOKE_DOCX = join(tmpdir(), `runas-tome-smoke-${process.pid}.docx`)
+/** No smoke, cada exportação vai para a pasta temporária, com a extensão do formato. */
+const arquivoDoSmoke = (extensao: string) => join(tmpdir(), `runas-tome-smoke-${process.pid}.${extensao}`)
 const SMOKE_PDF = join(tmpdir(), `runas-tome-smoke-${process.pid}.pdf`)
 // O teste visual precisa da janela à mostra: escondida, ela não pinta, e a captura não chega.
 const visual = smoke && process.argv.includes("--visual")
@@ -135,16 +136,17 @@ function registrarIpc() {
   })
   handle(IPC.exportar, async (j, bytes, nome, formato): Promise<string | null> => {
     if (!(bytes instanceof Uint8Array)) throw new Error("Parâmetro inválido: conteúdo.")
-    if (formato !== "docx") throw new Error("Formato de exportação desconhecido.")
+    if (typeof formato !== "string" || !Object.hasOwn(FORMATOS, formato)) throw new Error("Formato de exportação desconhecido.")
+    const { nome: tipo, extensao } = FORMATOS[formato as FormatoExportado]
     const sugerido = texto(nome, "nome").replace(/[\\/:*?"<>|]/g, "-").slice(0, 120) || "Livro"
     // No smoke não há quem responda ao diálogo: o arquivo vai para a pasta temporária, e o smoke o confere.
-    if (smoke) { await gravarComSeguranca(SMOKE_DOCX, bytes); return SMOKE_DOCX }
+    if (smoke) { const destino = arquivoDoSmoke(extensao); await gravarComSeguranca(destino, bytes); return destino }
     const escolha = await dialog.showSaveDialog(j.janela, {
-      defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), sugerido + ".docx"),
-      filters: [{ name: "Documento do Word", extensions: ["docx"] }],
+      defaultPath: join(j.caminho ? join(j.caminho, "..") : app.getPath("documents"), `${sugerido}.${extensao}`),
+      filters: [{ name: tipo, extensions: [extensao] }],
     })
     if (escolha.canceled || !escolha.filePath) return null
-    const caminho = /\.docx$/i.test(escolha.filePath) ? escolha.filePath : escolha.filePath + ".docx"
+    const caminho = escolha.filePath.toLowerCase().endsWith("." + extensao) ? escolha.filePath : `${escolha.filePath}.${extensao}`
     await gravarComSeguranca(caminho, bytes)
     return caminho
   })
@@ -275,7 +277,7 @@ async function rodarSmoke() {
     const r = await janela.webContents.executeJavaScript(roteiro(escrever)) as Record<string, unknown>
     if (escrever) {
       r.arquivo = await conferirArquivo(caminho)
-      r.exportacoes = await conferirExportacoes(SMOKE_DOCX, SMOKE_PDF)
+      r.exportacoes = await conferirExportacoes(arquivoDoSmoke, SMOKE_PDF)
     }
     // `--shot=<arquivo.png>`: guarda como a janela ficou, para conferir o visual.
     const shot = process.argv.find(a => a.startsWith("--shot="))?.slice(7)

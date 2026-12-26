@@ -2,6 +2,16 @@ import type { EstadoAtualizacao } from "./atualizacoes"
 import type { BarraDaJanela, BotaoDaJanela, ModoDaBarra } from "./janela"
 
 /** Canais entre a janela e o processo principal. A janela nunca escolhe um caminho: quem escolhe é o diálogo. */
+/** Os formatos de “Exportar…” (o PDF tem a janela e o caminho próprios). */
+export const FORMATOS = {
+  docx: { nome: "Documento do Word", extensao: "docx" },
+  epub: { nome: "Livro digital (EPUB)", extensao: "epub" },
+  html: { nome: "Página da web (HTML)", extensao: "html" },
+  md: { nome: "Markdown", extensao: "md" },
+  txt: { nome: "Texto", extensao: "txt" },
+} as const
+export type FormatoExportado = keyof typeof FORMATOS
+
 export const IPC = {
   versao: "tome:versao",
   /** O livro com que esta janela foi aberta (pelo gerenciador de arquivos, por "Abrir" em outra janela ou no smoke). */
@@ -65,7 +75,7 @@ export type PonteTome = {
   /** Grava no arquivo da janela; sem arquivo, ou com `como`, pergunta onde. Null se o usuário desistir. */
   gravar(bytes: Uint8Array, como: boolean, nomeSugerido: string): Promise<Gravado | null>
   /** O caminho gravado, ou null se a pessoa cancelou. */
-  exportar(bytes: Uint8Array, nomeSugerido: string, formato: "docx"): Promise<string | null>
+  exportar(bytes: Uint8Array, nomeSugerido: string, formato: FormatoExportado): Promise<string | null>
   /**
    * Imprime a janela como PDF (as folhas do `LivroImpresso` já pintadas, o resto escondido na impressão) e grava onde a
    * pessoa escolher. `perfil` "tela" leva os títulos como marcadores e o PDF com tags. O caminho, ou null se cancelou.
